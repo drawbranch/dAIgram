@@ -52,3 +52,24 @@ test('a page whose canvas is deleted says so and stops reconnecting', async ({ p
   await page.waitForTimeout(3500);
   expect(sockets).toBe(0);
 });
+
+test('deleting the open canvas moves to another, and shortcuts work without clicking the drawing first', async ({ page, request }) => {
+  const { canvas } = await (await request.post('/api/canvases', { data: { name: 'Open and doomed' } })).json();
+  await page.goto(`/c/${canvas.id}`);
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
+  const rectangleTool = page.locator('[data-testid="toolbar-rectangle"]');
+  await page.keyboard.press('r');
+  await expect(rectangleTool).toBeChecked();
+  await page.keyboard.press('v');
+
+  await page.getByRole('button', { name: 'Canvases', exact: true }).click();
+  const panel = page.getByRole('complementary', { name: 'Canvases' });
+  page.once('dialog', dialog => dialog.accept());
+  await panel.getByRole('button', { name: 'Actions for Open and doomed' }).click();
+  await panel.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page).not.toHaveURL(new RegExp(canvas.id));
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
+  await expect(page.getByText('no longer')).toHaveCount(0);
+  await page.keyboard.press('r');
+  await expect(rectangleTool).toBeChecked();
+});

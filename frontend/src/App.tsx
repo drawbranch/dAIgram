@@ -291,6 +291,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   }
   const [sceneLoadStatus, setSceneLoadStatus] = useState<SceneLoadStatus>('loading')
   const [canvasGone, setCanvasGone] = useState(false)
+  const [accessLost, setAccessLost] = useState(false)
   const sceneLoadStatusRef = useRef<SceneLoadStatus>('loading')
   const sceneGenerationRef = useRef(0)
 
@@ -589,8 +590,16 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
 
       // A socket cannot say why it was refused, and a host's ended session stops every save: ask over HTTP.
       // Not for a viewer, who has nothing to save: their 401 is a revoked link, not an ended session.
-      if (!readOnly) void fetch(`${canvasBase}/api/mode`, { signal: AbortSignal.timeout(5000) })
-        .then((response) => { if (websocketRef.current === socket) setSignedOut(response.status === 401) })
+      void fetch(`${canvasBase}/api/mode`, { signal: AbortSignal.timeout(5000) })
+        .then((response) => {
+          if (websocketRef.current !== socket) return
+          // A host answers 404 to someone whose access was taken away, and a viewer's 401 is a revoked link.
+          if (response.status === 404 || (readOnly && response.status === 401)) {
+            clearTimeout(reconnectTimerRef.current ?? undefined)
+            setSignedOut(false)
+            setAccessLost(true)
+          } else if (!readOnly) setSignedOut(response.status === 401)
+        })
         .catch(() => {})
 
       // Reconnect after 3 seconds if not a clean close
@@ -1622,6 +1631,22 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
 
   const navLinks = host?.links ?? []
   const fileLinks = navLinks.filter((link) => link.group === 'file')
+  // Excalidraw hears its shortcuts only while it has the focus, which a click on the app's own buttons takes away.
+  useEffect(() => {
+    const giveBack = (): void => {
+      const editor = document.querySelector<HTMLElement>('.excalidraw')
+      const active = document.activeElement
+      const idle = !active || active === document.body
+      const spent = active instanceof HTMLButtonElement && !active.closest('.excalidraw, [role="dialog"], [aria-haspopup], [aria-expanded]')
+      if (editor && (idle || spent) && !document.querySelector('[role="dialog"], [role="menu"]')) editor.focus({ preventScroll: true })
+    }
+    // Only a click of a pointer: someone moving by keyboard keeps their place.
+    const onClick = (event: MouseEvent): void => { if (event.detail > 0) setTimeout(giveBack) }
+    document.addEventListener('click', onClick, true)
+    if (sceneReady) setTimeout(giveBack)
+    return () => document.removeEventListener('click', onClick, true)
+  }, [sceneReady, canvasId])
+
   const headerLinks = navLinks.filter((link) => !link.group)
   const exportPanels = navLinks.filter((link) => link.group === 'export')
   const onFileChosen = (event: ChangeEvent<HTMLInputElement>): void => {
@@ -1759,7 +1784,14 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
         </div>
       )}
 
-      {sceneLoadStatus === 'loading' && (
+      {accessLost && !canvasGone && (
+        <div className="scene-load-status" role="alert">
+          <span>You no longer have access to this canvas.</span>
+          <a className="btn-secondary" href="/">Leave</a>
+        </div>
+      )}
+
+      {sceneLoadStatus === 'loading' && !accessLost && !canvasGone && (
         <div role="status">
           <div className="load-bar" aria-hidden="true" />
           <span className="sr-only">Loading canvas. Sync is paused until the scene is ready.</span>
