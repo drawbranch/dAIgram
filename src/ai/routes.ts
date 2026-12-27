@@ -18,6 +18,8 @@ import { systemPrompt } from './system.js';
 import type { Message, Picture, RunEvent, SecretResolver } from './types.js';
 
 const MAX_MESSAGE_CHARS = 4000;
+// A completion's message carries the data to judge, so it may be far longer than what a person types.
+const MAX_COMPLETION_CHARS = 60_000;
 const MAX_HISTORY_TURNS = 40;
 const MAX_HISTORY_CHARS = 40000;
 const KEPT_RUNS = 5;
@@ -179,6 +181,47 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
       res.status(202).json({ runId: run.id, key: run.key, ratingUrl: process.env.DAIGRAM_AI_RATING_URL || undefined });
     } catch (error) {
       res.status(503).json({ error: (error as Error).message });
+    }
+  });
+
+  const completing = new Set<string>();
+
+  // One question, one answer: no tools, so nothing it is told can touch a canvas.
+  router.post('/complete', async (req: Request, res: Response) => {
+    const { system, message } = (req.body ?? {}) as { system?: unknown; message?: unknown };
+    if (typeof message !== 'string' || !message.trim()) { res.status(400).json({ error: 'message must be a non-empty string' }); return; }
+    if (system !== undefined && typeof system !== 'string') { res.status(400).json({ error: 'system must be a string' }); return; }
+    if (message.length + (system?.length ?? 0) > MAX_COMPLETION_CHARS) { res.status(400).json({ error: `system and message are longer than ${MAX_COMPLETION_CHARS} characters together` }); return; }
+    const chosen = modelFor(req);
+    if (typeof chosen === 'string') { res.status(400).json({ error: chosen }); return; }
+    const own = chosen.own;
+    let config;
+    try { config = loadAiConfig(process.env, own); } catch (error) { res.status(503).json({ error: (error as Error).message }); return; }
+    if (completing.has(req.canvas.id)) { res.status(409).json({ error: 'A completion is already in progress' }); return; }
+    completing.add(req.canvas.id);
+    const abort = new AbortController();
+    res.on('close', () => abort.abort());
+    try {
+      let text = '';
+      for await (const event of runConversation(message, {
+        ...config,
+        maxSteps: 1,
+        system: system || 'Answer the request.',
+        tools: [],
+        callTool: () => Promise.reject(new Error('A completion has no tools')),
+        resolver: own ? { resolve: async () => own.apiKey } : options.resolver ?? envSecretResolver(),
+        signal: abort.signal
+      })) {
+        if (event.type === 'text') text += event.text;
+        else if (event.type === 'error') {
+          logger.warn(`[ai] completion failed: ${event.message}`);
+          res.status(502).json({ error: event.message });
+          return;
+        }
+      }
+      res.json({ text });
+    } finally {
+      completing.delete(req.canvas.id);
     }
   });
 

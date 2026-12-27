@@ -147,6 +147,18 @@ await check('a server with no model configured runs on the request\'s own', asyn
   } finally { bare.stop(); }
 });
 
+await check('a completion answers in one reply, on the server\'s model or the request\'s own, with no tools', async () => {
+  const response = await post(on.base, '/api/ai/complete', { system: 'Answer briefly.', message: 'x'.repeat(5000) });
+  assert.deepEqual([response.status, await response.json()], [200, { text: 'Added a box.' }]);
+  const sent = mock.seen.at(-1).body;
+  assert.ok(!sent.tools?.length);
+  assert.equal(sent.messages[0].content, 'Answer briefly.');
+  assert.deepEqual(await (await post(on.base, '/api/ai/complete', { message: 'hi' }, ownHeaders())).json(), { text: 'On your model.' });
+  assert.equal((await post(on.base, '/api/ai/complete', { message: 'boom' })).status, 502);
+  assert.equal((await post(on.base, '/api/ai/complete', { message: 'x'.repeat(60_001) })).status, 400);
+  assert.equal((await post(on.base, '/api/ai/complete', {})).status, 400);
+});
+
 await check('a run streams its events, draws on the canvas, and a late subscriber replays them', async () => {
   const started = await post(on.base, '/api/ai/runs', { message: 'draw' });
   assert.equal(started.status, 202);

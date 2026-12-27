@@ -21,7 +21,7 @@ export const anthropic = (baseUrl = 'https://api.anthropic.com', extraBody: Reco
         ...extraBody,
         model, system, max_tokens: maxTokens, stream: true,
         messages: messages.map(toWire),
-        tools: tools.map(t => ({ name: t.name, description: t.description, input_schema: t.inputSchema }))
+        ...(tools.length ? { tools: tools.map(t => ({ name: t.name, description: t.description, input_schema: t.inputSchema })) } : {})
       })
     });
     await assertOk(response, 'Anthropic', apiKey);
