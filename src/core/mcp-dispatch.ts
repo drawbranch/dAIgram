@@ -32,6 +32,7 @@ import {
   getSnapshot,
   ApiResponse,
 } from './canvas-client.js';
+import { messageOf } from './input-checks.js';
 import { sanitizeFilePath, SCENE_FILE_EXTENSIONS, prepareElement, prepareElementUpdate } from './normalize.js';
 import {
   alignElements,
@@ -220,7 +221,7 @@ export async function callExcalidrawTool(
         const canvasElement = await updateElementOnCanvas(excalidrawElement);
         
         if (!canvasElement) {
-          throw new Error('Failed to update element: HTTP server unavailable or element not found');
+          throw new Error('Failed to update element: HTTP server unavailable');
         }
         
         logger.info('Element updated via MCP and synced to canvas', { 
@@ -247,7 +248,7 @@ export async function callExcalidrawTool(
         const canvasResult = await deleteElementOnCanvas(id);
 
         if (!canvasResult || !(canvasResult as ApiResponse).success) {
-          throw new Error('Failed to delete element: HTTP server unavailable or element not found');
+          throw new Error('Failed to delete element: HTTP server unavailable');
         }
 
         const result = { id, deleted: true, syncedToCanvas: true };
@@ -684,7 +685,7 @@ export async function callExcalidrawTool(
         return {
           content: [{
             type: 'text',
-            text: `Snapshot "${params.name}" saved (${result.elementCount} elements)\n\n${JSON.stringify(result, null, 2)}`
+            text: `Snapshot "${params.name}" saved (${result.elementCount} elements)${result.replaced ? ', replacing the one saved earlier under that name' : ''}\n\n${JSON.stringify(result, null, 2)}`
           }]
         };
       }
@@ -870,7 +871,7 @@ export async function callExcalidrawTool(
   } catch (error) {
     logger.error(`Error handling tool call: ${(error as Error).message}`, { error });
     return {
-      content: [{ type: 'text', text: `Error: ${(error as Error).message}` }],
+      content: [{ type: 'text', text: `Error: ${messageOf(error)}` }],
       isError: true
     };
   }
