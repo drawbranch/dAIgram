@@ -53,6 +53,7 @@ export async function syncToCanvas(operation: string, data: any): Promise<SyncRe
     return null;
   }
 
+  let refused = false;
   try {
     let url: string;
     let options: any;
@@ -86,7 +87,7 @@ export async function syncToCanvas(operation: string, data: any): Promise<SyncRe
         options = {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ elements: data })
+          body: JSON.stringify({ elements: data, overwrite: true })
         };
         break;
 
@@ -114,6 +115,8 @@ export async function syncToCanvas(operation: string, data: any): Promise<SyncRe
 
     if (!response.ok) {
       logger.warn(`Canvas sync returned error status: ${response.status}`, result);
+      // The canvas answered: its reason is worth more than "unavailable".
+      if (response.status < 500) refused = true;
       throw new Error(result.error || `Canvas sync failed: ${response.status} ${response.statusText}`);
     }
 
@@ -122,6 +125,7 @@ export async function syncToCanvas(operation: string, data: any): Promise<SyncRe
 
   } catch (error) {
     logger.warn(`Canvas sync failed for ${operation}:`, (error as Error).message);
+    if (refused) throw error;
     // Don't throw - we want MCP operations to work even if canvas is unavailable
     return null;
   }
