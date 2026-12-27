@@ -23,15 +23,8 @@ export interface ExportedScene {
 // Excalidraw elements (bound text pairs, arrow bindings) so the file renders
 // fully on excalidraw.com and in the Obsidian Excalidraw plugin — with
 // deterministic ids/seeds so re-exporting an unchanged scene is byte-stable.
-export async function buildSceneFile(): Promise<ExportedScene> {
-  const sceneElements = await getElements();
+export function sceneFileOf(sceneElements: ServerElement[], sceneFiles: Record<string, any>): ExportedScene {
   const exportElements = expandElementsForExport(sceneElements, { deterministic: true });
-
-  // Fetch files for image elements
-  let sceneFiles: Record<string, any> = {};
-  try {
-    sceneFiles = await getFiles();
-  } catch { /* files endpoint may not exist */ }
 
   const excalidrawScene: Record<string, any> = {
     type: 'excalidraw',
@@ -46,6 +39,18 @@ export async function buildSceneFile(): Promise<ExportedScene> {
   };
 
   return { scene: excalidrawScene, elementCount: exportElements.length };
+}
+
+export async function buildSceneFile(): Promise<ExportedScene> {
+  const sceneElements = await getElements();
+
+  // Fetch files for image elements
+  let sceneFiles: Record<string, any> = {};
+  try {
+    sceneFiles = await getFiles();
+  } catch { /* files endpoint may not exist */ }
+
+  return sceneFileOf(sceneElements, sceneFiles);
 }
 
 export interface ImportResult {

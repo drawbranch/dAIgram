@@ -91,6 +91,18 @@ await check('the list says what each canvas takes on disk, when asked', async ()
   assert.ok((await server.call('/api/canvases')).body.canvases.every((c) => !('bytes' in c)));
 });
 
+await check('a canvas is given as a scene file, and can be deleted for good', async () => {
+  const made = (await server.call('/api/canvases', 'POST', { name: 'Gone for good' })).body.canvas;
+  await server.call(`/c/${made.id}/api/elements`, 'POST', { type: 'rectangle', x: 0, y: 0, width: 80, height: 40, text: 'Box' });
+  const scene = (await server.call(`/c/${made.id}/api/export/scene`)).body;
+  assert.equal(scene.type, 'excalidraw');
+  assert.ok(scene.elements.some((e) => e.type === 'text' && e.text === 'Box' && e.containerId), 'the label is a real text element');
+  assert.equal((await server.call(`/api/canvases/${made.id}?purge=1`, 'DELETE')).status, 200);
+  const trash = join(dataDir, 'canvases', '.trash');
+  assert.ok(!existsSync(join(dataDir, 'canvases', made.id)));
+  assert.ok(!existsSync(trash) || !readdirSync(trash).some((name) => name.startsWith(`${made.id}-`)));
+});
+
 await check('an unknown or malformed canvas is a 404, for the API and for the page', async () => {
   assert.equal((await server.call('/c/nope/api/elements')).status, 404);
   assert.equal((await server.call('/c/Bad_Id/api/elements')).status, 404);

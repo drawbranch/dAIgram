@@ -37,7 +37,7 @@ import { createCommentRouter } from './core/comments.js';
 import { createAiRouter } from './ai/routes.js';
 import { createMcpRouter } from './core/mcp-http.js';
 import { withCanvas } from './core/canvas-client.js';
-import { importScene } from './core/scene-io.js';
+import { importScene, sceneFileOf } from './core/scene-io.js';
 import { decodeSceneInput } from './core/scene-input.js';
 import { routeArrowAround, spreadParallel } from './core/arrow-routing.js';
 import { bindingsOf, followEnds, followShape, reconcileBindings } from './core/binding-integrity.js';
@@ -1312,6 +1312,12 @@ app.post('/api/import', express.raw({ type: ['image/png', 'application/octet-str
   } catch (error) {
     res.status(400).json({ success: false, error: (error as Error).message });
   }
+});
+
+// The canvas as a .excalidraw file, the same as `export` writes.
+app.get('/api/export/scene', (req: Request, res: Response) => {
+  const canvas = req.canvas;
+  res.json(sceneFileOf(elementsFor(canvas, isReadOnly(req.headers)), Object.fromEntries(canvas.files)).scene);
 });
 
 // Two forms. `changes` is what an editor page sends: only what it changed, merged element by element, so pages do not

@@ -28,7 +28,7 @@ export function createCanvasRouter(registry: CanvasRegistry, onRemoved: (canvas:
   router.put('/:id', (req: Request, res: Response) => respond(res, () => ({ canvas: summary(registry.update(req.params.id!, { name: req.body?.name, folder: req.body?.folder })) })));
   router.post('/:id/duplicate', (req: Request, res: Response) => respond(res, () => ({ canvas: summary(registry.duplicate(req.params.id!, req.body?.name)) })));
   router.delete('/:id', (req: Request, res: Response) => respond(res, () => {
-    const removed = registry.remove(req.params.id!);
+    const removed = registry.remove(req.params.id!, req.query.purge === '1');
     onRemoved(removed);
     return { canvas: summary(removed) };
   }));
