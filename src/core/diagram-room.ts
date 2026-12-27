@@ -45,7 +45,7 @@ export type Shift = [x: number, y: number];
 
 /**
  * How far right and down each element goes (those that stay are left out), and how large the zones then are. Each zone is settled
- * inside before it is placed among what is beside it, so one that grows pushes what is under it too. Lanes have a fixed
+ * inside before it is placed among what is beside it, so one that grows pushes what is under or beside it too. Lanes have a fixed
  * height: nothing in one moves.
  */
 export function makeRoom(elements: readonly ServerElement[], zones: ReadonlyMap<string, Box>, lanes: ReadonlySet<string>, tables: readonly Growing[]): { shifts: Map<string, Shift>; sizes: Map<string, Box> } {
