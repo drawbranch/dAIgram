@@ -39,7 +39,7 @@ export function checkEnds(given: Record<string, any>, exists: (id: string) => bo
 export function checkNew(created: readonly ServerElement[], canvas: ReadonlyMap<string, ServerElement>): void {
   const batch = new Set<string>();
   for (const element of created) {
-    if (batch.has(element.id)) throw new InputError(`Two elements have the id "${element.id}"`);
+    if (batch.has(element.id)) throw new InputError(`The id "${element.id}" already exists earlier in this batch`);
     if (canvas.has(element.id)) throw new InputError(`An element with the id "${element.id}" already exists: update it, or leave the id out`, 409);
     batch.add(element.id);
   }
