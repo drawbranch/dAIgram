@@ -1868,7 +1868,7 @@ app.post('/api/snapshots', (req: Request, res: Response) => {
 
 // A scene to compare: a snapshot by name, or elements the caller holds.
 const sceneRefSchema = z.union([z.string().min(1), z.array(z.object({ id: z.string(), type: z.string() }).passthrough()).max(10_000)]);
-const compareSchema = z.object({ before: sceneRefSchema, after: sceneRefSchema.optional(), pictures: z.boolean().optional(), focus: z.boolean().optional(), around: z.number().int().min(0).max(10).optional(), scale: z.number().min(0.5).max(2).optional(), frame: z.string().optional() });
+const compareSchema = z.object({ before: sceneRefSchema, after: sceneRefSchema.optional(), pictures: z.boolean().optional(), focus: z.boolean().optional(), around: z.number().int().min(0).max(10).optional(), scale: z.number().min(1).max(2).optional(), frame: z.string().optional() });
 
 // What changed between two diagrams; `after` is the canvas as it is when not given.
 app.post('/api/compare', async (req: Request, res: Response) => {
@@ -1878,7 +1878,7 @@ app.post('/api/compare', async (req: Request, res: Response) => {
     const error = parsed.error.issues.some(issue => issue.path[0] === 'around')
       ? '"around" is a whole number from 0 to 10'
       : parsed.error.issues.some(issue => issue.path[0] === 'scale')
-      ? '"scale" is a number from 0.5 to 2'
+      ? '"scale" is a number from 1 to 2'
       : 'give "before" (and optionally "after"): a snapshot name or a list of elements';
     return res.status(400).json({ success: false, error });
   }

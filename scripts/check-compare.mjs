@@ -190,7 +190,7 @@ try {
     const width = async extra => Buffer.from((await (await compare(extra)).json()).pictures.after, 'base64').readUInt32BE(16);
     const [full, half] = [await width({}), await width({ scale: 1 })];
     assert.ok(Math.abs(full - 2 * half) <= 2, `${full} and ${half}`);
-    assert.equal((await compare({ scale: 9 })).status, 400);
+    for (const scale of [0.5, 9]) assert.equal((await compare({ scale })).status, 400);
   });
 
   await check('the CLI compares a snapshot or a file with the canvas and writes both pictures', () => {
