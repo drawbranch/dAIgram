@@ -84,6 +84,13 @@ await check('the list holds every canvas, the main one first', async () => {
   assert.deepEqual(list.map(c => c.id).sort(), ['flink-notes', 'flink-notes-2', 'main']);
 });
 
+await check('the list says what each canvas takes on disk, when asked', async () => {
+  const sized = (await server.call('/api/canvases?bytes=1')).body.canvases;
+  assert.ok(sized.every((c) => Number.isInteger(c.bytes) && c.bytes >= 0));
+  assert.ok(sized.some((c) => c.bytes > 0));
+  assert.ok((await server.call('/api/canvases')).body.canvases.every((c) => !('bytes' in c)));
+});
+
 await check('an unknown or malformed canvas is a 404, for the API and for the page', async () => {
   assert.equal((await server.call('/c/nope/api/elements')).status, 404);
   assert.equal((await server.call('/c/Bad_Id/api/elements')).status, 404);

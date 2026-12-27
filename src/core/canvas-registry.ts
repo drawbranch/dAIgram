@@ -66,6 +66,15 @@ export class CanvasRegistry {
     return existsSync(dir) ? this.load(id, dir).canvas : undefined;
   }
 
+  // What a canvas takes on disk: its saved scene and the images pasted into it.
+  bytesOf(id: string): number {
+    if (!this.root) return 0;
+    const dir = this.directoryOf(id);
+    const size = (path: string): number => statSync(path, { throwIfNoEntry: false })?.size ?? 0;
+    const blobs = join(dir, 'blobs');
+    return size(join(dir, STATE_FILE_NAME)) + (existsSync(blobs) ? readdirSync(blobs).reduce((sum, name) => sum + size(join(blobs, name)), 0) : 0);
+  }
+
   list(): CanvasSummary[] {
     const ids = new Set<string>([MAIN_CANVAS_ID, ...this.canvases.keys()]);
     if (this.root && existsSync(join(this.root, CANVASES_DIR))) {
