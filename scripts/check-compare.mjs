@@ -185,6 +185,14 @@ try {
     assert.equal(body.same, true);
   });
 
+  await check('pictures can be asked for smaller', async () => {
+    const compare = async extra => (await fetch(`${base}/api/compare`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ before: [box('a', 0)], after: [box('a', 0), box('b', 300)], pictures: true, ...extra }) }));
+    const width = async extra => Buffer.from((await (await compare(extra)).json()).pictures.after, 'base64').readUInt32BE(16);
+    const [full, half] = [await width({}), await width({ scale: 1 })];
+    assert.ok(Math.abs(full - 2 * half) <= 2, `${full} and ${half}`);
+    assert.equal((await compare({ scale: 9 })).status, 400);
+  });
+
   await check('the CLI compares a snapshot or a file with the canvas and writes both pictures', () => {
     const out = cli(['compare', 'v1', '--out', 'new/diff']);
     assert.equal(out.same, false);
