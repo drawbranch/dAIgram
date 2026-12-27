@@ -399,11 +399,12 @@ export async function getElementStrict(id: string): Promise<ServerElement> {
   return data.element;
 }
 
-export async function batchCreateElementsStrict(elements: ServerElement[]): Promise<ServerElement[]> {
+/** `overwrite` puts back elements as they were, which may hold what a new one may not. */
+export async function batchCreateElementsStrict(elements: ServerElement[], options: { overwrite?: boolean } = {}): Promise<ServerElement[]> {
   const data = await requestJson<ApiResponse>('/api/elements/batch', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ elements })
+    body: JSON.stringify({ elements, ...options })
   });
   return data.elements || [];
 }

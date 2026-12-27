@@ -89,6 +89,9 @@ async function checkBadInputIsRefused() {
     strict.equal((await request('/api/elements/taken', { method: 'PUT', ...json({ backgroundColor: colour }) })).status, 200, colour);
   }
 
+  const slow = `rgb(${'1'.repeat(60000)}`;
+  strict.equal((await request('/api/elements/taken', { method: 'PUT', ...json({ strokeColor: slow }) })).status, 400);
+
   const save = () => post('/api/snapshots', { name: 'twice' });
   strict.equal((await save()).body.replaced, undefined);
   strict.equal((await save()).body.replaced, true);
