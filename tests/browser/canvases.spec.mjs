@@ -58,9 +58,21 @@ test('deleting the open canvas moves to another, and shortcuts work without clic
   await page.goto(`/c/${canvas.id}`);
   await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   const rectangleTool = page.locator('[data-testid="toolbar-rectangle"]');
+  const editor = page.locator('.excalidraw').first();
+  await expect(editor).toBeFocused();
   await page.keyboard.press('r');
   await expect(rectangleTool).toBeChecked();
-  await page.keyboard.press('v');
+  // A shape still selected brings up the format panel; a click on a button must still leave Delete working.
+  await page.mouse.move(400, 300);
+  await page.mouse.down();
+  await page.mouse.move(520, 380);
+  await page.mouse.up();
+  const shapes = async () => (await idsOf(request, `/c/${canvas.id}`)).length;
+  await expect.poll(shapes).toBe(1);
+  await page.getByRole('button', { name: 'Save now', exact: true }).click();
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('Delete');
+  await expect.poll(shapes).toBe(0);
 
   await page.getByRole('button', { name: 'Canvases', exact: true }).click();
   const panel = page.getByRole('complementary', { name: 'Canvases' });
@@ -70,6 +82,7 @@ test('deleting the open canvas moves to another, and shortcuts work without clic
   await expect(page).not.toHaveURL(new RegExp(canvas.id));
   await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await expect(page.getByText('no longer')).toHaveCount(0);
+  await expect(editor).toBeFocused();
   await page.keyboard.press('r');
   await expect(rectangleTool).toBeChecked();
 });

@@ -588,8 +588,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
         return
       }
 
-      // A socket cannot say why it was refused, and a host's ended session stops every save: ask over HTTP.
-      // Not for a viewer, who has nothing to save: their 401 is a revoked link, not an ended session.
+      // A socket cannot say why it was refused, so ask over HTTP: whether a session ended, or access to the canvas did.
       void fetch(`${canvasBase}/api/mode`, { signal: AbortSignal.timeout(5000) })
         .then((response) => {
           if (websocketRef.current !== socket) return
@@ -1635,15 +1634,19 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   useEffect(() => {
     const giveBack = (): void => {
       const editor = document.querySelector<HTMLElement>('.excalidraw')
-      const active = document.activeElement
-      const idle = !active || active === document.body
-      const spent = active instanceof HTMLButtonElement && !active.closest('.excalidraw, [role="dialog"], [aria-haspopup], [aria-expanded]')
-      if (editor && (idle || spent) && !document.querySelector('[role="dialog"], [role="menu"]')) editor.focus({ preventScroll: true })
+      // Excalidraw's format panel holds its pickers as dialogs even while they are shut.
+      const open = document.querySelector('[role="menu"], [role="dialog"]:not(.color-picker-container, .FontPicker__container)')
+      if (editor && !open) editor.focus({ preventScroll: true })
     }
-    // Only a click of a pointer: someone moving by keyboard keeps their place.
-    const onClick = (event: MouseEvent): void => { if (event.detail > 0) setTimeout(giveBack) }
+    const idle = (): boolean => !document.activeElement || document.activeElement === document.body
+    // Only after a button: a click on text may have selected it to copy. Where someone types next, the focus stays.
+    const onClick = (event: MouseEvent): void => {
+      const button = (event.target as Element).closest('button')
+      if (!event.detail || !button || button.closest('.excalidraw, .ai-drawer, .comment-panel, .comment-bubble, [role="dialog"], [aria-haspopup], [aria-expanded]')) return
+      setTimeout(() => { if (idle() || document.activeElement === button) giveBack() })
+    }
     document.addEventListener('click', onClick, true)
-    if (sceneReady) setTimeout(giveBack)
+    if (sceneReady) setTimeout(() => { if (idle()) giveBack() })
     return () => document.removeEventListener('click', onClick, true)
   }, [sceneReady, canvasId])
 
