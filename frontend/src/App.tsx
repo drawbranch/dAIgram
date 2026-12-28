@@ -193,6 +193,8 @@ interface AppProps {
 // A frame picked in the list of another canvas, to be selected once that canvas has opened.
 let selectOnOpen: string | null = null
 
+const FRAME_NAME_ROOM = 32
+
 // One instance per canvas (see Root.tsx): its timers and requests in flight belong to the canvas it was made for.
 function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, takeElementLink, onSwitch }: AppProps): JSX.Element {
   const locked = userLocked || readOnly
@@ -797,7 +799,8 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   }
 
   const goToFrame = (target: ExcalidrawElement): void => {
-    excalidrawAPIRef.current?.scrollToContent(target, { fitToViewport: true, viewportZoomFactor: 0.92, animate: true, canvasOffsets: toolbarOffsets() })
+    // The frame's name sits above it, with the button that opens its panel.
+    excalidrawAPIRef.current?.scrollToContent(target, { fitToViewport: true, viewportZoomFactor: 0.92, animate: true, canvasOffsets: { top: toolbarOffsets().top + FRAME_NAME_ROOM } })
   }
 
   /** The frame alone, or nothing: its panel follows the selection. */
@@ -859,15 +862,19 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
-  // The scene loads after the page, so a link waits for its frame; `frames` is read, not a dependency.
+  // The scene loads after the page, so a link waits for its frame; `frames` is read, not a dependency. It also waits for
+  // the toolbar, which a loading canvas does not show and which the frame must not land under.
   useEffect(() => {
-    if (openedHashRef.current === locationHash) return
+    if (openedHashRef.current === locationHash || sceneLoadStatus !== 'ready') return
     const target = frameFromHash(frames, locationHash)
     const element = target && sceneElements.find((e) => e.id === target.id)
     if (!element) return
-    openedHashRef.current = locationHash
-    goToFrame(element)
-  }, [locationHash, frames.length, excalidrawAPI])
+    const timer = setTimeout(() => {
+      openedHashRef.current = locationHash
+      goToFrame(element)
+    }, 100)
+    return () => clearTimeout(timer)
+  }, [locationHash, frames.length, excalidrawAPI, sceneLoadStatus])
 
   // Only once the scene has loaded: it loads in view mode, and leaving that drops the selection.
   useEffect(() => {

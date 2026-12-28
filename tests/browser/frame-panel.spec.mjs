@@ -226,3 +226,11 @@ test('a frame of another canvas picked in the list is selected once that canvas 
     await expect(panel(page)).toContainText('North');
   } finally { await request.delete(`/api/canvases/${canvas.id}`); }
 });
+
+test('a page opened at a frame shows its name and button below the toolbar', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/#frame=Models');
+  await ready(page);
+  const toolbar = await page.locator('.excalidraw .App-toolbar').first().boundingBox();
+  await expect.poll(async () => (await nameOf(page, 'fr').boundingBox()).y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height);
+});
