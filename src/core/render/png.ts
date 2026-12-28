@@ -79,7 +79,32 @@ export function svgToPng(svg: string, options: PngOptions): PngResult {
 const PNG_WORKER_PATH = fileURLToPath(new URL('./png-worker.js', import.meta.url));
 const PNG_WORKER_TIMEOUT_MS = Number(process.env.DAIGRAM_PNG_WORKER_TIMEOUT_MS) || 120_000;
 
+// Each worker is a whole Node process, so only a few run at once and only so many wait for a turn.
+export const MAX_PNG_WORKERS = 2;
+export const MAX_PNG_WAITING = 20;
+let running = 0;
+const waiting: Array<() => void> = [];
+
+export class PngBusyError extends Error {
+  constructor() {
+    super('Too many PNG exports at once: try again shortly');
+  }
+}
+
 export async function svgToPngIsolated(svg: string, options: PngOptions): Promise<PngResult> {
+  if (running < MAX_PNG_WORKERS) running += 1;
+  else if (waiting.length < MAX_PNG_WAITING) await new Promise<void>(turn => waiting.push(turn));
+  else throw new PngBusyError();
+  try {
+    return await runPngWorker(svg, options);
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else running -= 1;
+  }
+}
+
+function runPngWorker(svg: string, options: PngOptions): Promise<PngResult> {
   return new Promise<PngResult>((resolve, reject) => {
     const child = spawn(process.execPath, [PNG_WORKER_PATH], {
       stdio: ['pipe', 'pipe', 'pipe'],

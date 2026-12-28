@@ -10,12 +10,14 @@ import {
   readdirSync,
   renameSync,
   rmdirSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import type { Stats } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
+import { Worker } from 'node:worker_threads';
 import type { Canvas } from './canvas.js';
 import type {
   CanvasComment,
@@ -92,6 +94,7 @@ interface OwnedLock {
   directory: string;
   ownerPath: string;
   token: string;
+  heartbeat: Worker;
 }
 
 interface RuntimeStateBackup {
@@ -478,6 +481,33 @@ function processIsRunning(pid: number): boolean {
   }
 }
 
+const HEARTBEAT_MS = 1000;
+const SILENT_OWNER_MS = 5000;
+
+// A thread of its own: a long synchronous render must not make a live owner look dead.
+function startHeartbeat(ownerPath: string): Worker {
+  const worker = new Worker(
+    `const { utimesSync } = require('node:fs');
+     const { workerData } = require('node:worker_threads');
+     setInterval(() => { try { const now = new Date(); utimesSync(workerData.path, now, now); } catch {} }, workerData.every);`,
+    { eval: true, execArgv: [], workerData: { path: ownerPath, every: HEARTBEAT_MS } },
+  );
+  worker.unref();
+  return worker;
+}
+
+// Our own pid proves nothing: in a container the engine is PID 1 after every restart, and so is another container on the same volume.
+function ownerIsBeating(ownerPath: string): boolean {
+  const modified = (): number | undefined => statSync(ownerPath, { throwIfNoEntry: false })?.mtimeMs;
+  const first = modified();
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (let waited = 0; first !== undefined && waited < SILENT_OWNER_MS; waited += 250) {
+    Atomics.wait(pause, 0, 0, 250);
+    if (modified() !== first) return modified() !== undefined;
+  }
+  return false;
+}
+
 interface LockOwner {
   pid: number;
   token: string;
@@ -591,7 +621,7 @@ export function acquireDurableStateLock(): void {
       descriptor = null;
       fsyncDirectory(lockDirectory);
       fsyncDirectory(dataDirectory);
-      ownedLock = { directory: lockDirectory, ownerPath, token };
+      ownedLock = { directory: lockDirectory, ownerPath, token, heartbeat: startHeartbeat(ownerPath) };
       return;
     } catch (error) {
       if (descriptor !== null) closeSync(descriptor);
@@ -613,7 +643,7 @@ export function acquireDurableStateLock(): void {
         removeEmptyLockDirectory(lockDirectory);
         continue;
       }
-      if (processIsRunning(owner.pid)) {
+      if (owner.pid === process.pid ? ownerIsBeating(owner.ownerPath) : processIsRunning(owner.pid)) {
         throw new Error(`Canvas data directory is already owned by process ${owner.pid}`);
       }
 
@@ -638,6 +668,7 @@ export function releaseDurableStateLock(): void {
   if (!ownedLock) return;
   const lock = ownedLock;
   ownedLock = null;
+  void lock.heartbeat.terminate();
 
   try {
     if (!existsSync(lock.directory)) return;

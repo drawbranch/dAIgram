@@ -727,6 +727,14 @@ function keepSafetyCopy(canvas: Canvas): void {
   kept.slice(SAFETY_COPIES).forEach(s => canvas.snapshots.delete(s.name));
 }
 
+// Only the engine's own timestamped names: a snapshot somebody named is never removed, whatever it starts with.
+const UPDATE_COPIES = 5;
+const UPDATE_COPY_NAME = /^before-update-\d{13}$/;
+function dropOldUpdateCopies(canvas: Canvas): void {
+  const names = Array.from(canvas.snapshots.keys()).filter(name => UPDATE_COPY_NAME.test(name)).sort();
+  names.slice(0, -UPDATE_COPIES).forEach(name => canvas.snapshots.delete(name));
+}
+
 // Clear all elements (must be before /:id route)
 app.delete('/api/elements/clear', (req: Request, res: Response) => {
   const canvas = req.canvas;
@@ -1848,7 +1856,10 @@ app.post('/api/snapshots', (req: Request, res: Response) => {
       createdAt: new Date().toISOString()
     };
 
-    commitCanvasMutation(canvas, () => canvas.snapshots.set(name, snapshot));
+    commitCanvasMutation(canvas, () => {
+      canvas.snapshots.set(name, snapshot);
+      if (UPDATE_COPY_NAME.test(name)) dropOldUpdateCopies(canvas);
+    });
     logger.info(`Snapshot saved: "${name}" with ${snapshot.elements.length} elements`);
 
     res.json({
