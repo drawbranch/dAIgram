@@ -151,6 +151,11 @@ test('a host\'s note, details and actions for a frame are in its panel, and an a
   await expect(open).toHaveAttribute('title', 'Source changed');
   await expect(open).toHaveAttribute('data-noted', 'true');
   await expect(page.getByRole('button', { name: 'Open the panel of Other' })).not.toHaveAttribute('data-noted');
+  await page.getByRole('button', { name: /^Canvases/ }).click();
+  const rows = page.getByRole('tree', { name: 'Frames' });
+  await expect(rows.getByRole('treeitem', { name: /Models/ }).getByRole('img', { name: 'Source changed' })).toBeVisible();
+  await expect(rows.getByRole('treeitem', { name: /Other/ }).getByRole('img')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Canvases/ }).click();
   await open.click();
   await expect(panel(page)).toContainText('Source changed');
   await expect(panel(page).locator('dt')).toHaveText(['Tracks', 'L2', 'L3', 'L4', 'L5', 'L6']);

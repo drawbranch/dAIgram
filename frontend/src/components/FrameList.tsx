@@ -8,6 +8,7 @@ export interface FrameListProps {
   frames: Frame[]
   activeId: string | null
   openComments: Map<string, number>
+  noteOf: (id: string) => string | undefined
   renamingId: string | null
   onSelect: (id: string) => void
   onReorder: (id: string, targetId: string) => void
@@ -59,7 +60,9 @@ export function FrameList(props: FrameListProps): JSX.Element {
 
   return (
     <ul className="frame-list" role="tree" aria-label="Frames">
-      {frames.map((frame) => (
+      {frames.map((frame) => {
+        const note = props.noteOf(frame.id)
+        return (
         <li key={frame.id} role="none">
           {renamingId === frame.id ? (
             <NameInput initial={frame.name} commit={(name) => props.onRename(frame.id, name)} cancel={() => props.onStartRename(null)} />
@@ -81,6 +84,7 @@ export function FrameList(props: FrameListProps): JSX.Element {
               >
                 <FrameIcon />
                 <span className="frame-label">{frame.name}</span>
+                {note && <span className="frame-noted" role="img" aria-label={note} title={note} />}
                 {(openComments.get(frame.id) ?? 0) > 0 && (
                   <span className="frame-comments" aria-label={`${openComments.get(frame.id)} open comments`}>{openComments.get(frame.id)}</span>
                 )}
@@ -96,7 +100,8 @@ export function FrameList(props: FrameListProps): JSX.Element {
             </div>
           )}
         </li>
-      ))}
+        )
+      })}
       {!readOnly && (
         <li role="none" className="frame-actions">
           <button className="frame-add" onClick={props.onAdd} aria-label="Add frame">+ Frame</button>

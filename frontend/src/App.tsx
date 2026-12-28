@@ -1902,6 +1902,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               frames,
               activeId: activeFrame,
               openComments: openCommentsByFrame,
+              noteOf: (id) => hostAnswers.ofFrame(id)?.note,
               renamingId: renamingFrameId,
               onSelect: (id) => { const target = sceneElements.find((e) => e.id === id); if (target) { selectFrame(target); selectOnly(id) } },
               onReorder: reorderFrame,

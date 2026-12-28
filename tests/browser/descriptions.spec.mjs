@@ -131,7 +131,7 @@ test('an arrow is given a description from the panel, and its badge is half way 
 });
 
 test('with the settings on, resting the pointer on a badge shows its card, which stays while the pointer is in it', async ({ page, request }) => {
-  const evidence = { grade: 'cited', file: 'src/pay.ts', lines: [5, 7] };
+  const evidence = { grade: 'cited', file: 'src/pay.ts', lines: [5, 7], quote: 'pay(order)' };
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await request.post('/api/elements/batch', { data: { elements: [{ ...rect, boundElements: undefined, customData: { description: 'Takes orders.', evidence } }] } });
   await page.goto('/');
