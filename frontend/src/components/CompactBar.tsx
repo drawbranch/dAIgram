@@ -14,6 +14,8 @@ interface Props {
   canSync: boolean
   syncFailed: boolean
   menuItems: MenuItem[]
+  /** The host's own section, which goes first. */
+  hostLinks: NavLink[]
   navLinks: NavLink[]
   onPanel: () => void
   onLock: () => void
@@ -50,6 +52,8 @@ export function CompactBar(props: Props): JSX.Element {
         <>
           <div className="more-backdrop" onClick={close} />
           <div className="more-menu" role="menu">
+            {props.hostLinks.map((link) => <a key={link.href} role="menuitem" href={link.href}>{link.label}</a>)}
+            {props.hostLinks.length > 0 && <hr />}
             {!props.readOnly && <button role="menuitem" onClick={() => { close(); props.onSync() }} disabled={!props.canSync}>{props.syncing ? 'Saving…' : props.syncFailed ? 'Save now (not saved)' : 'Save now'}</button>}
             {props.menuItems.map((item) => (
               <button key={item.label} role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked} disabled={item.disabled} onClick={() => { close(); item.run() }}>{item.checked ? '✓ ' : ''}{item.label}</button>

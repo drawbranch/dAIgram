@@ -16,6 +16,28 @@ function middleOf(arrow: ExcalidrawElement): Point {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
 }
 
+function middleAlong(path: Point[], start: Point): Point {
+  const lengths = path.slice(1).map((p, i) => Math.hypot(p.x - path[i]!.x, p.y - path[i]!.y))
+  let left = lengths.reduce((sum, l) => sum + l, 0) / 2
+  const i = lengths.findIndex((l) => (l >= left ? true : ((left -= l), false)))
+  if (i < 0) return start
+  const share = lengths[i] ? left / lengths[i]! : 0
+  return { x: path[i]!.x + (path[i + 1]!.x - path[i]!.x) * share, y: path[i]!.y + (path[i + 1]!.y - path[i]!.y) * share }
+}
+
+/** Half way along an arrow or a line as it is drawn, turned with it. */
+export function halfway(element: ExcalidrawElement): Point {
+  const path = drawnPath(element)
+  const at = middleAlong(path, element)
+  const [xs, ys] = [path.map((p) => p.x), path.map((p) => p.y)]
+  const [cx, cy] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]
+  const [sin, cos] = [Math.sin(element.angle ?? 0), Math.cos(element.angle ?? 0)]
+  return { x: cx + (at.x - cx) * cos - (at.y - cy) * sin, y: cy + (at.x - cx) * sin + (at.y - cy) * cos }
+}
+
+/** Where the editor puts an arrow's label: its x and y are left behind when the arrow moves. */
+export { middleOf }
+
 /** A shape's bottom right corner (its link icon is at the top right); the right end of an arrow's label, or half way along a bare arrow. */
 export function badgePoint(element: ExcalidrawElement, label: ExcalidrawElement | undefined): Point {
   const box = element.type === 'arrow' ? label : element
@@ -25,13 +47,7 @@ export function badgePoint(element: ExcalidrawElement, label: ExcalidrawElement 
     const down = element.type === 'arrow' ? 0 : box.height
     return { x: cx + (box.width * cos - down * sin) / 2, y: cy + (box.width * sin + down * cos) / 2 }
   }
-  const path = pathOf(element)
-  const lengths = path.slice(1).map((p, i) => Math.hypot(p.x - path[i]!.x, p.y - path[i]!.y))
-  let left = lengths.reduce((sum, l) => sum + l, 0) / 2
-  const i = lengths.findIndex((l) => (l >= left ? true : ((left -= l), false)))
-  if (i < 0) return { x: element.x, y: element.y }
-  const share = lengths[i] ? left / lengths[i]! : 0
-  return { x: path[i]!.x + (path[i + 1]!.x - path[i]!.x) * share, y: path[i]!.y + (path[i + 1]!.y - path[i]!.y) * share }
+  return middleAlong(pathOf(element), element)
 }
 
 /** The line as it is drawn: a rounded one is a curve through its points (rough.js's Catmull-Rom), away from the straight segments. */
@@ -59,7 +75,7 @@ function distance(point: Point, a: Point, b: Point): number {
 
 const isLinear = (e: ExcalidrawElement): boolean => e.type === 'arrow' || e.type === 'line'
 
-function isClosed(e: ExcalidrawElement): boolean {
+export function isClosed(e: ExcalidrawElement): boolean {
   const path = pathOf(e)
   const [first, last] = [path[0], path[path.length - 1]]
   return path.length > 2 && Math.hypot(first!.x - last!.x, first!.y - last!.y) <= 8

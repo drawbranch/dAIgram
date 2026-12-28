@@ -4,6 +4,7 @@ import {
   batchCreateElementsStrict, deleteElementStrict, getElements, orderElementsStrict, updateElementStrict
 } from './canvas-client.js';
 import { compactElement } from './compact.js';
+import { InputError, MAX_POSITION } from './input-checks.js';
 import { addFrame, frameScope, growFrame } from './frame-ops.js';
 import type { FrameGrowth } from './frame-ops.js';
 import { listFrames, overlappingFrames } from './frames.js';
@@ -156,6 +157,7 @@ export async function cloneElements(
   options: { offsetX?: number; offsetY?: number; frame?: string } = {}
 ): Promise<{ copies: ServerElement[]; frameGrew?: FrameGrowth }> {
   const { offsetX = 20, offsetY = 20 } = options;
+  if (![offsetX, offsetY].every(n => Math.abs(n) <= MAX_POSITION)) throw new InputError(`An offset must stay within ${MAX_POSITION}`);
   const scope = options.frame === undefined ? undefined : await frameScope(options.frame);
   const originals = withCompanions(await getElements(), ids);
   noFrames(originals, 'copied');
@@ -190,7 +192,8 @@ export async function cloneElements(
     return copy as ServerElement;
   });
 
-  const created = await batchCreateElementsStrict(copies);
+  // A copy holds what its original does, which an older canvas may have taken before a new element was checked for it.
+  const created = await batchCreateElementsStrict(copies, { overwrite: true });
   const frameGrew = scope ? await growFrame(scope, created) : undefined;
   return { copies: created, ...(frameGrew ? { frameGrew } : {}) };
 }

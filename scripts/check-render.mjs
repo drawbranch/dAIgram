@@ -285,6 +285,16 @@ await check('frameId: clips to the frame and drops outside elements', async () =
   assert.ok(!result.data.includes('Bound label'));
 });
 
+await check('png: leading spaces in a text move it right', async () => {
+  const draw = async text => (await renderScene({ elements: [{ id: 't', type: 'text', x: 0, y: 0, width: 200, height: 25, text, fontSize: 20 }], files: {} }, { format: 'png' })).data;
+  assert.notEqual(await draw('    a'), await draw('a'));
+});
+
+await check('non-Latin text outside the exported frame gives no warning', async () => {
+  const elements = [{ id: 'f', type: 'frame', name: 'F', x: 0, y: 0, width: 300, height: 200 }, { id: 'far', type: 'text', x: 900, y: 0, text: '中文', fontSize: 20 }];
+  assert.deepEqual((await renderScene({ elements, files: {} }, { format: 'png', frameId: 'f' })).warnings, []);
+});
+
 await check('non-Latin text switches to system fonts with a warning', async () => {
   const cjk = {
     elements: [{ id: 'cjk', type: 'text', x: 0, y: 0, text: '中文標籤', fontSize: 20 }],

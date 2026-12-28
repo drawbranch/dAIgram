@@ -13,6 +13,7 @@ import { frameScope, growFrame, intoFrame } from './frame-ops.js';
 import { linkTargets } from './links.js';
 import { prepareElement } from './normalize.js';
 import { EvidenceSchema } from './evidence.js';
+import { placeable } from './input-checks.js';
 
 const COLORS = z.enum(['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray']);
 export const CardinalitySchema = z.object({ from: z.enum(CARDINALITIES).optional(), to: z.enum(CARDINALITIES).optional() });
@@ -65,8 +66,9 @@ export async function drawDiagram(args: unknown) {
   const taken = new Set(existing.map(e => e.id));
   const laid = type === 'sequence' ? layoutSequence(spec, taken) : type === 'gantt' ? layoutGantt(spec, taken)
     : await layoutDiagram({ ...spec, ...(type === 'mindmap' || type === 'swimlane' ? { type } : {}) }, taken, linkTargets(existing));
-  const right = existing.length ? Math.max(...existing.map(e => e.x + (e.width ?? 0))) + 120 : 0;
-  const [ox, oy] = scope ? [x ?? 40, y ?? 40] : [x ?? right, y ?? (existing.length ? Math.min(...existing.map(e => e.y)) : 0)];
+  const near = existing.filter(placeable);
+  const right = near.length ? Math.max(...near.map(e => e.x + (e.width ?? 0))) + 120 : 0;
+  const [ox, oy] = scope ? [x ?? 40, y ?? 40] : [x ?? right, y ?? (near.length ? Math.min(...near.map(e => e.y)) : 0)];
   // An arrow joined to shapes has its position worked out from its ends; any other element is moved.
   const placed = laid.elements.map(e => (e.type === 'arrow' && e.startElementId ? e : { ...e, x: e.x + ox, y: e.y + oy }));
   for (const node of spec.nodes) {

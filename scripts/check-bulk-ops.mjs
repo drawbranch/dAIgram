@@ -327,6 +327,11 @@ try {
     assert.equal(page.count, 2);
     assert.equal(cli('arrange', 'duplicate', '--ids', 'far').count, 1);
   });
+  await check('an element with values a new one may not have is still copied', async () => {
+    const old = { ...box('old', 0, 1200), opacity: 500, customData: { evidence: { grade: 'cited', file: 'a.ts' } } };
+    await fetch(`${base}/api/elements/batch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [old], overwrite: true }) });
+    assert.equal((await tool('duplicate_elements', { elementIds: ['old'] })).count, 1);
+  });
   await check('one missing id does not fail a group or a lock, and a failed apply keeps what it replaced', async () => {
     await seed([box('g1', 0, 900), box('g2', 200, 900), box('gone', 400, 900)]);
     await seed([{ id: 'dangling', type: 'arrow', x: 0, y: 1000, start: { id: 'g1' }, end: { id: 'gone' } }]);

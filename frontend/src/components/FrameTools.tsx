@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { fetchHostFrames } from '../utils/navLinks'
-import type { HostAction, HostFrames, HostSays } from '../utils/navLinks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { CopyLinkButton } from './CopyLinkButton'
+import { HostSection } from './HostSays'
+import type { HostAction, HostSays } from '../utils/navLinks'
 import type { Frame } from '../utils/frames'
 import { toolbarBox } from '../utils/toolbarOffsets'
 
@@ -24,22 +26,22 @@ interface ViewState {
 }
 
 interface Props {
-  canvasId: string
-  /** Off for a viewer or a locked canvas, and without a host. */
-  askHost: boolean
-  /** Off while the scene reloads: the panel goes, an open dialog stays with what was typed in it. */
+  /** Off while the scene reloads. */
   ready: boolean
   frames: Frame[]
   selected: Frame | undefined
   appState: ViewState | undefined
   toScreen: (point: { x: number; y: number }) => { x: number; y: number }
   compact: boolean
+  /** The end of the editor's format panel, where there is one: the frame's panel is a card of its own without. */
+  slot: HTMLElement | null
+  hostOf: (id: string) => HostSays | undefined
+  onAction: (action: HostAction, frame: string) => void
   onSelect: (id: string | null) => void
+  onZoom: (id: string) => void
   onExport?: (id: string) => void
-  onFit?: (id: string) => void
-  canFit: boolean
-  /** Goes up as AI runs finish, after which the host may say something else. */
-  runsDone: number
+  onResize?: (id: string) => void
+  canResize: boolean
 }
 
 const PANEL_WIDTH = 240
@@ -49,37 +51,12 @@ const TOP_BUTTONS = 56
 
 type Place = { className: string; style: { left?: number; top?: number; right?: number; bottom?: number } }
 
-/** The frames' buttons beside their names, the panel of the selected frame, and the host's dialog. */
-export function FrameTools({ canvasId, runsDone, askHost, ready, frames, selected, appState, toScreen, compact, onSelect, onExport, onFit, canFit }: Props): JSX.Element {
-  const [host, setHost] = useState<HostFrames>({ frames: [] })
-  const [open, setOpen] = useState<(HostAction & { frame: string }) | null>(null)
-  const load = useCallback(() => {
-    if (askHost) void fetchHostFrames(canvasId).then((found) => { if (found) setHost(found) })
-  }, [canvasId, askHost])
-  useEffect(() => {
-    if (!askHost) { setHost({ frames: [] }); setOpen(null) }
-    load()
-  }, [load])
-  // Asked again a little later too: a host may only learn what a run did once it is over.
-  useEffect(() => {
-    if (!runsDone) return
-    load()
-    const timer = setTimeout(load, 5000)
-    return () => clearTimeout(timer)
-  }, [runsDone])
-  // What the page changed may have changed what it offers.
-  const close = useCallback(() => { setOpen(null); load() }, [load])
-  useEffect(() => {
-    if (!open) return
-    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') close() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, close])
-
-  const hostOf = (id: string): HostSays | undefined => (askHost ? host.frames.find((f) => f.frame === id) ?? host.other : undefined)
-  // A menu, a popup or a dialog of the editor's would otherwise open under the panel.
-  const busy = !!appState && !!(appState.openMenu || appState.openPopup || appState.openDialog || appState.contextMenu || (compact && appState.openSidebar))
+/** The frames' buttons beside their names, and the panel of the selected frame. */
+export function FrameTools({ ready, frames, selected, appState, toScreen, compact, slot, hostOf, onAction, onSelect, onZoom, onExport, onResize, canResize }: Props): JSX.Element {
+  // A menu, a popup or a dialog of the editor's would otherwise open under the card.
+  const busy = !slot && !!appState && !!(appState.openMenu || appState.openPopup || appState.openDialog || appState.contextMenu || (compact && appState.openSidebar))
   const shown = ready && !busy ? selected : undefined
+  const floating = slot ? undefined : shown
 
   const layer = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -95,7 +72,7 @@ export function FrameTools({ canvasId, runsDone, askHost, ready, frames, selecte
     })
     if (JSON.stringify(found) !== JSON.stringify(names)) setNames(found)
 
-    if (!shown) return
+    if (!floating) return
     let next: Place
     if (compact) {
       // The editor's bottom bar, which is there but hidden while the canvas is locked.
@@ -104,7 +81,7 @@ export function FrameTools({ canvasId, runsDone, askHost, ready, frames, selecte
       next = { className: 'sheet', style: { bottom: box?.height ? Math.round(stage.bottom - box.top + 8) : 12 } }
     } else {
       const sidebar = appState?.openSidebar ? document.querySelector('.excalidraw .sidebar')?.getBoundingClientRect().width ?? 0 : 0
-      const corner = toScreen({ x: shown.x + shown.width, y: shown.y })
+      const corner = toScreen({ x: floating.x + floating.width, y: floating.y })
       const left = Math.round(corner.x + 12)
       // Beside the frame where there is room, so that nothing on it is covered; in the corner otherwise.
       if (left >= LEFT_PANEL && left + PANEL_WIDTH + 8 <= stage.width - sidebar) {
@@ -128,6 +105,17 @@ export function FrameTools({ canvasId, runsDone, askHost, ready, frames, selecte
   })
 
   const info = shown && hostOf(shown.id)
+  const body = shown && (
+    <>
+      {info && <HostSection says={info} onAction={(action) => onAction(action, shown.id)} />}
+      <div className="panel-buttons">
+        <button className="btn-secondary" onClick={() => onZoom(shown.id)}>Zoom to frame</button>
+        {onResize && <button className="btn-secondary" disabled={!canResize} title={canResize ? undefined : 'Nothing to resize: the frame is empty, locked or already fits'} onClick={() => onResize(shown.id)}>Resize to contents</button>}
+        <button className="btn-secondary" disabled={!onExport} onClick={() => onExport?.(shown.id)}>Export</button>
+        <CopyLinkButton id={shown.id} />
+      </div>
+    </>
+  )
 
   return (
     <>
@@ -141,40 +129,18 @@ export function FrameTools({ canvasId, runsDone, askHost, ready, frames, selecte
           )
         })}
       </div>
-      {shown && (
+      {shown && slot && createPortal(
+        <div className="element-actions in-panel" role="region" aria-label="Frame panel">
+          <h3 aria-hidden="true">Frame</h3>
+          {body}
+        </div>, slot)}
+      {floating && (
         <div ref={panel} className={`frame-panel ${place.className}`} style={place.style} role="region" aria-label="Frame panel">
           <div className="frame-panel-head">
-            <strong title={shown.name}>{shown.name}</strong>
+            <strong title={floating.name}>{floating.name}</strong>
             <button onClick={() => onSelect(null)} aria-label="Close frame panel">×</button>
           </div>
-          {info?.note && <p className="frame-panel-note">{info.note}</p>}
-          {!!info?.details.length && (
-            <dl>
-              {info.details.map(({ label, value }, i) => <div key={i} style={{ display: 'contents' }}><dt>{label}</dt><dd>{value}</dd></div>)}
-            </dl>
-          )}
-          {!!info?.actions.length && (
-            <div className="frame-panel-buttons">
-              {info.actions.map((action, i) => (
-                <button key={i} className={action.primary ? 'btn-primary' : 'btn-secondary'} onClick={() => setOpen({ ...action, frame: shown.id })}>{action.label}</button>
-              ))}
-            </div>
-          )}
-          <div className="frame-panel-buttons">
-            <button className="btn-secondary" disabled={!onExport} onClick={() => onExport?.(shown.id)}>Export</button>
-            {onFit && <button className="btn-secondary" disabled={!canFit} onClick={() => onFit(shown.id)}>Fit to content</button>}
-          </div>
-        </div>
-      )}
-      {open && (
-        <div className="dialog-backdrop" onClick={close}>
-          <div className="dialog" role="dialog" aria-label={open.label} onClick={(event) => event.stopPropagation()}>
-            <div className="dialog-head">
-              <strong>{open.label}</strong>
-              <button className="btn-secondary" onClick={close} aria-label="Close">×</button>
-            </div>
-            <iframe className="dialog-panel" title={open.label} src={`${open.href}${open.href.includes('?') ? '&' : '?'}canvas=${encodeURIComponent(canvasId)}&frame=${encodeURIComponent(open.frame)}&embed=1`} sandbox="allow-forms allow-same-origin allow-popups allow-popups-to-escape-sandbox" />
-          </div>
+          {body}
         </div>
       )}
     </>

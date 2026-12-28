@@ -98,3 +98,100 @@ test('a table, which is a group, is given a description on its outline', async (
   await page.getByRole('button', { name: 'Save now', exact: true }).click();
   await expect.poll(async () => (await (await request.get('/api/elements')).json()).elements.find(e => e.id === 't')?.customData?.description).toBe('Orders');
 });
+
+test('an arrow is given a description from the panel, and its badge is half way along and goes where the arrow goes', async ({ page, request }) => {
+  const arrow = { id: 'a', type: 'arrow', x: 300, y: 400, width: 300, height: 0, points: [[0, 0], [300, 0]] };
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [arrow] } });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+
+  await page.mouse.click(380, 452);
+  const actions = page.getByRole('group', { name: 'Element actions' });
+  await expect(actions.getByRole('button', { name: 'Set link' })).toHaveCount(0);
+  await expect(actions.getByRole('textbox', { name: 'Subtext' })).toHaveCount(0);
+  await actions.getByRole('button', { name: 'Add description' }).click();
+  const card = page.getByRole('dialog', { name: 'Description' });
+  await card.getByRole('textbox').fill('Sends orders');
+  await card.getByRole('button', { name: 'Save' }).click();
+  await saved(page, request, 'Sends orders');
+
+  await page.mouse.click(1000, 700);
+  await expect(actions).toBeHidden();
+  const badge = page.getByRole('button', { name: 'Description', exact: true });
+  const middle = async () => { const box = await badge.boundingBox(); return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }; };
+  const before = await middle();
+  expect(Math.abs(before.x - 450)).toBeLessThan(12);
+  await page.mouse.move(380, 452);
+  await page.mouse.down();
+  await page.mouse.move(380, 552, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await middle()).y).toBeGreaterThan(before.y + 80);
+});
+
+test('with the settings on, resting the pointer on a badge shows its card, which stays while the pointer is in it', async ({ page, request }) => {
+  const evidence = { grade: 'cited', file: 'src/pay.ts', lines: [5, 7], quote: 'pay(order)' };
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [{ ...rect, boundElements: undefined, customData: { description: 'Takes orders.', evidence } }] } });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+  const badge = page.getByRole('button', { name: 'Description', exact: true });
+  const card = page.getByRole('dialog', { name: 'Description' });
+  const proof = page.getByRole('button', { name: /^Evidence:/ });
+  const proofCard = page.getByRole('dialog', { name: 'Evidence' });
+
+  await badge.hover();
+  await page.waitForTimeout(500);
+  await expect(card).toHaveCount(0);
+
+  for (const name of ['Hover shows descriptions', 'Hover shows evidence']) {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const item = page.getByRole('menuitemcheckbox', { name });
+    await expect(item).toHaveAttribute('aria-checked', 'false');
+    await item.click();
+  }
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+
+  for (const [emblem, shown] of [[badge, card], [proof, proofCard]]) {
+    await emblem.hover();
+    await expect(shown).toBeVisible();
+    await shown.hover();
+    await page.waitForTimeout(500);
+    await expect(shown).toBeVisible();
+    await page.mouse.move(1100, 700);
+    await expect(shown).toHaveCount(0);
+
+    // A click keeps it open after the pointer has gone, and a second one closes it.
+    await emblem.hover();
+    await expect(shown).toBeVisible();
+    await emblem.click();
+    await page.mouse.move(1100, 700);
+    await page.waitForTimeout(500);
+    await expect(shown).toBeVisible();
+    await emblem.click();
+    await expect(shown).toHaveCount(0);
+    await page.mouse.move(1100, 700);
+  }
+});
+
+test('Escape while a label is typed ends the label, with a card open under the pointer', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [{ ...rect, boundElements: undefined, customData: { description: 'Takes orders.' } }] } });
+  await page.addInitScript(() => window.localStorage.setItem('daigram-hover-description', 'on'));
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+  await page.mouse.dblclick(400, 347);
+  const typing = page.locator('textarea.excalidraw-wysiwyg');
+  await expect(typing).toBeVisible();
+  await page.getByRole('button', { name: 'Description', exact: true }).hover();
+  const card = page.getByRole('dialog', { name: 'Description' });
+  await expect(card).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await expect(typing).toHaveCount(0);
+});

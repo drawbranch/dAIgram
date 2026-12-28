@@ -9,6 +9,7 @@ const scene = () => [
 ];
 const ready = page => expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
 const panel = page => page.getByRole('region', { name: 'Frame panel' });
+const BUILT_IN = ['Zoom to frame', 'Resize to contents', 'Export', 'Copy link to this'];
 const nameOf = (page, id) => page.locator(`[id$="-frame-name-${id}"]`);
 const stored = async (request, id) => (await (await request.get(`/api/elements/${id}`)).json()).element;
 
@@ -28,23 +29,23 @@ test('a frame is selected by its name, its button and the list, not by its empty
   await page.goto('/');
   await ready(page);
   await nameOf(page, 'fr').click();
-  await expect(panel(page)).toContainText('Models');
-  await expect(panel(page).getByRole('button')).toHaveText(['×', 'Export', 'Fit to content']);
-  await expect(panel(page).getByRole('button', { name: 'Fit to content' })).toBeEnabled();
+  await expect(page.locator('.selected-shape-actions').getByRole('region', { name: 'Frame panel' })).toBeVisible();
+  await expect(panel(page).getByRole('button')).toHaveText(BUILT_IN);
+  await expect(panel(page).getByRole('button', { name: 'Resize to contents' })).toBeEnabled();
+  await expect(page.locator('.frame-panel')).toHaveCount(0);
 
   const empty = await inside(page, 'fr');
   await page.mouse.click(empty.x, empty.y);
   await expect(panel(page)).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Open the panel of Other' }).click();
-  await expect(panel(page)).toContainText('Other');
-  await expect(panel(page).getByRole('button', { name: 'Fit to content' })).toBeDisabled();
-  await panel(page).getByRole('button', { name: 'Close frame panel' }).click();
+  await expect(panel(page).getByRole('button', { name: 'Resize to contents' })).toBeDisabled();
+  await page.keyboard.press('Escape');
   await expect(panel(page)).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Canvases', exact: true }).click();
   await page.getByRole('treeitem', { name: 'Models' }).click();
-  await expect(panel(page)).toContainText('Models');
+  await expect(panel(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel(page)).toHaveCount(0);
 });
@@ -79,23 +80,7 @@ test('renaming by double-click, box selection and drawing in a frame still work'
   await expect.poll(async () => (await (await request.get('/api/elements')).json()).elements.filter(e => e.type === 'rectangle' && e.frameId === 'fr').length).toBe(2);
 });
 
-test('the panel moves out of the way of the Library and hides under the context menu', async ({ page }) => {
-  await page.goto('/');
-  await ready(page);
-  await nameOf(page, 'fr').click();
-  await expect(panel(page)).toBeVisible();
-  await page.locator('.default-sidebar-trigger').click();
-  await expect.poll(async () => {
-    const [own, library] = [await panel(page).boundingBox(), await page.locator('.excalidraw .sidebar').boundingBox()];
-    return own.x + own.width <= library.x;
-  }).toBe(true);
-  await page.getByTestId('sidebar-close').click();
-  await page.mouse.click(800, 750, { button: 'right' });
-  await expect(page.locator('.context-menu')).toBeVisible();
-  await expect(panel(page)).toHaveCount(0);
-});
-
-test('Export opens the dialog with the frame chosen, and Fit to content fits it', async ({ page, request }) => {
+test('Export opens the dialog with the frame chosen, and Resize to contents fits it', async ({ page, request }) => {
   await page.goto('/');
   await ready(page);
   await nameOf(page, 'fo').click();
@@ -111,8 +96,40 @@ test('Export opens the dialog with the frame chosen, and Fit to content fits it'
   await dialog.getByRole('button', { name: 'Close' }).click();
 
   await nameOf(page, 'fr').click();
-  await panel(page).getByRole('button', { name: 'Fit to content' }).click();
+  await panel(page).getByRole('button', { name: 'Resize to contents' }).click();
   await expect.poll(async () => (await stored(request, 'fr')).width).toBe(196);
+  await expect(panel(page).getByRole('button', { name: 'Resize to contents' })).toBeDisabled();
+});
+
+test('Zoom to frame brings the frame into view without changing it', async ({ page, request }) => {
+  await page.goto('/');
+  await ready(page);
+  await nameOf(page, 'fr').click();
+  const before = await nameOf(page, 'fo').boundingBox();
+  await panel(page).getByRole('button', { name: 'Zoom to frame' }).click();
+  await expect.poll(async () => (await nameOf(page, 'fr').boundingBox()).x).not.toBe(200);
+  // The other frame's name is gone once it is out of view, and boundingBox would wait for it.
+  await expect.poll(async () => (await nameOf(page, 'fo').count() ? (await nameOf(page, 'fo').boundingBox())?.x : -1)).not.toBe(before.x);
+  await expect(page).toHaveURL(/#frame=Models$/);
+  expect((await stored(request, 'fr')).width).toBe(400);
+});
+
+test('a link copied from a frame opens at that frame', async ({ page, context, request }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await request.post('/api/elements/sync', { data: { elements: [frame('fr', 'Models', 200, 'a0'), frame('far', 'Far', 6000, 'a1')] } });
+  await page.goto('/#frame=Far');
+  await ready(page);
+  await nameOf(page, 'far').click();
+  await panel(page).getByRole('button', { name: 'Copy link to this' }).click();
+  await expect(panel(page).getByRole('button', { name: 'Copied' })).toBeVisible();
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  expect(link).toBe(`${new URL(page.url()).origin}/?element=far`);
+  const other = await context.newPage();
+  await other.goto(link);
+  await ready(other);
+  // Fitted to the view: its name is near the top left, and the whole width is on screen.
+  await expect.poll(async () => (await nameOf(other, 'far').boundingBox())?.x ?? 9999).toBeLessThan(500);
+  await expect(nameOf(other, 'fr')).toHaveCount(0);
 });
 
 test('a host\'s note, details and actions for a frame are in its panel, and an action opens its page', async ({ page }) => {
@@ -135,12 +152,15 @@ test('a host\'s note, details and actions for a frame are in its panel, and an a
   await expect(open).toHaveAttribute('title', 'Source changed');
   await expect(open).toHaveAttribute('data-noted', 'true');
   await expect(page.getByRole('button', { name: 'Open the panel of Other' })).not.toHaveAttribute('data-noted');
+  await page.getByRole('button', { name: /^Canvases/ }).click();
+  const rows = page.getByRole('tree', { name: 'Frames' });
+  await expect(rows.getByRole('treeitem', { name: /Models/ }).getByRole('img', { name: 'Source changed' })).toBeVisible();
+  await expect(rows.getByRole('treeitem', { name: /Other/ }).getByRole('img')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Canvases/ }).click();
   await open.click();
   await expect(panel(page)).toContainText('Source changed');
   await expect(panel(page).locator('dt')).toHaveText(['Tracks', 'L2', 'L3', 'L4', 'L5', 'L6']);
-  await expect(panel(page).getByRole('button')).toHaveText(['×', 'Update', 'History', 'Three', 'Four', 'Export', 'Fit to content']);
-  await expect(panel(page)).toHaveCSS('background-color', 'rgb(4, 5, 6)');
-  await expect(panel(page).getByRole('button', { name: 'History' })).toHaveCSS('background-color', 'rgb(1, 2, 3)');
+  await expect(panel(page).getByRole('button')).toHaveText(['Update', 'History', 'Three', 'Four', ...BUILT_IN]);
   await expect(panel(page).getByRole('button', { name: 'Update' })).toHaveClass('btn-primary');
 
   await panel(page).getByRole('button', { name: 'Update' }).click();
@@ -160,7 +180,28 @@ test('a host\'s note, details and actions for a frame are in its panel, and an a
 
   // A frame the host says nothing usable about has only the built-in buttons.
   await page.getByRole('button', { name: 'Open the panel of Other' }).click();
-  await expect(panel(page).getByRole('button')).toHaveText(['×', 'Export', 'Fit to content']);
+  await expect(panel(page).getByRole('button')).toHaveText(BUILT_IN);
+});
+
+test('a host\'s buttons for an element are in the panel while it is selected, and open its page for that element', async ({ page }) => {
+  await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], name: 'Acme board' } }));
+  await page.route('**/api/nav?canvas=main', route => route.fulfill({ json: { success: true,
+    elements: [{ element: 'box', note: 'Watched', details: [{ label: 'Since', value: 'May' }], actions: [{ label: 'Stop watching', href: '/host-stop' }] }],
+    otherElements: { actions: [{ label: 'Watch this', href: '/host-watch?from=panel' }] } } }));
+  await page.route('**/host-watch**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>host</title>' }));
+  await page.request.post('/api/elements/batch', { data: { elements: [{ ...base, id: 'line', type: 'arrow', x: 700, y: 600, width: 200, height: 0, points: [[0, 0], [200, 0]] }] } });
+  await page.goto('/');
+  await ready(page);
+  const actions = page.getByRole('group', { name: 'Element actions' });
+  await page.mouse.click(240, 322); // the page is 52px below the top of the window
+  await expect(actions).toContainText('Watched');
+  await expect(actions).toContainText('May');
+  await expect(actions.getByRole('button', { name: 'Stop watching' })).toBeVisible();
+  await expect(actions.getByRole('button', { name: 'Watch this' })).toHaveCount(0);
+  await page.mouse.click(800, 652);
+  await actions.getByRole('button', { name: 'Watch this' }).click();
+  await expect(page.getByRole('dialog', { name: 'Watch this' })).toBeVisible();
+  expect(await page.locator('iframe[title="Watch this"]').getAttribute('src')).toBe('/host-watch?from=panel&canvas=main&element=line&embed=1');
 });
 
 test('a viewer selects a frame by its name, and is offered nothing that writes', async ({ browser }) => {
@@ -177,7 +218,7 @@ test('a viewer selects a frame by its name, and is offered nothing that writes',
   await expect(panel(view)).toHaveCount(0);
   const name = await nameOf(view, 'fr').boundingBox();
   await view.mouse.click(name.x + 5, name.y + name.height / 2);
-  await expect(panel(view).getByRole('button')).toHaveText(['×', 'Export']);
+  await expect(panel(view).getByRole('button')).toHaveText(['×', 'Zoom to frame', 'Export', 'Copy link to this']);
   await view.mouse.click(empty.x, empty.y);
   await expect(panel(view)).toHaveCount(0);
   await view.getByRole('button', { name: 'Open the panel of Other' }).click();
@@ -195,7 +236,7 @@ test.describe('on a phone', () => {
     await page.goto('/');
     await expect(page.locator('.compact-bar .status-connected')).toBeVisible();
     await page.getByRole('button', { name: 'Open the panel of Models' }).tap();
-    await expect(panel(page).getByRole('button')).toHaveText(['×', 'Export']);
+    await expect(panel(page).getByRole('button')).toHaveText(['×', 'Zoom to frame', 'Export', 'Copy link to this']);
     const box = await panel(page).boundingBox();
     expect(box.x).toBe(8);
     expect(box.width).toBe(374);
@@ -207,23 +248,36 @@ test.describe('on a phone', () => {
     await page.getByRole('button', { name: 'Edit', exact: true }).tap();
     await expect(page.locator('.App-bottom-bar > .Island')).toBeVisible();
     await page.getByRole('button', { name: 'Open the panel of Models' }).tap();
-    await expect(panel(page).getByRole('button', { name: 'Fit to content' })).toBeVisible();
+    await expect(panel(page).getByRole('button', { name: 'Resize to contents' })).toBeVisible();
     const sheet = await panel(page).boundingBox();
     const bar = await page.locator('.App-bottom-bar > .Island').boundingBox();
     expect(sheet.y + sheet.height).toBeLessThanOrEqual(bar.y);
   });
 });
 
+test('a frame picked in the list is not put under the format panel', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [{ ...frame('wide', 'Wide', 200, 'a0'), width: 2000 }] } });
+  await page.goto('/');
+  await ready(page);
+  await page.getByRole('button', { name: 'Canvases', exact: true }).click();
+  await page.getByRole('treeitem', { name: 'Wide' }).click();
+  await expect(panel(page)).toBeVisible();
+  const clear = async () => (await nameOf(page, 'wide').boundingBox()).x - (await page.locator('.selected-shape-actions .panelColumn').boundingBox()).x - (await page.locator('.selected-shape-actions .panelColumn').boundingBox()).width;
+  await expect.poll(clear).toBeGreaterThanOrEqual(0);
+});
+
 test('a frame of another canvas picked in the list is selected once that canvas opens', async ({ page, request }) => {
   const { canvas } = await (await request.post('/api/canvases', { data: { name: `Panel ${Date.now().toString(36)}` } })).json();
   try {
-    await request.post(`/c/${canvas.id}/api/elements/sync`, { data: { elements: [frame('oa', 'North', 200, 'a0')] } });
+    await request.post(`/c/${canvas.id}/api/elements/sync`, { data: { elements: [{ ...frame('oa', 'North', 200, 'a0'), width: 2000 }] } });
     await page.goto('/');
     await ready(page);
     await page.getByRole('button', { name: 'Canvases', exact: true }).click();
     await page.getByRole('button', { name: `Show the frames of ${canvas.name}` }).click();
     await page.getByRole('treeitem', { name: 'North' }).click();
-    await expect(panel(page)).toContainText('North');
+    await expect(panel(page)).toBeVisible();
+    const column = page.locator('.selected-shape-actions .panelColumn');
+    await expect.poll(async () => { const at = await column.boundingBox(); return (await nameOf(page, 'oa').boundingBox()).x - at.x - at.width; }).toBeGreaterThanOrEqual(0);
   } finally { await request.delete(`/api/canvases/${canvas.id}`); }
 });
 
@@ -244,6 +298,6 @@ test('a frame the host did not list shows what it offers for other frames', asyn
   await nameOf(page, 'fo').click();
   await expect(panel(page).getByRole('button', { name: 'Start here' })).toBeVisible();
   await nameOf(page, 'fr').click();
-  await expect(panel(page).getByText('Models')).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: 'Zoom to frame' })).toBeVisible();
   await expect(panel(page).getByRole('button', { name: 'Start here' })).toHaveCount(0);
 });

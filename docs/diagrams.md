@@ -24,7 +24,7 @@ A node can carry a `link` to another node, a frame (by name) or an element: Ctrl
 
 ## Descriptions
 
-A shape can carry a **description**, plain text for what does not belong on the drawing: **Add description** in the element actions, after which a badge on its corner opens it in a card (`description` on a node in `layout_diagram` and `update_diagram`; `extract_diagram` returns it; anyone who can view the canvas can read it).
+A shape, an arrow or a line can carry a **description**, plain text for what does not belong on the drawing: **Add description** in the element actions, after which a badge on its corner (half way along an arrow) opens it in a card (`description` on a node in `layout_diagram` and `update_diagram`; `extract_diagram` returns it; anyone who can view the canvas can read it).
 
 ## Evidence
 

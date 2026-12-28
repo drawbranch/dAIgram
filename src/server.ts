@@ -612,7 +612,7 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
       });
     }
 
-    checkLook(updates, updates.type ?? existingElement.type);
+    checkLook(updates, updates.type ?? existingElement.type, existingElement);
     checkEnds(updates, (other) => canvas.elements.has(other));
 
     // Only a text element draws `text`: on anything else it is the label.

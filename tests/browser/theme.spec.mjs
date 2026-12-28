@@ -25,7 +25,7 @@ test.beforeEach(async ({ context, request }) => {
 const actions = {
   'Copy link to object': page => page.locator('.Toast'),
   'Copy to clipboard as SVG': page => page.locator('.Toast'),
-  'Wrap selection in frame': page => page.getByText('Frame', { exact: true }),
+  'Wrap selection in frame': page => page.locator('[id*="-frame-name-"]'),
 };
 
 for (const [action, done] of Object.entries(actions)) {

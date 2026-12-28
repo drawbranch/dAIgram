@@ -56,6 +56,10 @@ export function inlineSymbolImages(svg: string): string {
   });
 }
 
+// The exporter keeps indentation with CSS `white-space: pre`, which resvg ignores; it does honour xml:space.
+export const keepTextSpaces = (svg: string): string =>
+  svg.replace(/<text\b(?![^>]*\sxml:space=)(?=[^>]*white-space:\s*pre)/g, '<text xml:space="preserve"');
+
 export function svgToPng(svg: string, options: PngOptions): PngResult {
   const { Resvg } = loadResvg();
   // Given as it is: rewriting here would undo the caller's check of what the document refers to.

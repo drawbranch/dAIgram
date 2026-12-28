@@ -8,12 +8,14 @@ export interface FrameListProps {
   frames: Frame[]
   activeId: string | null
   openComments: Map<string, number>
+  noteOf: (id: string) => string | undefined
   renamingId: string | null
   onSelect: (id: string) => void
   onReorder: (id: string, targetId: string) => void
   onStartRename: (id: string | null) => void
   onRename: (id: string, name: string) => void
-  onFit: (id: string) => void
+  onResize: (id: string) => void
+  canResize: (id: string) => boolean
   onDelete: (id: string) => void
   onAdd: () => void
   canMakeFrame: boolean
@@ -42,6 +44,12 @@ function NameInput({ initial, commit, cancel }: { initial: string; commit: (name
   )
 }
 
+const FrameIcon = (): JSX.Element => (
+  <svg className="frame-icon" viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M4.5 1.5v13M11.5 1.5v13M1.5 4.5h13M1.5 11.5h13" />
+  </svg>
+)
+
 /** The frames of the open canvas, in order: click one to go there, drag one to move it in the order. */
 export function FrameList(props: FrameListProps): JSX.Element {
   const { frames, activeId, openComments, renamingId, readOnly } = props
@@ -52,7 +60,9 @@ export function FrameList(props: FrameListProps): JSX.Element {
 
   return (
     <ul className="frame-list" role="tree" aria-label="Frames">
-      {frames.map((frame) => (
+      {frames.map((frame) => {
+        const note = props.noteOf(frame.id)
+        return (
         <li key={frame.id} role="none">
           {renamingId === frame.id ? (
             <NameInput initial={frame.name} commit={(name) => props.onRename(frame.id, name)} cancel={() => props.onStartRename(null)} />
@@ -72,7 +82,9 @@ export function FrameList(props: FrameListProps): JSX.Element {
                 onDoubleClick={readOnly ? undefined : () => props.onStartRename(frame.id)}
                 onContextMenu={readOnly ? undefined : (event) => { event.preventDefault(); setMenuId(menuId === frame.id ? null : frame.id) }}
               >
+                <FrameIcon />
                 <span className="frame-label">{frame.name}</span>
+                {note && <span className="frame-noted" role="img" aria-label={note} title={note} />}
                 {(openComments.get(frame.id) ?? 0) > 0 && (
                   <span className="frame-comments" aria-label={`${openComments.get(frame.id)} open comments`}>{openComments.get(frame.id)}</span>
                 )}
@@ -83,12 +95,13 @@ export function FrameList(props: FrameListProps): JSX.Element {
           {menuId === frame.id && (
             <div className="canvas-menu" role="menu">
               <button role="menuitem" onClick={() => { props.onStartRename(frame.id); setMenuId(null) }}>Rename</button>
-              <button role="menuitem" onClick={() => { props.onFit(frame.id); setMenuId(null) }}>Fit frame to content</button>
+              <button role="menuitem" disabled={!props.canResize(frame.id)} onClick={() => { props.onResize(frame.id); setMenuId(null) }}>Resize to contents</button>
               <button role="menuitem" onClick={() => { props.onDelete(frame.id); setMenuId(null) }}>Delete frame</button>
             </div>
           )}
         </li>
-      ))}
+        )
+      })}
       {!readOnly && (
         <li role="none" className="frame-actions">
           <button className="frame-add" onClick={props.onAdd} aria-label="Add frame">+ Frame</button>
@@ -113,7 +126,7 @@ export function OtherFrames({ canvasId, onGo }: { canvasId: string; onGo: (frame
     <ul className="frame-list" role="tree" aria-label={`Frames of ${canvasId}`}>
       {frames.map((frame) => (
         <li key={frame.id} role="none">
-          <div className="frame-row"><button role="treeitem" className="frame-name" onClick={() => onGo(frame.id)}><span className="frame-label">{frame.name}</span></button></div>
+          <div className="frame-row"><button role="treeitem" className="frame-name" onClick={() => onGo(frame.id)}><FrameIcon /><span className="frame-label">{frame.name}</span></button></div>
         </li>
       ))}
     </ul>

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { evidenceReference, evidenceUrl, sourceTarget } from '../utils/evidence'
 import type { EvidenceInfo } from '../utils/evidence'
+import type { HoverHandlers } from '../utils/hoverCard'
 
 interface Props {
   evidence: EvidenceInfo
@@ -9,10 +10,12 @@ interface Props {
   /** Where the badge is, in the canvas layer. */
   at: { x: number; y: number }
   onClose: () => void
+  hover: HoverHandlers
+  onPin: () => void
 }
 
 /** Where a node or an arrow came from. It only shows: the source opens from its button. */
-export function EvidenceCard({ evidence, sourceTemplate, at, onClose }: Props): JSX.Element {
+export function EvidenceCard({ evidence, sourceTemplate, at, onClose, hover, onPin }: Props): JSX.Element {
   const [copied, setCopied] = useState(false)
   const card = useRef<HTMLDivElement>(null)
   const [place, setPlace] = useState({ left: at.x, top: at.y + 14 })
@@ -45,7 +48,7 @@ export function EvidenceCard({ evidence, sourceTemplate, at, onClose }: Props): 
   const reference = evidenceReference(evidence)
   const sourceUrl = evidenceUrl(sourceTemplate, evidence)
   return (
-    <div ref={card} className="evidence-card" role="dialog" aria-label="Evidence" style={place}>
+    <div ref={card} className="evidence-card" role="dialog" aria-label="Evidence" style={place} {...hover} onPointerDown={onPin}>
       <div className="evidence-head">
         <span className="evidence-grade" data-grade={evidence.grade}>{evidence.grade}</span>
         {evidence.commit && <span className="evidence-commit" title={evidence.commit}>at {evidence.commit.slice(0, 7)}</span>}

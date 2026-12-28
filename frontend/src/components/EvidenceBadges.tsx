@@ -5,6 +5,7 @@ import { evidenceOf, evidenceReference } from '../utils/evidence'
 import { badgePoint } from '../utils/evidenceHit'
 import { shownAt } from '../utils/links'
 import { EvidenceCard } from './EvidenceCard'
+import { useHoverCard } from '../utils/hoverCard'
 
 interface Props {
   elements: readonly ExcalidrawElement[]
@@ -13,14 +14,19 @@ interface Props {
   selected: Readonly<Record<string, boolean>>
   toScreen: (point: { x: number; y: number }) => { x: number; y: number }
   zoom: number
+  hover: boolean
 }
 
-export function EvidenceBadges({ elements, template, selected, toScreen, zoom }: Props): JSX.Element | null {
-  const [openId, setOpenId] = useState<string | null>(null)
-  const close = useCallback(() => setOpenId(null), [])
+export function EvidenceBadges({ elements, template, selected, toScreen, zoom, hover }: Props): JSX.Element | null {
+  const [open, setOpen] = useState<{ id: string; hover?: boolean } | null>(null)
+  const openId = open?.id ?? null
+  const close = useCallback(() => setOpen(null), [])
+  const resting = useHoverCard(hover,
+    (id) => setOpen((now) => (now && !now.hover ? now : { id, hover: true })),
+    () => setOpen((now) => (now?.hover ? null : now)))
   // Zoomed far out the badges would pile up on a diagram too small to read.
   if (zoom < 0.4) {
-    if (openId) setOpenId(null)
+    if (open) setOpen(null)
     return null
   }
   const scale = Math.min(1, Math.max(0.6, zoom))
@@ -38,7 +44,10 @@ export function EvidenceBadges({ elements, template, selected, toScreen, zoom }:
         const point = badgePoint(element, label)
         if (!shownAt(element, byId, point)) return null
         const at = toScreen(point)
-        if (openId === element.id) card = <EvidenceCard key={element.id} evidence={evidence} sourceTemplate={template} at={at} onClose={close} />
+        if (openId === element.id) {
+          const pin = (): void => { resting.cancel(); if (open?.hover) setOpen({ id: element.id }) }
+          card = <EvidenceCard key={element.id} evidence={evidence} sourceTemplate={template} at={at} onClose={close} hover={resting.card} onPin={pin} />
+        }
         const title = [evidence.grade, evidenceReference(evidence)].filter(Boolean).join(' · ')
         return (
           <button
@@ -51,14 +60,15 @@ export function EvidenceBadges({ elements, template, selected, toScreen, zoom }:
             aria-label={`Evidence: ${title}`}
             aria-expanded={openId === element.id}
             style={{ left: at.x, top: at.y, '--scale': scale } as CSSProperties}
-            onClick={() => setOpenId(openId === element.id ? null : element.id)}
+            {...resting.badge(element.id)}
+            onClick={() => { resting.cancel(); setOpen(openId === element.id && !open?.hover ? null : { id: element.id }) }}
           >{'</>'}</button>
         )
       })}
     </>
   )
   // A card whose element has gone must not come back with it, on an undo.
-  if (openId && !card) setOpenId(null)
+  if (open && !card) setOpen(null)
   // The card has a layer of its own, above the editor's controls; the badges stay under them.
   return (
     <>

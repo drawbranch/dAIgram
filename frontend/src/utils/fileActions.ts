@@ -19,9 +19,17 @@ export const download = (blob: Blob, name: string): void => {
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
-export function saveSceneFile(api: ExcalidrawImperativeAPI, name: string): void {
-  const json = serializeAsJSON(api.getSceneElements(), api.getAppState(), api.getFiles(), 'local')
-  download(new Blob([json], { type: 'application/json' }), `${name}.excalidraw`)
+/** The whole scene, or one frame or some elements of it, with what belongs to them. */
+export function sceneFile(api: ExcalidrawImperativeAPI, only?: readonly string[]): Blob {
+  let elements = api.getSceneElements()
+  if (only) {
+    const chosen = new Set(only)
+    for (const e of elements) if (e.frameId && chosen.has(e.frameId)) chosen.add(e.id)
+    for (const e of elements) if (e.type === 'text' && e.containerId && chosen.has(e.containerId)) chosen.add(e.id)
+    // A frame left behind would leave its elements pointing at nothing.
+    elements = elements.filter((e) => chosen.has(e.id)).map((e) => (e.frameId && !chosen.has(e.frameId) ? { ...e, frameId: null } : e))
+  }
+  return new Blob([serializeAsJSON(elements, api.getAppState(), api.getFiles(), 'local')], { type: 'application/json' })
 }
 
 // The canvas lives on the server, so a file is sent to the server's import and arrives back over the socket like any other change.
