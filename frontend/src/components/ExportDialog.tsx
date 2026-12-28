@@ -133,7 +133,8 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
     ...(watermark === null ? {} : { watermark }),
     ...(scope === 'frame' ? { frameId } : scope === 'selection' ? { elementIds: selectedIds } : {})
   })
-  const stem = slug(canvasName) || canvasId
+  // A viewer is told no name, and an id means nothing in a download folder.
+  const stem = slug(canvasName) || 'drawing'
   const filename = zipped ? `${stem}-frames.zip` : `${stem}${scope === 'frame' && frame ? `-${slug(frame.name)}` : ''}${embedded ? '.excalidraw' : ''}.${format}`
 
   // Drawn as the file will be, but at 1x and without the scene. Never by the browser tab, which would reload the canvas in every open page.

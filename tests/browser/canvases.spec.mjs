@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { base } from './fixtures.mjs';
+import { base, answer } from './fixtures.mjs';
 import { paintedBox } from './canvas-pixels.mjs';
 
 const BLUE = [165, 216, 255]; // #a5d8ff
@@ -25,9 +25,9 @@ test('a page at /c/<id> shows and edits that canvas, never the main one', async 
     await request.put(`${prefix}/api/elements/on-other`, { data: { x: 700 } });
     await expect.poll(async () => (await paintedBox(page, BLUE))?.left).toBeGreaterThan(before.left + 100);
 
-    page.once('dialog', dialog => dialog.accept());
     await page.getByRole('button', { name: 'File', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Clear canvas' }).click();
+    await answer(page, 'Clear');
     await expect.poll(() => idsOf(request, prefix)).toEqual([]);
     expect(await idsOf(request)).toEqual(['on-main']);
   } finally {
@@ -76,9 +76,9 @@ test('deleting the open canvas moves to another, and shortcuts work without clic
 
   await page.getByRole('button', { name: 'Canvases', exact: true }).click();
   const panel = page.getByRole('complementary', { name: 'Canvases' });
-  page.once('dialog', dialog => dialog.accept());
   await panel.getByRole('button', { name: 'Actions for Open and doomed' }).click();
   await panel.getByRole('button', { name: 'Delete', exact: true }).click();
+  await answer(page, 'Delete');
   await expect(page).not.toHaveURL(new RegExp(canvas.id));
   await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await expect(page.getByText('no longer')).toHaveCount(0);

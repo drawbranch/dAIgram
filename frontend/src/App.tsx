@@ -23,6 +23,7 @@ import { installArrowAutoFinalize } from './utils/arrowFinalize'
 import { isCanvasBusy } from './utils/canvasBusy'
 import { CommentLayer, CommentPanel } from './components/CommentLayer'
 import { withCopiesRelinked } from './utils/duplicates'
+import { askToConfirm } from './utils/confirm'
 import { toolbarBox, toolbarOffsets } from './utils/toolbarOffsets'
 import { AiDrawer } from './components/AiDrawer'
 import { handedMessage } from './utils/chatHandoff'
@@ -271,6 +272,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   const [signedOut, setSignedOut] = useState(false)
   const everConnected = useRef(false)
   const [canvasName, setCanvasName] = useState('')
+  const [runsDone, setRunsDone] = useState(0)
   const [lastSyncTime, setLastSyncTime] = useState<Date | null>(null)
   const autoSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const scheduleAutoSyncRef = useRef<() => void>(() => {})
@@ -953,7 +955,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
 
   const fitFrame = (id: string): void => {
     const children = sceneElements.filter((e) => e.frameId === id)
-    if (children.length === 0) return
+    if (children.length === 0 || sceneElements.find((e) => e.id === id)?.locked) return
     const pad = 48
     const x = Math.min(...children.map((e) => e.x)) - pad
     const y = Math.min(...children.map((e) => e.y)) - pad
@@ -966,12 +968,12 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   }
 
   // A frame goes with what is on it, as from the frame list; `also` are other selected shapes that go with it. Asks first only if it holds shapes.
-  const deleteFrames = (ids: readonly string[], also: Readonly<Record<string, unknown>> = {}): void => {
+  const deleteFrames = async (ids: readonly string[], also: Readonly<Record<string, unknown>> = {}): Promise<void> => {
     const doomed = new Set(ids)
     const named = frames.filter((f) => doomed.has(f.id))
     const count = sceneElements.filter((e) => e.frameId && doomed.has(e.frameId)).length
     const what = named.length === 1 ? `"${named[0]!.name}"` : `${named.length} frames`
-    if (count > 0 && !window.confirm(`Delete ${what} and its ${count} shape${count === 1 ? '' : 's'}?`)) return
+    if (count > 0 && !await askToConfirm(`Delete ${what} and its ${count} shape${count === 1 ? '' : 's'}?`, 'Delete')) return
     updateFrames((all) => {
       const goes = new Set(all.filter((e) => doomed.has(e.id) || also[e.id] || (e.frameId && doomed.has(e.frameId))).map((e) => e.id))
       // The label of a shape that goes is not selected with it, nor on the frame.
@@ -1591,7 +1593,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
 
   const clearCanvas = async (): Promise<void> => {
     if (!canSyncScene()) return
-    if (!window.confirm('Clear the whole canvas? The last three cleared scenes are kept as snapshots.')) return
+    if (!await askToConfirm('Clear the whole canvas? The last three cleared scenes are kept as snapshots.', 'Clear') || !canSyncScene()) return
     const generation = pauseSceneSync()
     try {
       const response = await fetch(`${canvasBase}/api/elements/clear`, {
@@ -1677,12 +1679,12 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
 
   const headerLinks = navLinks.filter((link) => !link.group)
   const exportPanels = navLinks.filter((link) => link.group === 'export')
-  const onFileChosen = (event: ChangeEvent<HTMLInputElement>): void => {
+  const onFileChosen = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
-    if (!window.confirm(`Replace this canvas with ${file.name}?`)) return
-    openSceneFile(file, canvasBase).catch((error: Error) => window.alert(error.message))
+    if (!await askToConfirm(`Replace this canvas with ${file.name}?`, 'Replace')) return
+    openSceneFile(file, canvasBase).catch((error: Error) => askToConfirm(error.message, null))
   }
 
   return (
@@ -2155,6 +2157,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
         )}
         <FrameTools
           canvasId={canvasId}
+          runsDone={runsDone}
           // A host names itself or has links; without one there is nobody to ask.
           askHost={!locked && !!(host?.name || navLinks.length > 0)}
           ready={sceneLoadStatus === 'ready'}
@@ -2166,7 +2169,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
           onSelect={selectOnly}
           onExport={sceneReady ? (id) => { setExportFrame(id); setExportOpen(true) } : undefined}
           onFit={locked ? undefined : fitFrame}
-          canFit={!!selectedFrame && sceneElements.some((e) => e.frameId === selectedFrame.id)}
+          canFit={!!selectedFrame && !sceneElements.some((e) => e.id === selectedFrame.id && e.locked) && sceneElements.some((e) => e.frameId === selectedFrame.id)}
         />
         {!readOnly && <CommentLayer
           comments={comments}
@@ -2200,6 +2203,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
           />
         )}
         {!readOnly && <AiDrawer
+          onRunEnd={() => setRunsDone((done) => done + 1)}
           canvasId={canvasId}
           open={aiOpen}
           activeFrame={frames.find((f) => f.id === activeFrame) ?? null}

@@ -1,3 +1,5 @@
+import { useCloseMenu } from '../utils/closeMenu'
+import { askToConfirm } from '../utils/confirm'
 import { useEffect, useRef, useState } from 'react'
 import { createCanvas, deleteCanvas, duplicateCanvas, listCanvases, moveCanvas, renameCanvas } from '../utils/canvasesClient'
 import { FrameList, OtherFrames } from './FrameList'
@@ -44,6 +46,7 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
   }
   const reveal = (folder: string): void => { if (closed.has(folder)) saveClosed(new Set([...closed].filter((name) => name !== folder))) }
   const openMenu = (id: string | null): void => { setMenuId(id); setMovingId(null); setNewFolder(null) }
+  useCloseMenu(menuId !== null, () => openMenu(null))
 
   // The open canvas is shown when the panel appears, even in a folder that was closed.
   const revealed = useRef(false)
@@ -94,7 +97,7 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
   })
 
   const remove = (canvas: CanvasInfo): Promise<void> => run(async () => {
-    if (!window.confirm(`Delete "${canvas.name}"? It cannot be restored from here.`)) return
+    if (!await askToConfirm(`Delete "${canvas.name}"? It cannot be restored from here.`, 'Delete')) return
     await deleteCanvas(canvas.id)
     openMenu(null)
     if (canvas.id !== currentId) { refresh(); return }

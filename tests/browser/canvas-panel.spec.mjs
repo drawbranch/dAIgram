@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { answer } from './fixtures.mjs';
 
 // Unique per run, so a canvas left behind by a killed run cannot change a slug.
 const stamp = Date.now().toString(36);
@@ -81,9 +82,9 @@ test('rename, duplicate and delete work from the row menu, and the main canvas c
     await expect(page).toHaveURL(new RegExp(`/c/panel-renamed-${stamp}-copy$`));
     await ready(page);
 
-    page.once('dialog', dialog => dialog.accept());
     await panel(page).getByRole('button', { name: `Actions for Panel renamed ${stamp} copy` }).click();
     await panel(page).getByRole('button', { name: 'Delete' }).click();
+    await answer(page, 'Delete');
     await expect(page).toHaveURL(/\/c\/main$/);
     const ids = (await (await request.get('/api/canvases')).json()).canvases.map(c => c.id);
     expect(ids).not.toContain(`panel-renamed-${stamp}-copy`);
@@ -158,11 +159,11 @@ test('File menu: Export & share opens the export dialog, Open file replaces the 
   await expect(dialog).toBeHidden();
 
   const scene = { type: 'excalidraw', version: 2, source: 'test', elements: [{ id: 'opened', type: 'rectangle', x: 0, y: 0, width: 60, height: 40, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, angle: 0, groupIds: [], frameId: null, roundness: null, seed: 1, version: 1, versionNonce: 1, isDeleted: false, boundElements: null, updated: 1, link: null, locked: false, index: 'a0' }], appState: {}, files: {} };
-  page.once('dialog', dialog => dialog.accept());
   await file.click();
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('menuitem', { name: 'Open file…' }).click();
   await (await chooser).setFiles({ name: 'scene.excalidraw', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(scene)) });
+  await answer(page, 'Replace');
   await expect.poll(async () => (await (await request.get('/api/elements')).json()).elements.map(e => e.id)).toEqual(['opened']);
 
   await file.click();
@@ -384,8 +385,8 @@ test('New folder starts a folder with a canvas in it, and a right-click on a row
   await expect(inside).toHaveAttribute('aria-current', 'page');
   await inside.click({ button: 'right' });
   await expect(panel(page).getByRole('button', { name: 'Rename' })).toBeVisible();
-  page.once('dialog', dialog => dialog.accept());
   await panel(page).getByRole('button', { name: 'Delete', exact: true }).click();
+  await answer(page, 'Delete');
   await expect(panel(page).getByRole('button', { name })).toHaveCount(0);
 });
 
