@@ -36,9 +36,9 @@ const MAX_THEMES = 12
 
 const colours = (value: unknown): Palette | null => {
   if (!value || typeof value !== 'object') return null
-  // Only colours get in: a theme cannot change shapes, or load anything.
+  // Hex only: CSS.supports also passes values that reach into the rest of the stylesheet.
   const kept = Object.entries(value).filter(([key, colour]) =>
-    ((COLOURS as readonly string[]).includes(key) || /^--[a-z0-9-]+$/.test(key)) && typeof colour === 'string' && CSS.supports('color', colour))
+    ((COLOURS as readonly string[]).includes(key) || /^--[a-z0-9-]+$/.test(key)) && typeof colour === 'string' && /^#([0-9a-f]{3,4}){1,2}$/i.test(colour))
   return kept.length ? Object.fromEntries(kept) as Palette : null
 }
 

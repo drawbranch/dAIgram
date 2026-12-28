@@ -47,7 +47,7 @@ test('a colour theme restyles the menus, is remembered, and leaves the canvas an
 test('a host adds themes and replaces built-in ones, colours only', async ({ page }) => {
   await page.route('**/api/nav*', route => route.fulfill({ json: { success: true, links: [], themes: [
     { id: 'ocean', name: 'Sea', light: { surface: '#010203', '--paper': '#040506', '--ui-radius': '40px' }, dark: { surface: '#010203' } },
-    { id: 'ember', name: 'Ember', light: { surface: 'url(/x)', card: '#fff' }, dark: { card: '#000' } },
+    { id: 'ember', name: 'Ember', light: { surface: 'url(/x)', muted: 'red/*', line: 'rgb(0,0,0', card: '#fff' }, dark: { card: '#000' } },
   ] } }));
   await page.reload();
   await pick(page, 'Sea');
