@@ -82,7 +82,9 @@ async function numberFrames(elements: readonly ServerElement[], orderedIds: read
 }
 
 // `place` puts the frame at exactly this rectangle (canvas coordinates) instead of in free space to the right.
-export async function addFrame(name: string, size: { width?: number; height?: number }, place?: { x: number; y: number; width: number; height: number }) {
+export async function addFrame(given: string, size: { width?: number; height?: number }, place?: { x: number; y: number; width: number; height: number }) {
+  const name = given.trim();
+  if (!name) throw new Error('A frame needs a name that is not blank');
   if (name.length > MAX_FRAME_NAME) throw new Error(`A frame name is at most ${MAX_FRAME_NAME} characters (it is its label in the side panel): "${name.slice(0, 30)}…" has ${name.length}`);
   const elements = await getElements();
   const frames = listFrames(elements);
