@@ -1,5 +1,5 @@
 import { overlapping, prepareScene, renderSvgWithExcalidraw, serializeSceneForPng } from './excalidraw-node/index.js';
-import { inlineSymbolImages, PngBusyError, svgToPngIsolated } from './png.js';
+import { inlineSymbolImages, keepTextSpaces, PngBusyError, svgToPngIsolated } from './png.js';
 import { inlineSvgImages, localImagesOnly } from './svg-images.js';
 import { isDataUrl } from '../image-sources.js';
 import { embedPngScene } from '../png-scene.js';
@@ -231,12 +231,12 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
     }
     warnings.push(`scale reduced to ${scale} so the image stays within ${limit}px`);
   }
-  const loadSystemFonts = options.systemFonts ?? needsSystemFonts([...elements, { type: 'text', text: options.watermark }]);
+  const loadSystemFonts = options.systemFonts ?? needsSystemFonts(svg);
   if (loadSystemFonts && options.systemFonts === undefined) {
     warnings.push('non-Latin text detected: system fonts were used, so output may differ across machines');
   }
 
-  const png = await svgToPngIsolated(localImagesOnly(inlineSymbolImages(inlineSvgImages(svg))), {
+  const png = await svgToPngIsolated(localImagesOnly(inlineSymbolImages(inlineSvgImages(keepTextSpaces(svg)))), {
     scale,
     fontFiles: fontFilesFor(fontEntries),
     loadSystemFonts,

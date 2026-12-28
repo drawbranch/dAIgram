@@ -6,6 +6,7 @@ import {
 import { deleteElements, fitToText } from './bulk-ops.js';
 import { CardinalitySchema, COLUMN_REFS, DiagramArgs, MAX_DESCRIPTION, MAX_ROWS, RowSchema } from './diagram-ops.js';
 import { EvidenceSchema, type Evidence } from './evidence.js';
+import { placeable } from './input-checks.js';
 import { buildNode, edgeHeads, wrapDecision, COLOR_NAMES, PALETTE, RELATIONS, rowId } from './diagram-layout.js';
 import { linkTargets, linkTo, norm, resolveLink } from './links.js';
 import { planRows, shiftTable, type TablePlan } from './diagram-table.js';
@@ -400,7 +401,7 @@ export async function updateDiagram(args: unknown) {
   }
   if (moved.size) summary.push('Moved what was in the way to make room');
 
-  const obstacles: Box[] = solid.map(boxOf);
+  const obstacles: Box[] = solid.map(boxOf).filter(placeable);
   // A node placed on an arrow already there would hide it, so the line of each arrow is room taken too: a slanted segment as a
   // run of small boxes, not the one big box between its ends.
   for (const arrow of remaining.filter(e => e.type === 'arrow')) {

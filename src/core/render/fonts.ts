@@ -163,10 +163,10 @@ export function fontFaceCss(entries: FontEntry[]): string {
 
 // Bundled fonts cover Latin scripts. For CJK and other scripts resvg needs
 // the machine's own fonts, at the cost of cross-machine determinism.
-export function needsSystemFonts(elements: ReadonlyArray<{ type?: string; text?: string }>): boolean {
-  for (const el of elements) {
-    if (el.type !== 'text' || typeof el.text !== 'string') continue;
-    for (const ch of el.text) {
+// Read from the drawn SVG, so only what is in the picture counts: a frame export leaves the rest of the canvas out.
+export function needsSystemFonts(svg: string): boolean {
+  for (const match of svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)) {
+    for (const ch of match[1]!) {
       const code = ch.codePointAt(0) ?? 0;
       if (code > 0x024f && !(code >= 0x2000 && code <= 0x206f)) return true;
     }

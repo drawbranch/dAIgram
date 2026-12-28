@@ -398,6 +398,40 @@ await check('frame errors: unknown and ambiguous names, and usage', async () => 
   }
 });
 
+await check('values no drawing can use are refused, and a stored one does not block other edits', async () => {
+  await reset([{ id: 'old', type: 'rectangle', x: 1e9, y: 0, width: 10, height: 10, opacity: 500 }]);
+  const box = { type: 'rectangle', x: 0, y: 0 };
+  for (const bad of [{ x: 1e9 }, { width: 1e9 }, { opacity: 500 }, { strokeWidth: -3 }, { strokeStyle: 'wavy' }, { fontSize: -1 }]) {
+    const made = await call('/api/elements', 'POST', { ...box, ...bad });
+    assert.equal(made.status, 400, JSON.stringify(bad));
+    assert.match(made.body.error, new RegExp(Object.keys(bad)[0]));
+  }
+  assert.equal((await call('/api/elements/old', 'PUT', { x: 1e9, opacity: 500, strokeColor: 'red' })).status, 200);
+  assert.equal((await call('/api/elements/old', 'PUT', { y: -1e9 })).status, 400);
+  const added = (await mcp('add_frame', { name: 'Near' })).json().frame;
+  assert.ok(Math.abs(added.canvasX) < 1e6, 'a far element does not drag a new frame out to it');
+});
+
+await check('evidence that cannot be read is refused with the shape expected', async () => {
+  await reset([{ id: 'old', type: 'rectangle', x: 0, y: 0, width: 10, height: 10, customData: { evidence: 'stored before' } }]);
+  for (const evidence of ['just a string', [{ path: 'a.ts', line: 3 }]]) {
+    const made = await call('/api/elements', 'POST', { type: 'rectangle', x: 0, y: 0, customData: { evidence } });
+    assert.equal(made.status, 400);
+    assert.match(made.body.error, /Expected \{grade/);
+  }
+  assert.equal((await call('/api/elements/old', 'PUT', { customData: { evidence: { grade: 'cited' } } })).status, 400);
+  assert.equal((await call('/api/elements/old', 'PUT', { customData: { evidence: 'stored before', note: 'x' } })).status, 200);
+});
+
+await check('a blank frame name is refused and the given one is trimmed', async () => {
+  await reset();
+  const blank = await mcp('add_frame', { name: '   ' });
+  assert.equal(blank.isError, true);
+  assert.match(blank.text, /blank/);
+  assert.equal((await mcp('add_frame', { name: '  Intro ' })).json().frame.name, 'Intro');
+  assert.equal((await live())[0].name, 'Intro');
+});
+
 server.kill('SIGTERM');
 if (failures.length) { process.stdout.write(`\n${failures.length} failed\n`); process.exit(1); }
 process.stdout.write('\nall frame checks passed\n');

@@ -1,4 +1,5 @@
 import type { ServerElement } from '../types.js';
+import { placeable } from './input-checks.js';
 import { extentOf } from './layout-check.js';
 
 /** A long name is cut off in the side panel; keep it in step with frontend/src/utils/frames.ts. */
@@ -98,7 +99,8 @@ export const overlappingFrames = (rect: Omit<Frame, 'id' | 'name'>, frames: read
 
 // Whole numbers: stored frame coordinates stay readable.
 export function nextFrameRect(frames: readonly Frame[], elements: readonly ServerElement[], size?: { width?: number; height?: number }): Omit<Frame, 'id' | 'name'> {
-  const live = elements.filter(e => !e.isDeleted);
+  const live = elements.filter(e => !e.isDeleted && placeable(e));
+  frames = frames.filter(placeable);
   const last = frames[frames.length - 1];
   const width = size?.width ?? FRAME_WIDTH;
   const height = size?.height ?? FRAME_HEIGHT;
