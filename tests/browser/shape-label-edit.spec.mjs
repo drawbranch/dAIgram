@@ -122,6 +122,9 @@ for (const elbowed of [false, true]) {
       { id: 't', type: 'arrow', x: 0, y: 0, start: { id: 'top' }, end: { id: 'd' }, elbowed },
       { id: 'b', type: 'arrow', x: 0, y: 0, start: { id: 'd' }, end: { id: 'bot' }, elbowed },
       { id: 'r', type: 'arrow', x: 0, y: 0, start: { id: 'd' }, end: { id: 'right' }, elbowed },
+      // Down and to the right: an elbow arrow to it has bends of its own, which moving one end alone would leave behind.
+      { id: 'low', type: 'rectangle', x: 800, y: 600, width: 100, height: 60 },
+      { id: 'c', type: 'arrow', x: 0, y: 0, start: { id: 'd' }, end: { id: 'low' }, elbowed },
     ] } });
     const scene = async () => (await (await request.get('/api/elements')).json()).elements;
     const byId = async () => Object.fromEntries((await scene()).map(e => [e.id, e]));

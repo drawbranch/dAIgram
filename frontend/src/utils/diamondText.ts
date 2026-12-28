@@ -1,7 +1,8 @@
 import { convertToExcalidrawElements } from '@excalidraw/excalidraw'
+import { routeArrowAround } from '../../../src/core/arrow-routing'
 import { followShape } from '../../../src/core/binding-integrity'
 import { touch } from './touch'
-import type { ExcalidrawArrowElement, ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
+import type { ExcalidrawArrowElement, ExcalidrawElbowArrowElement, ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 
 // The editor grows a shape only downwards for its label, and a diamond has half its width for text: a long label makes a sliver.
 const SLIVER = 1
@@ -60,6 +61,14 @@ const same = (a: object, b: object, keys: readonly string[]): boolean =>
 const BOX = ['x', 'y', 'width', 'height']
 const PATH = [...BOX, 'points', 'fixedSegments']
 
+/** As the server does for a shape that changed: an elbow arrow is routed again, unless that would lose a pinned segment or an end is free. */
+const rejoin = (arrow: ExcalidrawElement, before: ExcalidrawElement, after: ExcalidrawElement, elements: readonly ExcalidrawElement[]): void => {
+  const { elbowed, fixedSegments, startBinding, endBinding } = arrow as ExcalidrawElbowArrowElement
+  const [start, end] = [startBinding, endBinding].map((b) => elements.find((e) => e.id === b?.elementId && !e.isDeleted))
+  if (elbowed && !fixedSegments?.length && start && end && routeArrowAround(arrow as never, start as never, end as never, elements as never)) return
+  followShape(arrow as never, before as never, after as never)
+}
+
 /**
  * The scene with a diamond that typing is turning into a sliver widened, and the arrows of one widened kept joined to it,
  * or null when nothing has to change. Updates `typed` to match.
@@ -75,15 +84,15 @@ export function withSliverWidened(elements: readonly ExcalidrawElement[], typed:
   // The height is the editor's once the width is right: it has its own idea of it, and each would undo the other's for ever.
   const now = same(diamond, box, ['x', 'width']) ? diamond : touch(diamond, box as Partial<ExcalidrawElement>)
   let changed = now !== diamond
+  const scene = elements.map((e) => (e.id === typed.id ? now : e))
 
-  const next = elements.map((e) => {
-    if (e.id === typed.id) return now
+  const next = scene.map((e) => {
     const before = typed.arrows.find((a) => a.id === e.id)
     if (!before || e.isDeleted) return e
-    // The editor leaves arrows where they are while text grows their shape. followShape writes into the arrow it is given.
+    // The editor leaves arrows where they are while text grows their shape. The arrow it is given is written into.
     const arrow = { ...before }
     // Back at its own width it is the editor's again, which shrinks it to short text and leaves the arrows.
-    if (now.width !== typed.start.width) followShape(arrow as never, { ...now, ...typed.start } as never, now as never)
+    if (now.width !== typed.start.width) rejoin(arrow, { ...now, ...typed.start }, now, scene)
     if (same(e, arrow, PATH)) return e
     changed = true
     return touch(e, Object.fromEntries(PATH.map((k) => [k, (arrow as unknown as Record<string, unknown>)[k]])) as Partial<ExcalidrawElement>)
