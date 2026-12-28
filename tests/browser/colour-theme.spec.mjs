@@ -57,4 +57,5 @@ test('a host adds themes and replaces built-in ones, colours only', async ({ pag
   await pick(page, 'Ember');
   await expect(page.locator('html')).toHaveAttribute('data-ui-theme', 'ember');
   await expect(page.locator('.header')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  expect(await page.evaluate(() => [...document.querySelectorAll('style')].some((style) => style.textContent.includes('red/*')))).toBe(false);
 });
