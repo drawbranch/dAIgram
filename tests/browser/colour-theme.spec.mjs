@@ -69,6 +69,16 @@ test('a host offers several themes, colours only', async ({ page }) => {
   expect(await page.evaluate(() => [...document.querySelectorAll('style')].some((style) => style.textContent.includes('red/*')))).toBe(false);
 });
 
+test('a tab opened before another chose a theme does not undo the choice', async ({ page, context }) => {
+  const other = await context.newPage();
+  await offer(other, [sea]);
+  await other.goto('/');
+  await pick(other, 'Sea');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Dark mode' }).or(page.getByRole('menuitem', { name: 'Dark mode' })).first().click();
+  await expect.poll(async () => (await context.cookies()).find(c => c.name === 'daigram-ui-theme')?.value).toBe('sea.dark');
+});
+
 test('without themes from a host there is no choice of one', async ({ page }) => {
   await page.unroute('**/api/nav*');
   await page.reload();

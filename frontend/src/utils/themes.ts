@@ -72,8 +72,9 @@ export function useUiTheme(offered: UiTheme[] | undefined, mode: 'light' | 'dark
   const theme = offered?.find((t) => t.id === chosen)
   const css = theme ? declarations(theme[mode]) : ''
 
+  // Only the mode is rewritten, on the choice as it stands now: another tab may have changed it.
   // A choice that is not in the list is left as it is: the host may not have been heard from yet.
-  useEffect(() => { writeChoice(chosen, mode) }, [chosen, mode])
+  useEffect(() => { writeChoice(readChoice(), mode) }, [mode])
   useEffect(() => {
     if (!css) return
     const style = document.createElement('style')
@@ -90,6 +91,9 @@ export function useUiTheme(offered: UiTheme[] | undefined, mode: 'light' | 'dark
   return {
     themes: offered?.length ? [{ id: DEFAULT, name: 'Default' }, ...offered.map(({ id, name }) => ({ id, name }))] : [],
     chosen: theme ? chosen : DEFAULT,
-    choose: setChosen
+    choose: (id: string) => {
+      writeChoice(id, mode)
+      setChosen(id)
+    }
   }
 }
