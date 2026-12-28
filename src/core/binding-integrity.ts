@@ -76,6 +76,7 @@ export function reconcileBindings(elements: Map<string, ServerElement>, scope?: 
   return [...changed];
 }
 
+const CENTRED = 1;
 const boxed = (e: ServerElement): Box => ({ x: e.x, y: e.y, width: e.width ?? 0, height: e.height ?? 0 });
 
 /**
@@ -93,9 +94,11 @@ export function followShape(arrow: ServerElement, before: ServerElement, after: 
     const i = first ? 0 : at.length - 1;
     const j = first ? 1 : at.length - 2;
     const point = at[i]!;
-    // Each coordinate goes with the side of the shape it is nearer to.
-    const dx = point[0] > was.x + was.width / 2 ? now.x + now.width - was.x - was.width : now.x - was.x;
-    const dy = point[1] > was.y + was.height / 2 ? now.y + now.height - was.y - was.height : now.y - was.y;
+    // Each coordinate goes with the side of the shape it is nearer to; one on a centre line stays on it, as at a diamond's tips.
+    const shift = (at: number, from: number, size: number, to: number, grown: number): number =>
+      Math.abs(at - from - size / 2) <= CENTRED ? to + grown / 2 - from - size / 2 : at > from + size / 2 ? to + grown - from - size : to - from;
+    const dx = shift(point[0], was.x, was.width, now.x, now.width);
+    const dy = shift(point[1], was.y, was.height, now.y, now.height);
     // A shape that shrank a lot can leave the edge the end went by: an end on its side stays on it.
     const x = point[0] >= was.x && point[0] <= was.x + was.width ? Math.min(Math.max(point[0] + dx, now.x), now.x + now.width) : point[0] + dx;
     const y = point[1] >= was.y && point[1] <= was.y + was.height ? Math.min(Math.max(point[1] + dy, now.y), now.y + now.height) : point[1] + dy;
@@ -107,6 +110,8 @@ export function followShape(arrow: ServerElement, before: ServerElement, after: 
     if (!(arrow as { elbowed?: boolean }).elbowed) continue;
     // The segment at this end keeps its direction. With only the two ends, a step half way does that.
     if (at.length === 2) {
+      // Still in line: a step would only add a run of no length.
+      if (Math.abs(level ? next[1] - y : next[0] - x) < 0.5) continue;
       const bend: Array<[number, number]> = level ? [[(x + next[0]) / 2, y], [(x + next[0]) / 2, next[1]]] : [[x, (y + next[1]) / 2], [next[0], (y + next[1]) / 2]];
       at.splice(1, 0, ...(first ? bend : bend.reverse()));
     } else at[j] = level ? [next[0], y] : [x, next[1]];

@@ -111,29 +111,53 @@ test.describe('double-clicking inside a see-through shape', () => {
   });
 });
 
-test('a diamond a long label would make a sliver of is widened, and its arrow stays joined', async ({ page, request }) => {
-  await request.delete('/api/elements/clear');
-  await request.post('/api/elements/batch', { data: { elements: [
-    { id: 'd', type: 'diamond', x: 400, y: 300, width: 120, height: 100 },
-    { id: 'box', type: 'rectangle', x: 100, y: 320, width: 100, height: 60 },
-    { id: 'to', type: 'arrow', x: 0, y: 0, start: { id: 'box' }, end: { id: 'd' } },
-  ] } });
-  await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
-  await page.mouse.dblclick(460, 350);
-  await expect.poll(() => editorText(page)).toBe('');
-  const text = 'Is the customer eligible for a refund under the current thirty day returns policy, and did they pay by card?';
-  await page.keyboard.type(text);
-  await page.keyboard.press('Escape');
-  const scene = async () => (await (await request.get('/api/elements')).json()).elements;
-  await expect.poll(async () => { const d = (await scene()).find(e => e.id === 'd'); return d.width / d.height; }).toBeGreaterThan(1.5);
-  const all = await scene();
-  const diamond = all.find(e => e.id === 'd');
-  const label = all.find(e => e.containerId === 'd');
-  expect(label.originalText).toBe(text);
-  expect(label.x).toBeGreaterThan(diamond.x);
-  expect(label.x + label.width).toBeLessThan(diamond.x + diamond.width);
-  expect(diamond.x + diamond.width / 2).toBeCloseTo(460, -1);
-  const arrow = all.find(e => e.id === 'to');
-  expect(Math.abs(arrow.x + arrow.points.at(-1)[0] - diamond.x)).toBeLessThan(20);
-});
+for (const elbowed of [false, true]) {
+  test(`a diamond a long label would make a sliver of is widened, ${elbowed ? 'elbowed' : 'straight'} arrows stay on its tips, and one undo takes it all back`, async ({ page, request }) => {
+    await request.delete('/api/elements/clear');
+    await request.post('/api/elements/batch', { data: { elements: [
+      { id: 'd', type: 'diamond', x: 400, y: 360, width: 120, height: 100 },
+      { id: 'top', type: 'rectangle', x: 410, y: 160, width: 100, height: 60 },
+      { id: 'bot', type: 'rectangle', x: 410, y: 720, width: 100, height: 60 },
+      { id: 'right', type: 'rectangle', x: 800, y: 380, width: 100, height: 60 },
+      { id: 't', type: 'arrow', x: 0, y: 0, start: { id: 'top' }, end: { id: 'd' }, elbowed },
+      { id: 'b', type: 'arrow', x: 0, y: 0, start: { id: 'd' }, end: { id: 'bot' }, elbowed },
+      { id: 'r', type: 'arrow', x: 0, y: 0, start: { id: 'd' }, end: { id: 'right' }, elbowed },
+    ] } });
+    const scene = async () => (await (await request.get('/api/elements')).json()).elements;
+    const byId = async () => Object.fromEntries((await scene()).map(e => [e.id, e]));
+    const end = (arrow, i) => [arrow.x + arrow.points.at(i)[0], arrow.y + arrow.points.at(i)[1]];
+    const near = ([x, y], [wantX, wantY]) => Math.abs(x - wantX) <= 2 && Math.abs(y - wantY) <= 2;
+    // Each arrow leaves the tip that faces where it goes, 8 px clear of it.
+    const onTips = async () => {
+      const { d, t, b, r } = await byId();
+      const middle = d.x + d.width / 2;
+      return near(end(t, -1), [middle, d.y - 8]) && near(end(b, 0), [middle, d.y + d.height + 8]) && near(end(r, 0), [d.x + d.width + 8, d.y + d.height / 2]);
+    };
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
+    // Nothing of the drawing is under the toolbar, so the view stays where it opens: the scene starts at the canvas's corner.
+    const canvas = await page.locator('canvas.interactive').boundingBox();
+    await page.mouse.dblclick(canvas.x + 460, canvas.y + 410);
+    await expect.poll(() => editorText(page)).toBe('');
+    const text = 'Is the customer eligible for a refund under the current thirty day returns policy, and did they pay by card?';
+    await page.keyboard.type(text);
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => { const { d } = await byId(); return d.width / d.height; }).toBeGreaterThan(1.5);
+    await expect.poll(onTips).toBe(true);
+    const all = await scene();
+    const diamond = all.find(e => e.id === 'd');
+    const label = all.find(e => e.containerId === 'd');
+    expect(label.originalText).toBe(text);
+    expect(label.x).toBeGreaterThan(diamond.x);
+    expect(label.x + label.width).toBeLessThan(diamond.x + diamond.width);
+    expect(diamond.x + diamond.width / 2).toBeCloseTo(460, -1);
+
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => { const { d } = await byId(); return [d.x, d.width, d.height]; }).toEqual([400, 120, 100]);
+    await expect.poll(onTips).toBe(true);
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect.poll(async () => { const { d } = await byId(); return d.width; }).toBe(diamond.width);
+    // The editor works the arrows out again from their bindings here, a little further off than it first left them.
+    await expect.poll(async () => { const { d, b } = await byId(); return Math.abs(end(b, 0)[0] - (d.x + d.width / 2)) <= 2 && end(b, 0)[1] > d.y + d.height; }).toBe(true);
+  });
+}

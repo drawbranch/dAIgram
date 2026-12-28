@@ -46,7 +46,7 @@ import { actionTarget, groupTargetOf, subtextOf, textBackgroundFill, withSubtext
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
 import { withParticipantsRestored } from './utils/participants'
 import { withPlainBindings } from './utils/bindings'
-import { withSliverWidened, type Size } from './utils/diamondText'
+import { typedDiamond, withSliverWidened, type Typed } from './utils/diamondText'
 import type { Table } from './utils/tableRows'
 import { linkAt, linkedId } from './utils/links'
 import type { View } from './utils/links'
@@ -761,21 +761,20 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
 
   // Set by a paste for the insert that follows it, which is the next onDuplicate.
   const pastedRef = useRef<readonly ExcalidrawElement[] | null>(null)
-  // The diamond whose label is being typed, at its size when the typing started.
-  const typedDiamondRef = useRef<({ id: string } & Size) | null>(null)
+  // The diamond whose label is being typed.
+  const typedDiamondRef = useRef<Typed | null>(null)
   const widenTypedDiamond = (elements: readonly ExcalidrawElement[], editing: ExcalidrawElement | null): void => {
     const id = editing?.type === 'text' ? editing.containerId : null
+    if (typedDiamondRef.current?.id !== id) {
+      const box = id ? elements.find((e) => e.id === id && e.type === 'diamond') : undefined
+      typedDiamondRef.current = box ? typedDiamond(box) : null
+    }
     const typed = typedDiamondRef.current
-    if (typed?.id === id) return
-    const box = id ? elements.find((e) => e.id === id && e.type === 'diamond') : undefined
-    typedDiamondRef.current = box ? { id: box.id, width: box.width, height: box.height } : null
-    if (!typed || locked) return
-    // After the editor has finished closing the text, which is when its last size is in the scene.
-    setTimeout(() => {
-      const api = excalidrawAPIRef.current
-      const widened = api && withSliverWidened(api.getSceneElementsIncludingDeleted(), typed.id, typed)
-      if (widened) api.updateScene({ elements: widened, captureUpdate: CaptureUpdateAction.IMMEDIATELY })
-    })
+    const api = excalidrawAPIRef.current
+    if (!typed || !api || locked) return
+    const widened = withSliverWidened(api.getSceneElementsIncludingDeleted(), typed)
+    // Eventually: it goes into the same undo step as the text, so that one undo never stops at the sliver.
+    if (widened) api.updateScene({ elements: widened, captureUpdate: CaptureUpdateAction.EVENTUALLY })
   }
   const sceneElements = excalidrawAPI?.getSceneElements() ?? []
   const frames = listFrames(sceneElements)
