@@ -187,8 +187,42 @@ function lyingNear({ diagram, idOf, byId }: Side, changed: ReadonlySet<string>, 
   });
 }
 
+/**
+ * A table that only surrounds the change, cut to its name: its rows go, and arrows that joined a row join what is left of
+ * the box. Everything else is as it was, so nothing moves.
+ */
+function named(scene: ServerElement[], { diagram, idOf }: Side, changed: ReadonlySet<string>): ServerElement[] {
+  const byId = new Map(scene.map(e => [e.id, e]));
+  const rows = new Map<string, ServerElement>();
+  const boxes = new Map<string, ServerElement>();
+  for (const node of diagram.nodes) {
+    const header = node.parts?.header ? byId.get(node.parts.header) : undefined;
+    const box = byId.get(node.element);
+    if (changed.has(idOf(node.id)) || !node.columns || !header || !box) continue;
+    const short = { ...box, height: header.height } as ServerElement;
+    boxes.set(box.id, short);
+    for (const row of Object.values(node.columns)) rows.set(row, short);
+  }
+  if (!rows.size) return scene;
+  return scene.filter(e => !ownersOf(e).some(id => rows.has(id))).map(e => {
+    if (boxes.has(e.id)) return boxes.get(e.id)!;
+    if (e.type !== 'arrow') return e;
+    const arrow = e as ServerElement & { points?: Array<[number, number]>; start?: { id: string }; end?: { id: string }; startBinding?: { elementId: string } | null; endBinding?: { elementId: string } | null };
+    if (!arrow.points?.length) return e;
+    const points = (arrow.points as Array<[number, number]>).map(([x, y]): [number, number] => [x, y]);
+    for (const [at, next, box] of [[0, 1, rows.get(arrow.startBinding?.elementId ?? arrow.start?.id ?? '')], [points.length - 1, points.length - 2, rows.get(arrow.endBinding?.elementId ?? arrow.end?.id ?? '')]] as const) {
+      if (!box) continue;
+      const y = box.y + (box.height ?? 0) / 2 - arrow.y;
+      // A level last stretch stays level.
+      if (points.length > 2 && points[next]![1] === points[at]![1]) points[next]![1] = y;
+      points[at]![1] = y;
+    }
+    return { ...arrow, points } as ServerElement;
+  });
+}
+
 /** The elements to keep of each side: what is marked and what an arrow joins it to, plus the `around` nodes lying nearest. Undefined when no node or arrow is marked. */
-function nearChanges(sides: readonly Side[], around: number): Array<Set<string>> | undefined {
+function nearChanges(sides: readonly Side[], around: number): { keep: Array<Set<string>>; changed: Set<string> } | undefined {
   const differs = (marks: ReadonlyMap<string, Mark>, id: string): boolean => marks.has(id) && marks.get(id) !== 'kept';
   const changed = new Set<string>();
   for (const { diagram, marks, idOf } of sides) {
@@ -209,15 +243,16 @@ function nearChanges(sides: readonly Side[], around: number): Array<Set<string>>
   for (const { diagram, idOf } of sides) {
     for (const group of diagram.groups) if (near.has(idOf(group.id))) for (const id of group.nodes) near.add(idOf(id));
   }
-  return sides.map(({ diagram, marks, idOf }) => new Set([
+  const keep = sides.map(({ diagram, marks, idOf }) => new Set([
     ...diagram.nodes.filter(n => near.has(idOf(n.id))).flatMap(n => [...drawnWith(n), ...(n.lifeline ?? [])]),
     ...diagram.edges.filter(e => near.has(idOf(e.from)) && near.has(idOf(e.to))).map(e => e.element),
     ...diagram.groups.filter(g => near.has(idOf(g.id)) || differs(marks, g.element)).flatMap(g => [g.element, ...(g.title ? [g.title] : [])])
   ]));
+  return { keep, changed };
 }
 
 /** What changed from one scene's diagram to another's. With `focus`, the scenes hold only the changes and their neighbours, and `around` nodes lying nearest each. */
-export function compareDiagrams(beforeElements: readonly ServerElement[], afterElements: readonly ServerElement[], options: { focus?: boolean; around?: number } = {}): { comparison: Comparison; scenes: MarkedScenes } {
+export function compareDiagrams(beforeElements: readonly ServerElement[], afterElements: readonly ServerElement[], options: { focus?: boolean; around?: number; brief?: boolean } = {}): { comparison: Comparison; scenes: MarkedScenes } {
   const [before, after] = [extractDiagram(beforeElements), extractDiagram(afterElements)];
   const nodes = pair(before.nodes, after.nodes, n => n.label);
   const groups = pair(before.groups, after.groups, g => g.label);
@@ -331,12 +366,14 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
   const same = [...Object.values(added), ...Object.values(removed), changed].every(list => list.length === 0);
   const warnings = [...new Set([...before.warnings, ...after.warnings])];
   let scenes: MarkedScenes = { before: marked(beforeElements, marksBefore), after: marked(afterElements, marksAfter) };
-  const keep = options.focus ? nearChanges([
+  const sides: Side[] = [
     { diagram: before, marks: marksBefore, idOf: id => now.get(id) ?? id, byId: inBefore },
     { diagram: after, marks: marksAfter, idOf: id => id, byId: inAfter }
-  ], options.around ?? 0) : undefined;
-  if (keep) {
-    const [was, is] = squeezed([scenes.before, scenes.after].map((scene, i) => scene.filter(e => ownersOf(e).some(id => keep[i]!.has(id)))));
+  ];
+  const near = options.focus ? nearChanges(sides, options.around ?? 0) : undefined;
+  if (near) {
+    const kept = [scenes.before, scenes.after].map((scene, i) => scene.filter(e => ownersOf(e).some(id => near.keep[i]!.has(id))));
+    const [was, is] = squeezed(options.brief ? kept.map((scene, i) => named(scene, sides[i]!, near.changed)) : kept);
     scenes = { before: was!, after: is! };
   }
   return { comparison: { same, added, removed, changed, ...(warnings.length ? { warnings } : {}) }, scenes };

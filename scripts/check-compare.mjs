@@ -162,6 +162,29 @@ try {
     assert.deepEqual(ids(scenes.after), ids(full.after), 'all of v2 is next to a change');
   });
 
+  await check('brief cuts a table that only surrounds the change to its name, and its arrows join what is left', () => {
+    const users = (rows) => rows.map((id, i) => ({ id: `u:${id}`, type: 'rectangle', x: 400, y: 40 + i * 34, width: 180, height: 34 }));
+    const part = (id, part, column) => ({ intent: { id, part, ...(column ? { column } : {}) } });
+    const drawn = (node, x, columns) => [
+      { id: node, type: 'rectangle', x, y: 0, width: 180, height: 40 + columns.length * 34, customData: { intent: { id: node, kind: 'table' } } },
+      { id: `${node}-header`, type: 'rectangle', x, y: 0, width: 180, height: 40, label: { text: node }, customData: part(node, 'header') },
+      ...columns.map((c, i) => ({ id: `${node}:${c}`, type: 'rectangle', x, y: 40 + i * 34, width: 180, height: 34, label: { text: c }, customData: part(node, 'row', c) })),
+    ];
+    const link = { id: 'fk', type: 'arrow', x: 180, y: 91, points: [[0, 0], [100, 0], [100, -34], [220, -34]], startBinding: { elementId: 'post:user_id' }, endBinding: { elementId: 'user:id' } };
+    const was = [...drawn('post', 0, ['id', 'user_id']), ...drawn('user', 400, ['id']), link];
+    const is = [...drawn('post', 0, ['id', 'user_id']), ...drawn('user', 400, ['id', 'locale']), link];
+    const { scenes } = compareDiagrams(was, is, { focus: true, brief: true });
+    const ids = scenes.after.map(e => e.id);
+    assert.ok(ids.includes('user:id') && ids.includes('user:locale'), 'the changed table is whole');
+    assert.ok(!ids.some(id => id.startsWith('post:')), 'its neighbour is a name');
+    const post = scenes.after.find(e => e.id === 'post');
+    assert.equal(post.height, 40);
+    const arrow = scenes.after.find(e => e.id === 'fk');
+    assert.equal(arrow.y + arrow.points[0][1], post.y + 20, 'the arrow leaves the middle of the name');
+    assert.equal(arrow.points[1][1], arrow.points[0][1], 'and its first stretch stays level');
+    assert.ok(compareDiagrams(was, is, { focus: true }).scenes.after.some(e => e.id === 'post:user_id'), 'only when asked');
+  });
+
   await check('with focus, a group an arrow joins is drawn with what it holds', () => {
     const at = (id, x, extra = {}) => ({ id, type: 'rectangle', x, y: 0, width: 100, height: 60, label: { text: id }, ...extra });
     const group = { id: 'g', type: 'rectangle', x: 190, y: -40, width: 320, height: 130, customData: { intent: { group: 'g' } } };
