@@ -94,10 +94,15 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
   })
 
   const remove = (canvas: CanvasInfo): Promise<void> => run(async () => {
-    if (!window.confirm(`Delete "${canvas.name}"? It is moved to the trash folder of the data directory, not erased.`)) return
+    if (!window.confirm(`Delete "${canvas.name}"? It cannot be restored from here.`)) return
     await deleteCanvas(canvas.id)
-    if (canvas.id === currentId) open('main')
-    else { openMenu(null); refresh() }
+    openMenu(null)
+    if (canvas.id !== currentId) { refresh(); return }
+    // A host may not give this person a main canvas, so one from their own list comes first.
+    const others = canvases.filter((other) => other.id !== canvas.id)
+    const next = others.find((other) => other.id === 'main') ?? others[0]
+    if (next) open(next.id)
+    else window.location.assign('/')
   })
 
   const move = (id: string, folder: string): Promise<void> => run(async () => {
