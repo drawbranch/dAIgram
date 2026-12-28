@@ -348,6 +348,33 @@ await check('without a data directory canvases still work, in memory', async () 
   await server.stop();
 });
 
+await check('canvases that have been in the trash past DAIGRAM_TRASH_DAYS are deleted, and nothing else there', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'daigram-trash-'));
+  const trash = join(dir, 'canvases', '.trash');
+  const days = n => Date.now() - n * 24 * 60 * 60 * 1000;
+  const old = `old-canvas-${days(31)}-0123abcd`;
+  const kept = [`new-canvas-${days(29)}-0123abcd`, 'put-here-by-hand'];
+  for (const name of [old, ...kept]) {
+    mkdirSync(join(trash, name), { recursive: true });
+    writeFileSync(join(trash, name, 'canvas.json'), '{}');
+  }
+  try {
+    const off = await start({ DAIGRAM_DATA_DIR: dir, DAIGRAM_TRASH_DAYS: '' });
+    assert.ok(!('trash_days' in (await off.call('/health')).body));
+    await off.stop();
+    assert.deepEqual(readdirSync(trash).sort(), [old, ...kept].sort(), 'off by default');
+
+    const on = await start({ DAIGRAM_DATA_DIR: dir, DAIGRAM_TRASH_DAYS: '30' });
+    assert.equal((await on.call('/health')).body.trash_days, 30);
+    assert.deepEqual(readdirSync(trash).sort(), [...kept].sort());
+    await on.stop();
+
+    await assert.rejects(start({ DAIGRAM_DATA_DIR: dir, DAIGRAM_TRASH_DAYS: '30d' }), /did not start/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 rmSync(dataDir, { recursive: true, force: true });
 if (failed) {
   console.log(`\n${failed} canvas check(s) failed`);
