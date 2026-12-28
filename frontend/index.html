@@ -303,19 +303,22 @@
         .frame-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
         .frame-panel-head strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .frame-panel-head button { flex: none; padding: 0 4px; border: 0; background: none; color: inherit; font-size: 18px; line-height: 1; }
-        .frame-panel-note { margin: 0; font-weight: 600; color: #8f5a00; overflow-wrap: anywhere; }
-        .app[data-theme="dark"] .frame-panel-note { color: #ffd43b; }
-        .frame-panel dl { display: grid; grid-template-columns: fit-content(45%) 1fr; gap: 3px 10px; margin: 0; }
-        .frame-panel dt { opacity: 0.65; }
-        .frame-panel dt, .frame-panel dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-        .frame-panel-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
-        .frame-panel-buttons button { flex: 1 1 auto; padding: 6px 10px; font-size: 13px; }
+        .host-says { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+        .host-note { margin: 0; font-weight: 600; color: #8f5a00; overflow-wrap: anywhere; }
+        .app[data-theme="dark"] .host-note { color: #ffd43b; }
+        .host-says dl { display: grid; grid-template-columns: fit-content(45%) 1fr; gap: 3px 10px; margin: 0; }
+        .host-says dt { opacity: 0.65; }
+        .host-says dt, .host-says dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+        .panel-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+        .panel-buttons button { flex: 1 1 auto; padding: 6px 10px; font-size: 13px; }
         /* Under the editor's own toolbar and panels, over its canvas. */
         .evidence-layer { z-index: 3; }
         .evidence-card-layer { z-index: 10; }
         .evidence-badge { position: absolute; transform: translate(-50%, -50%) scale(var(--scale)); display: flex; align-items: center; justify-content: center; min-width: 22px; height: 18px; padding: 0 3px; border: 1px solid #fff; border-radius: 9px; background: #e9ecef; color: #343a40; font: 700 10px/1 monospace; cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
         .description-badge { position: absolute; transform: translate(-50%, -50%) scale(var(--scale)); display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 1px solid #fff; border-radius: 50%; background: #fff3bf; color: #5c3d00; font: 700 13px/1 sans-serif; cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
         .description-badge[data-selected] { transform: translate(12px, 8px) scale(var(--scale)); }
+        .description-badge[data-before] { transform: translate(calc(-100% - 2px), -50%) scale(var(--scale)); transform-origin: right center; }
+        .description-badge[data-shifted] { transform: translate(calc(-100% - 10px), -50%) scale(var(--scale)); }
         .description-card .description-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
         .description-card form { display: flex; flex-direction: column; gap: 6px; }
         .description-card textarea { width: 100%; box-sizing: border-box; resize: vertical; padding: 6px 8px; font: inherit; color: inherit; background: transparent; border: 1px solid var(--ui-line, #ced4da); border-radius: var(--ui-radius, 6px); }
@@ -564,12 +567,14 @@
         .evidence-card .evidence-open { display: block; padding: 6px 8px; border-radius: var(--ui-radius, 6px); text-align: center; text-decoration: none; }
         .element-link-form { display: flex; flex-direction: column; gap: 6px; }
         .element-link-buttons { display: flex; gap: 6px; }
-        .app[data-theme="dark"] .element-actions { background: #2b2b33; }
+        .app[data-theme="dark"] .element-actions:not(.in-panel) { background: #2b2b33; }
         .element-actions.in-panel { position: static; width: auto; padding: 0; background: none; box-shadow: none; gap: 8px; }
         .element-actions.in-panel h3:not(:first-child) { margin-top: 10px; }
         .element-actions.in-panel button, .element-actions.in-panel input, .element-actions.in-panel select { padding: 6px 8px; font-size: 13px; border-radius: 6px; }
         .element-actions.in-panel .btn-secondary { background: var(--button-gray-1, #f1f3f5); color: var(--text-primary-color, #1b1b1f); border: 0; }
         .element-actions.in-panel .btn-secondary:hover { background: var(--button-gray-2, #e9ecef); }
+        .element-actions.in-panel .btn-secondary:disabled { opacity: 0.45; cursor: default; }
+        .element-actions.in-panel .btn-primary { background: var(--ui-accent, var(--color-primary, #6965db)); color: var(--ui-accent-ink, #fff); border: 0; }
         .dialog-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.4); }
         .dialog { display: flex; flex-direction: column; width: min(560px, 100%); max-height: min(720px, 100%); border: var(--ui-line-width, 0px) solid var(--ui-line, transparent); border-radius: var(--ui-radius-panel, 12px); background: var(--ui-surface, #fff); color: var(--ui-ink, #1b1b1f); box-shadow: var(--ui-shadow, 0 12px 40px rgba(0,0,0,0.3)); overflow: hidden; }
         .dialog-ask { width: min(420px, 100%); }
