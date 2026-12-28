@@ -293,6 +293,9 @@ function loopBoxes(arrow: ServerElement): Rect[] {
   return [strip(path.slice(0, 3)), strip(path.slice(2))];
 }
 
+const sidesOf = (e: ServerElement): readonly Side[] => (e.customData?.intent?.part === 'row' ? SIDES_OF_A_ROW : ALL_SIDES);
+const isRound = (e: ServerElement): boolean => e.type === 'diamond' || e.type === 'ellipse';
+
 /**
  * Puts a right-angled, obstacle-avoiding path on an arrow between two shapes: its position, points and size. Everything
  * else on the canvas that is a shape, free text or an image is in the way, except the arrow's own ends and text labels
@@ -326,9 +329,7 @@ export function routeArrowAround(arrow: ServerElement, start: ServerElement, end
     if (contains(rectOf(start), box) || contains(rectOf(end), box)) continue;
     obstacles.push(box);
   }
-  const sidesOf = (e: ServerElement): readonly Side[] => (e.customData?.intent?.part === 'row' ? SIDES_OF_A_ROW : ALL_SIDES);
-  const round = (e: ServerElement): boolean => e.type === 'diamond' || e.type === 'ellipse';
-  const options = { fromSides: sidesOf(start), toSides: sidesOf(end), fromRound: round(start), toRound: round(end) };
+  const options = { fromSides: sidesOf(start), toSides: sidesOf(end), fromRound: isRound(start), toRound: isRound(end) };
   const loops = arrows.filter(a => { const [from, to] = arrowEnds(a); return !!from && from === to; }).flatMap(loopBoxes);
   // A UML subtype below its supertype points up into its underside, when there is a way.
   const upward = (arrow as { endArrowhead?: string }).endArrowhead === 'triangle_outline' && endBox.y + endBox.height < startBox.y;
@@ -643,7 +644,27 @@ function clearLabels(movable: readonly ServerElement[], elements: ReadonlyMap<st
         return true;
       }
     }
-    return false;
+    // With one bend the label sits on the corner, which a slide cannot take far, or at all from a round shape: go round another way.
+    return one.path.length === 3 && turn(id, one, others, solid, ends, clashed, tangled);
+  };
+
+  const turn = (id: string, one: Drawn, others: readonly Drawn[], solid: readonly Box[], ends: readonly ServerElement[], clashed: number, tangled: number): boolean => {
+    const arrow = mine.get(id)!;
+    const [start, end] = ends;
+    // A trunk shares its way with other arrows, and a UML subtype points up into its supertype.
+    if (!start || !end || start.id === end.id || arrow.customData?.trunk || (arrow as { endArrowhead?: string }).endArrowhead === 'triangle_outline') return false;
+    const [from, to] = [rectOf(start), rectOf(end)];
+    const obstacles = solid.map((s): Rect => ({ x: s.x, y: s.y, width: s.w, height: s.h })).filter(r => !contains(from, r) && !contains(to, r));
+    const found = sidesOf(start).flatMap(a => sidesOf(end).flatMap(b => {
+      const path = routeOrthogonal(from, to, obstacles, { fromSides: [a], toSides: [b], fromRound: isRound(start), toRound: isRound(end) });
+      if (!path || tangles(path, others) > tangled) return [];
+      const count = clashes({ ...one, path }, others, solid);
+      return count < clashed ? [{ path, count }] : [];
+    })).sort((a, b) => a.count - b.count || a.path.length - b.path.length || length(a.path) - length(b.path));
+    if (!found.length) return false;
+    one.path = found[0]!.path;
+    setPath(arrow, one.path);
+    return true;
   };
 
   for (let pass = 0; pass < LABEL_PASSES; pass++) {

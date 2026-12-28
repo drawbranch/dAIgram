@@ -201,6 +201,21 @@ try {
     assert.equal(cli.status, 0, cli.stderr);
     assert.deepEqual(JSON.parse(cli.stdout).routed, ['bound']);
   });
+
+  for (const type of ['diamond', 'ellipse']) {
+    await check(`a label on the corner of a one-bend arrow between ${type}s goes round another way`, async () => {
+      await fetch(`${base}/api/elements/clear`, { method: 'DELETE' });
+      const note = shape('n', 40, 395, 180, 90);
+      await post('/api/elements/batch', { elements: [{ ...shape('a', 150, 150, 200, 100), type }, { ...shape('b', 400, 400, 160, 80), type }, note,
+        { id: 'e', type: 'arrow', x: 0, y: 0, start: { id: 'a' }, end: { id: 'b' }, elbowed: true, label: { text: 'yes, ship it now' } }] });
+      assert.deepEqual((await post('/api/elements/route', {})).routed, ['e']);
+      const path = absolute(await find('e'));
+      assert.ok(rightAngled(path) && path.length !== 3, JSON.stringify(path));
+      const mid = Math.floor(path.length / 2);
+      const [x, y] = path.length % 2 ? path[mid] : [(path[mid - 1][0] + path[mid][0]) / 2, (path[mid - 1][1] + path[mid][1]) / 2];
+      assert.ok(x - 70 > note.x + note.width || y + 10 < note.y || y - 10 > note.y + note.height, `the label at ${x},${y} is clear of the note`);
+    });
+  }
 } finally {
   child.kill('SIGTERM');
 }
