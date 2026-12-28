@@ -20,5 +20,7 @@ export const ALLOWED_EXPORT_DIR = process.env.DAIGRAM_EXPORT_DIR || process.cwd(
 // excalidraw-json API (e.g. alswl/excalidraw-storage-backend) to keep links in-house.
 export const DAIGRAM_SHARE_UPLOAD_URL =
   process.env.DAIGRAM_SHARE_UPLOAD_URL?.trim() || 'https://json.excalidraw.com/api/v2/post/';
+// For a server whose operator does not want canvases uploaded elsewhere: no tool, no command.
+export const DAIGRAM_SHARE_OFF = process.env.DAIGRAM_SHARE?.trim().toLowerCase() === 'off';
 export const DAIGRAM_SHARE_BASE_URL =
   (process.env.DAIGRAM_SHARE_BASE_URL?.trim() || 'https://excalidraw.com').replace(/\/+$/, '');

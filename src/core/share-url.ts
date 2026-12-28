@@ -2,7 +2,7 @@ import { deflateSync } from 'zlib';
 import { webcrypto } from 'crypto';
 import { ServerElement } from '../types.js';
 import { expandElementsForExport } from './expand-elements.js';
-import { DAIGRAM_SHARE_UPLOAD_URL, DAIGRAM_SHARE_BASE_URL } from './config.js';
+import { DAIGRAM_SHARE_UPLOAD_URL, DAIGRAM_SHARE_BASE_URL, DAIGRAM_SHARE_OFF } from './config.js';
 
 // Excalidraw's concatBuffers: [4-byte version=1][4-byte len][chunk]...
 function concatBuffers(...bufs: Uint8Array[]): Uint8Array {
@@ -26,6 +26,7 @@ function concatBuffers(...bufs: Uint8Array[]): Uint8Array {
 // encrypted client-side (AES-GCM 128) and uploaded; the decryption key only
 // lives in the URL fragment.
 export async function exportToExcalidrawUrl(urlExportElements: ServerElement[]): Promise<string> {
+  if (DAIGRAM_SHARE_OFF) throw new Error('Share links are off on this server (DAIGRAM_SHARE=off)');
   if (urlExportElements.length === 0) {
     throw new Error('Canvas is empty — nothing to export');
   }

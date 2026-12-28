@@ -1,6 +1,7 @@
 import { CARDINALITIES, COLOR_NAMES, RELATIONS } from './diagram-layout.js';
 import type { Tool } from '@modelcontextprotocol/server';
 import { EXCALIDRAW_ELEMENT_TYPES } from '../types.js';
+import { DAIGRAM_SHARE_OFF } from './config.js';
 
 // The cardinality of an ER edge, shared by the tools that take one.
 // Naming the columns an edge between tables joins: the arrow then runs from that row to that row (a table is one group with a row for each column).
@@ -74,7 +75,7 @@ const EVIDENCE = {
 };
 
 // Tool definitions
-export const tools: Tool[] = [
+const allTools: Tool[] = [
   {
     name: 'create_element',
     description: 'Create a new Excalidraw element. For arrows, use startElementId/endElementId to bind to shapes (auto-routes to edges).',
@@ -858,3 +859,5 @@ export const tools: Tool[] = [
     }
   }
 ];
+
+export const tools: Tool[] = allTools.filter((tool) => !DAIGRAM_SHARE_OFF || tool.name !== 'export_to_excalidraw_url');

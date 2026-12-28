@@ -249,6 +249,7 @@ The `AI_*` variables are listed in [Built-in AI](ai.md#configuration).
 | `DAIGRAM_TUTORIAL` | `off` skips the Tutorial canvas of a first start | (on) |
 | `DAIGRAM_SHARE_UPLOAD_URL` | Where `share` uploads the encrypted scene (an excalidraw-json `POST` endpoint) | `https://json.excalidraw.com/api/v2/post/` |
 | `DAIGRAM_SHARE_BASE_URL` | Excalidraw app that share links open in | `https://excalidraw.com` |
+| `DAIGRAM_SHARE` | `off` removes share links: no `export_to_excalidraw_url` tool, and `share` refuses | (on) |
 | `PORT` / `HOST` | Canvas server bind address | `3000` / `127.0.0.1` |
 | `ALLOWED_ORIGINS` | Comma-separated extra origins allowed to call the canvas API from a browser | none |
 | `LOG_LEVEL` | Log verbosity (`error`, `warn`, `info`, `debug`) | `info` |
