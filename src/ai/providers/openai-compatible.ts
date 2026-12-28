@@ -1,5 +1,5 @@
 import type { AiProvider, Message } from '../types.js';
-import { assertOk, redact, sseData } from '../sse.js';
+import { assertOk, reach, redact, sseData } from '../sse.js';
 
 const toWire = (system: string, messages: Message[]) => [
   { role: 'system', content: system },
@@ -31,7 +31,7 @@ const isOpenAi = (baseUrl: string): boolean => new URL(baseUrl).hostname === 'ap
 export const openaiCompatible = (baseUrl: string, extraBody: Record<string, unknown> = {}): AiProvider => ({
   id: 'openai-compatible',
   async *stream({ model, system, messages, tools, maxTokens, apiKey, signal }) {
-    const response = await fetch(`${baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+    const response = await reach(`${baseUrl.replace(/\/+$/, '')}/chat/completions`, {
       method: 'POST',
       signal,
       headers: { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
@@ -42,7 +42,7 @@ export const openaiCompatible = (baseUrl: string, extraBody: Record<string, unkn
         messages: toWire(system, messages),
         ...(tools.length ? { tools: tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } })) } : {})
       })
-    });
+    }, apiKey);
     await assertOk(response, 'The model endpoint', apiKey);
 
     // Servers disagree on indices: some start at 1, some put every call at 0, some send none. A new id starts a new call.

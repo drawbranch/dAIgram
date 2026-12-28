@@ -86,6 +86,16 @@ await check('the step cap ends a model that keeps calling tools', async () => {
   assert.equal(mock.seen.length, 2);
 });
 
+await check('an address that cannot be reached is named, without its path, login or the key', async () => {
+  const closed = await freePort();
+  for (const env of [openaiEnv(`http://127.0.0.1:${closed}/v1/${KEY}`), openaiEnv(`http://127.0.0.1:${closed}`, { AI_PROVIDER: 'anthropic' })]) {
+    const out = await cli(['ai', 'ask', 'hi'], env);
+    assert.equal(out.code, 1);
+    assert.ok(out.stderr.includes(`Could not reach the model at http://127.0.0.1:${closed}: ECONNREFUSED`), out.stderr);
+    assert.ok(!out.stderr.includes(KEY) && !out.stdout.includes(KEY));
+  }
+});
+
 await check('a provider error is reported without the key', async () => {
   const mock = await mockModel('openai', () => ({ status: 401, body: JSON.stringify({ error: { message: `bad key ${KEY}` } }) }));
   const out = await cli(['ai', 'ask', 'hi'], openaiEnv(mock.url));

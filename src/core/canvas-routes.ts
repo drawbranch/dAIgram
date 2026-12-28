@@ -20,12 +20,15 @@ export function createCanvasRouter(registry: CanvasRegistry, onRemoved: (canvas:
     }
   };
 
-  router.get('/', (_req: Request, res: Response) => respond(res, () => ({ canvases: registry.list() })));
+  // `?bytes=1` adds what each takes on disk, which costs a look at every file.
+  router.get('/', (req: Request, res: Response) => respond(res, () => ({
+    canvases: req.query.bytes === '1' ? registry.list().map((c) => ({ ...c, bytes: registry.bytesOf(c.id) })) : registry.list(),
+  })));
   router.post('/', (req: Request, res: Response) => respond(res, () => ({ canvas: summary(registry.create(req.body?.name)) })));
   router.put('/:id', (req: Request, res: Response) => respond(res, () => ({ canvas: summary(registry.update(req.params.id!, { name: req.body?.name, folder: req.body?.folder })) })));
   router.post('/:id/duplicate', (req: Request, res: Response) => respond(res, () => ({ canvas: summary(registry.duplicate(req.params.id!, req.body?.name)) })));
   router.delete('/:id', (req: Request, res: Response) => respond(res, () => {
-    const removed = registry.remove(req.params.id!);
+    const removed = registry.remove(req.params.id!, req.query.purge === '1');
     onRemoved(removed);
     return { canvas: summary(removed) };
   }));
