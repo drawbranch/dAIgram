@@ -767,7 +767,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     const id = editing?.type === 'text' ? editing.containerId : null
     if (typedDiamondRef.current?.id !== id) {
       const box = id ? elements.find((e) => e.id === id && e.type === 'diamond') : undefined
-      typedDiamondRef.current = box ? typedDiamond(box) : null
+      typedDiamondRef.current = box ? typedDiamond(box, elements) : null
     }
     const typed = typedDiamondRef.current
     const api = excalidrawAPIRef.current

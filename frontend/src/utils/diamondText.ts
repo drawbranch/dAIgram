@@ -1,22 +1,28 @@
 import { convertToExcalidrawElements } from '@excalidraw/excalidraw'
 import { followShape } from '../../../src/core/binding-integrity'
 import { touch } from './touch'
-import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
+import type { ExcalidrawArrowElement, ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 
 // The editor grows a shape only downwards for its label, and a diamond has half its width for text: a long label makes a sliver.
 const SLIVER = 1
-// One already widened is kept near its shape as the typing goes on, not left to grow tall again.
-const FLAT = 1.6
 const STEP = 20
 const WIDEST = 1600
 
 export interface Box { x: number; y: number; width: number; height: number }
 
-/** A diamond while its label is typed: how it started, and the box its arrows were last joined to. */
-export interface Typed { id: string; start: Box; joined: Box; widened: boolean }
+/**
+ * A diamond while its label is typed, with the arrows joined to it as they were when the typing started. Everything is
+ * worked out from these each time: a step per keystroke would pile up bends.
+ */
+export interface Typed { id: string; start: Box; arrows: ExcalidrawElement[]; widened: boolean }
 
-const boxOf = ({ x, y, width, height }: ExcalidrawElement): Box => ({ x, y, width, height })
-export const typedDiamond = (e: ExcalidrawElement): Typed => ({ id: e.id, start: boxOf(e), joined: boxOf(e), widened: false })
+const bound = (e: ExcalidrawElement, id: string): boolean => {
+  const { startBinding, endBinding } = e as ExcalidrawArrowElement
+  return e.type === 'arrow' && !e.isDeleted && (startBinding?.elementId === id || endBinding?.elementId === id)
+}
+
+export const typedDiamond = ({ id, x, y, width, height }: ExcalidrawElement, elements: readonly ExcalidrawElement[]): Typed =>
+  ({ id, start: { x, y, width, height }, arrows: elements.filter((e) => bound(e, id)), widened: false })
 
 /** The diamond's label laid out by the editor's own converter in a diamond `width` wide, with the height that takes. */
 const fitted = (diamond: ExcalidrawElement, label: ExcalidrawTextElement, width: number): [ExcalidrawElement, ExcalidrawTextElement] =>
@@ -28,23 +34,31 @@ const fitted = (diamond: ExcalidrawElement, label: ExcalidrawTextElement, width:
 const unbroken = (label: ExcalidrawTextElement, wrapped: string): boolean =>
   wrapped.split(/\s+/).join(' ') === label.originalText.trim().split(/\s+/).join(' ')
 
-/** The diamond at about twice as wide as high for its label, or null when it is no sliver. The editor re-wraps the label itself. */
-const widened = (diamond: ExcalidrawElement, label: ExcalidrawTextElement, { start, widened: again }: Typed): ExcalidrawElement | null => {
+/** The box for this label: as wide as it started unless that makes a sliver, else about twice as wide as high. */
+const boxFor = (diamond: ExcalidrawElement, label: ExcalidrawTextElement | undefined, start: Box): Box => {
   // One that was already tall was drawn that way.
-  const tall = again ? diamond.width < diamond.height * FLAT : diamond.height > diamond.width * SLIVER
-  if (diamond.height <= start.height || !tall || start.height > start.width * 1.2) return null
+  if (!label?.originalText.trim() || start.height > start.width * 1.2) return start
+  const [plain] = fitted(diamond, label, start.width)
+  if (plain.height <= start.height || plain.height <= start.width * SLIVER) return start
 
-  const off = ([box, text]: [ExcalidrawElement, ExcalidrawTextElement]): number =>
-    Math.abs(Math.log(box.width / Math.max(box.height, start.height) / 2)) + (unbroken(label, text.text) ? 0 : 10)
-  let best: [ExcalidrawElement, ExcalidrawTextElement] | undefined
-  for (let width = Math.ceil(diamond.width) + STEP; width <= Math.max(WIDEST, diamond.width + STEP); width += STEP) {
-    const next = fitted(diamond, label, width)
-    if (!best || off(next) < off(best)) best = next
+  let best = plain
+  let least = Infinity
+  for (let width = Math.ceil(start.width) + STEP; width <= Math.max(WIDEST, start.width + STEP); width += STEP) {
+    const [box, text] = fitted(diamond, label, width)
+    const height = Math.max(box.height, start.height)
+    const whole = unbroken(label, text.text)
+    const off = Math.abs(Math.log(box.width / height / 2)) + (whole ? 0 : 10)
+    if (off < least) [best, least] = [box, off]
+    // Wider only gets flatter from here.
+    if (whole && box.width >= height * 2) break
   }
-  const [box] = best!
-  const x = diamond.x + (diamond.width - box.width) / 2
-  return touch(diamond, { x, width: box.width, height: Math.max(box.height, start.height) } as Partial<ExcalidrawElement>)
+  return { x: start.x + (start.width - best.width) / 2, y: start.y, width: best.width, height: Math.max(best.height, start.height) }
 }
+
+const same = (a: object, b: object, keys: readonly string[]): boolean =>
+  keys.every((k) => JSON.stringify((a as Record<string, unknown>)[k]) === JSON.stringify((b as Record<string, unknown>)[k]))
+const BOX = ['x', 'y', 'width', 'height']
+const PATH = [...BOX, 'points', 'fixedSegments']
 
 /**
  * The scene with a diamond that typing is turning into a sliver widened, and the arrows of one widened kept joined to it,
@@ -53,21 +67,26 @@ const widened = (diamond: ExcalidrawElement, label: ExcalidrawTextElement, { sta
 export function withSliverWidened(elements: readonly ExcalidrawElement[], typed: Typed): ExcalidrawElement[] | null {
   const diamond = elements.find((e) => e.id === typed.id && !e.isDeleted && e.type === 'diamond')
   const label = elements.find((e): e is ExcalidrawTextElement => e.type === 'text' && !e.isDeleted && e.containerId === typed.id)
-  if (!diamond || !label || diamond.angle !== 0) return null
-  const grown = widened(diamond, label, typed)
-  typed.widened ||= !!grown
-  const now = grown ?? diamond
-  const moved = typed.widened && (['x', 'y', 'width', 'height'] as const).some((k) => now[k] !== typed.joined[k])
-  if (!grown && !moved) return null
-  // The editor leaves arrows where they are while text grows their shape.
-  const was = { ...now, ...typed.joined }
-  typed.joined = boxOf(now)
+  if (!diamond || diamond.angle !== 0) return null
+  const box = boxFor(diamond, label, typed.start)
+  typed.widened ||= box !== typed.start
+  // Until it has been widened, the editor's own growing is left alone.
+  if (!typed.widened) return null
+  // The height is the editor's once the width is right: it has its own idea of it, and each would undo the other's for ever.
+  const now = same(diamond, box, ['x', 'width']) ? diamond : touch(diamond, box as Partial<ExcalidrawElement>)
+  let changed = now !== diamond
 
-  return elements.map((e) => {
+  const next = elements.map((e) => {
     if (e.id === typed.id) return now
-    if (e.type !== 'arrow' || e.isDeleted) return e
-    // followShape writes into the arrow it is given.
-    const arrow = { ...e }
-    return followShape(arrow as never, was as never, now as never) ? touch(arrow, {}) : e
+    const before = typed.arrows.find((a) => a.id === e.id)
+    if (!before || e.isDeleted) return e
+    // The editor leaves arrows where they are while text grows their shape. followShape writes into the arrow it is given.
+    const arrow = { ...before }
+    // Back at its own width it is the editor's again, which shrinks it to short text and leaves the arrows.
+    if (now.width !== typed.start.width) followShape(arrow as never, { ...now, ...typed.start } as never, now as never)
+    if (same(e, arrow, PATH)) return e
+    changed = true
+    return touch(e, Object.fromEntries(PATH.map((k) => [k, (arrow as unknown as Record<string, unknown>)[k]])) as Partial<ExcalidrawElement>)
   })
+  return changed ? next : null
 }
