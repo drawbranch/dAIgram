@@ -1,0 +1,60 @@
+import { test, expect } from '@playwright/test';
+
+const shape = { id: 'box', type: 'rectangle', x: 100, y: 100, width: 200, height: 100, backgroundColor: '#a5d8ff' };
+
+const pick = async (page, name) => {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('menuitemradio', { name }).click();
+};
+
+test.beforeEach(async ({ page, request }) => {
+  await request.delete('/api/elements/clear');
+  await request.post('/api/elements/sync', { data: { elements: [shape] } });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
+});
+
+test('a colour theme restyles the menus, is remembered, and leaves the canvas and its pictures alone', async ({ page, context, request }) => {
+  const header = page.locator('.header');
+  const picture = async () => (await (await request.post('/api/export/image', { data: { format: 'svg' } })).json()).data;
+  const plain = await header.evaluate(el => getComputedStyle(el).backgroundColor);
+  const canvas = () => page.locator('.excalidraw canvas.static').evaluate(el => [...el.getContext('2d').getImageData(el.width - 5, el.height / 2, 1, 1).data]);
+  const before = { canvas: await canvas(), picture: await picture() };
+
+  await pick(page, 'Ocean');
+  await expect(header).toHaveCSS('background-color', 'rgb(238, 246, 250)');
+  await expect(page.locator('.excalidraw')).toHaveCSS('--island-bg-color', '#ffffff');
+  await expect(page.locator('.excalidraw')).toHaveCSS('--color-primary', '#0b6e99');
+  await expect(page.locator('.excalidraw')).toHaveCSS('--color-selection', '#6965db');
+  expect(await canvas()).toEqual(before.canvas);
+  expect(await picture()).toBe(before.picture);
+  expect((await context.cookies()).find(c => c.name === 'daigram-ui-theme')?.value).toBe('ocean.light');
+
+  await page.reload();
+  await expect(header).toHaveCSS('background-color', 'rgb(238, 246, 250)');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Dark mode' }).click();
+  await expect(header).toHaveCSS('background-color', 'rgb(19, 32, 41)');
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Light mode' }).click();
+  await pick(page, 'Default');
+  await expect(header).toHaveCSS('background-color', plain);
+  await expect(page.locator('html')).not.toHaveAttribute('data-ui-theme');
+  expect((await context.cookies()).some(c => c.name === 'daigram-ui-theme')).toBe(false);
+});
+
+test('a host adds themes and replaces built-in ones, colours only', async ({ page }) => {
+  await page.route('**/api/nav*', route => route.fulfill({ json: { success: true, links: [], themes: [
+    { id: 'ocean', name: 'Sea', light: { surface: '#010203', '--paper': '#040506', '--ui-radius': '40px' }, dark: { surface: '#010203' } },
+    { id: 'ember', name: 'Ember', light: { surface: 'url(/x)', card: '#fff' }, dark: { card: '#000' } },
+  ] } }));
+  await page.reload();
+  await pick(page, 'Sea');
+  await expect(page.locator('.header')).toHaveCSS('background-color', 'rgb(1, 2, 3)');
+  await expect(page.locator('.app')).toHaveCSS('--paper', '#040506');
+  await expect(page.locator('.app')).not.toHaveCSS('--ui-radius', '40px');
+  await pick(page, 'Ember');
+  await expect(page.locator('html')).toHaveAttribute('data-ui-theme', 'ember');
+  await expect(page.locator('.header')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+});

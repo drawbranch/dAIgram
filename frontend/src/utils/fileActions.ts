@@ -7,6 +7,10 @@ export interface MenuItem {
   disabled?: boolean
   /** A setting that is on or off: shown ticked when on. */
   checked?: boolean
+  /** One of several, of which one is ticked. */
+  radio?: boolean
+  /** A caption above the item. */
+  heading?: string
 }
 
 export const download = (blob: Blob, name: string): void => {

@@ -1,3 +1,6 @@
+import { hostThemes } from './themes'
+import type { UiTheme } from './themes'
+
 export interface NavLink {
   label: string
   href: string
@@ -47,6 +50,8 @@ export interface Host {
   stylesheet?: string
   /** A page of the host that signs a person in again, once their session has ended. */
   signIn?: string
+  /** Colour themes offered beside the app's own. */
+  themes?: UiTheme[]
 }
 
 const sitePath = (value: unknown): value is string => typeof value === 'string' && /^\/(?![/\\])/.test(value)
@@ -96,6 +101,7 @@ export async function fetchHost(): Promise<Host> {
     }).map(({ label, href, group }: NavLink) => ({ label, href, ...(group === 'file' || group === 'export' ? { group } : {}) }))
     return {
       links,
+      themes: hostThemes(data.themes),
       ...(typeof data.name === 'string' && data.name.trim() ? { name: data.name.trim().slice(0, 40) } : {}),
       ...(sitePath(data.signIn) ? { signIn: data.signIn } : {}),
       ...(sitePath(data.icon) ? { icon: data.icon } : {}),

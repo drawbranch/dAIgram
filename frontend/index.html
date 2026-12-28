@@ -691,13 +691,32 @@
         .app[data-theme="dark"] .comment-item:hover { background: var(--ui-selected, #45454f); }
 
 
+        .menu-heading { margin-top: 4px; padding: 8px 12px 2px; border-top: 1px solid var(--ui-line, #ced4da); font-size: 12px; font-weight: 600; opacity: 0.65; }
+
+        /* A chosen colour theme (utils/themes.ts) sets the variables; these reach what has a colour of its own. */
+        html[data-ui-theme] .app { --ui-good: #24692f; --ui-bad: #b00f2c; background-color: var(--ui-surface-colour); color: var(--ui-ink); }
+        html[data-ui-theme] .app[data-theme="dark"] { --ui-good: #8fe0a0; --ui-bad: #ff9aa8; }
+        html[data-ui-theme] .app :is(.element-actions:not(.in-panel), .tutorial-hint, .link-back) { background: var(--ui-card); color: var(--ui-ink); }
+        html[data-ui-theme] .app :is(.element-actions:not(.in-panel), .tutorial-hint, .table-controls) .btn-primary { background: var(--ui-accent); color: var(--ui-accent-ink); }
+        html[data-ui-theme] .app :is(.element-actions:not(.in-panel), .tutorial-hint, .table-controls) .btn-secondary { background: var(--ui-button); color: var(--ui-button-ink); }
+        html[data-ui-theme] .app .frame-row.active { background: var(--ui-active); color: var(--ui-accent-ink); }
+        html[data-ui-theme] .app .frame-name-input { border-color: var(--ui-active); background: var(--ui-card); color: var(--ui-ink); }
+        html[data-ui-theme] .app .load-bar { background: color-mix(in srgb, var(--ui-active) 15%, transparent); }
+        html[data-ui-theme] .app .load-bar::after { background: var(--ui-active); }
+        html[data-ui-theme] .app :is(.sync-time, .dialog-body legend, .dialog-hint, .dialog-preview, .evidence-commit, .evidence-symbol) { color: var(--ui-muted); }
+        html[data-ui-theme] .app :is(.sync-success, .dialog-note) { color: var(--ui-good); }
+        html[data-ui-theme] .app :is(.sync-error, .dialog-error, .canvas-error) { color: var(--ui-bad); }
+        html[data-ui-theme] .app .dialog-panel { background: var(--ui-surface-colour); }
+        html[data-ui-theme] .app .element-fills button[aria-pressed="true"] { border-color: var(--ui-active); box-shadow: 0 0 0 2px var(--ui-selected); }
+        html[data-ui-theme] .app .ai-rating-thumbs button[aria-pressed="true"] { outline-color: var(--ui-active); }
+
         /* Narrow screens (keep in step with COMPACT_QUERY in utils/useMediaQuery.ts). */
         .compact-bar { position: relative; display: flex; align-items: center; gap: 6px; flex: none; padding: max(6px, env(safe-area-inset-top)) 8px 6px; background: var(--ui-surface, #fff); color: var(--ui-ink, inherit); box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
         .compact-bar button { padding: 8px 10px; }
         .compact-bar .unsaved-mark { display: inline-block; width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; background: #e03131; }
         .compact-bar .status-dot { flex: none; margin: 0 2px; }
         .more-backdrop { position: fixed; inset: 0; z-index: 30; }
-        .more-menu { position: absolute; top: 100%; right: 8px; z-index: 31; display: flex; flex-direction: column; min-width: 180px; padding: 6px; border: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da); border-radius: var(--ui-radius-panel, 10px); background: var(--ui-surface, #fff); box-shadow: var(--ui-shadow, 0 6px 20px rgba(0,0,0,0.22)); }
+        .more-menu { position: absolute; top: 100%; right: 8px; z-index: 31; display: flex; flex-direction: column; max-height: calc(100dvh - 70px); overflow-y: auto; min-width: 180px; padding: 6px; border: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da); border-radius: var(--ui-radius-panel, 10px); background: var(--ui-surface, #fff); box-shadow: var(--ui-shadow, 0 6px 20px rgba(0,0,0,0.22)); }
         .more-menu button, .more-menu a { display: block; padding: 12px; border-radius: 6px; background: none; color: var(--ui-ink, #1b1b1f); text-align: left; text-decoration: none; font-size: 15px; }
         .more-menu button:disabled { opacity: 0.45; }
         .more-menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid #ced4da; }
