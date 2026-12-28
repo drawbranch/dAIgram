@@ -141,14 +141,22 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
     try { return { own: settingsFromHeaders(req.headers) }; } catch (error) { return (error as Error).message; }
   };
 
+  // Why the canvas's last run failed, for someone who was not watching it.
+  const lastError = (canvasId: string): { lastError?: string } => {
+    const run = [...runs.values()].filter(r => r.canvasId === canvasId && r.finished).at(-1);
+    const failed = run?.events.find(e => e.type === 'error');
+    if (failed?.type === 'error') return { lastError: failed.message };
+    return run?.events.some(e => e.type === 'done' && e.stopped) ? { lastError: 'It was stopped before it finished' } : {};
+  };
+
   router.get('/status', (req: Request, res: Response) => {
     const chosen = modelFor(req);
     if (typeof chosen === 'string') { res.status(400).json({ error: chosen }); return; }
     try {
       const config = loadAiConfig(process.env, chosen.own);
-      res.json({ enabled: true, provider: config.provider.id, model: config.model, source: chosen.own ? 'request' : 'server', busy: active.has(req.canvas.id) });
+      res.json({ enabled: true, provider: config.provider.id, model: config.model, source: chosen.own ? 'request' : 'server', busy: active.has(req.canvas.id), ...lastError(req.canvas.id) });
     } catch (error) {
-      res.json({ enabled: false, reason: (error as Error).message, busy: active.has(req.canvas.id) });
+      res.json({ enabled: false, reason: (error as Error).message, busy: active.has(req.canvas.id), ...lastError(req.canvas.id) });
     }
   });
 

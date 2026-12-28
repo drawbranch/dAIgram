@@ -114,6 +114,19 @@ await check('an upstream error that quotes the request\'s key is redacted', asyn
   assert.ok(!JSON.stringify(seen).includes(OWN_KEY));
 });
 
+await check('status says why the last run of a canvas failed', async () => {
+  const status = async () => (await (await fetch(`${on.base}/api/ai/status`)).json());
+  const run = async (headers) => {
+    const { runId } = await (await fetch(`${on.base}/api/ai/runs`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ message: 'go' }) })).json();
+    await (await fetch(`${on.base}/api/ai/runs/${runId}/events`)).text();
+  };
+  // A key the mock refuses makes the run fail.
+  await run(ownHeaders({ 'x-ai-base-url': 'http://127.0.0.1:1/v1' }));
+  assert.ok((await status()).lastError);
+  await run({});
+  assert.ok(!('lastError' in await status()));
+});
+
 await check('a repeated AI header is refused, not joined', async () => {
   assert.equal((await post(on.base, '/api/ai/runs', { message: 'hello' }, ownHeaders({ 'x-ai-key': 'a, b' }))).status, 400);
 });
