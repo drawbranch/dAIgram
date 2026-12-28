@@ -6,9 +6,9 @@ export interface NavLink {
   group?: 'file' | 'export'
 }
 
-/** What the host says about a frame of a canvas, shown in the frame's panel. */
+/** What the host says about a frame or another element of a canvas, shown in the panel while it is selected. */
 export interface HostSays {
-  /** A few words, to draw the eye to the frame. */
+  /** A few words, to draw the eye. */
   note?: string
   details: { label: string; value: string }[]
   actions: HostAction[]
@@ -18,13 +18,19 @@ export interface HostFrame extends HostSays {
   frame: string
 }
 
-/** `other` is for a frame the host did not list, such as one drawn since it was asked. */
-export interface HostFrames {
-  frames: HostFrame[]
-  other?: HostSays
+export interface HostElement extends HostSays {
+  element: string
 }
 
-/** A button in the frame's panel, opening the host's page (given ?canvas=<id>, ?frame=<id> and ?embed=1) in a dialog. */
+/** `otherFrames` and `otherElements` are for what the host did not list, such as what was drawn since it was asked. */
+export interface HostAnswers {
+  frames: HostFrame[]
+  otherFrames?: HostSays
+  elements: HostElement[]
+  otherElements?: HostSays
+}
+
+/** A button in the panel, opening the host's page (given ?canvas=<id>, ?frame=<id> or ?element=<id>, and ?embed=1) in a dialog. */
 export interface HostAction {
   label: string
   href: string
@@ -51,23 +57,26 @@ const MAX_ACTIONS = 4
 const listOf = <T>(value: unknown, valid: (item: Partial<T>) => boolean): T[] =>
   Array.isArray(value) ? value.filter((item): item is T => !!item && valid(item as Partial<T>)) : []
 
-// Asked again for each canvas: what there is to say about its frames is the host's to decide.
+// Asked again for each canvas: what there is to say about its frames and elements is the host's to decide.
 // Null when the host could not be asked, which says nothing about what it offers.
-export async function fetchHostFrames(canvasId: string): Promise<HostFrames | null> {
+export async function fetchHostAnswers(canvasId: string): Promise<HostAnswers | null> {
   try {
     const response = await fetch(`/api/nav?canvas=${encodeURIComponent(canvasId)}`, { signal: AbortSignal.timeout(5000) })
     const data = await response.json()
     if (!response.ok) return null
-    const said = ({ note, details, actions }: Partial<HostFrame>): HostSays => ({
+    const said = ({ note, details, actions }: Partial<HostSays>): HostSays => ({
       ...(typeof note === 'string' && note ? { note: note.slice(0, 40) } : {}),
       details: listOf<{ label: string; value: string }>(details, (d) => typeof d.label === 'string' && typeof d.value === 'string')
         .slice(0, MAX_DETAILS).map(({ label, value }) => ({ label: label.slice(0, 30), value: value.slice(0, 200) })),
       actions: listOf<HostAction>(actions, (a) => typeof a.label === 'string' && sitePath(a.href))
         .slice(0, MAX_ACTIONS).map(({ label, href, primary }) => ({ label: label.slice(0, 30), href, ...(primary === true ? { primary } : {}) }))
     })
+    const other = (value: unknown): HostSays | undefined => (value && typeof value === 'object' ? said(value) : undefined)
     return {
       frames: listOf<HostFrame>(data?.frames, (f) => typeof f.frame === 'string').map((f) => ({ frame: f.frame, ...said(f) })),
-      ...(data?.otherFrames && typeof data.otherFrames === 'object' ? { other: said(data.otherFrames) } : {})
+      elements: listOf<HostElement>(data?.elements, (e) => typeof e.element === 'string').map((e) => ({ element: e.element, ...said(e) })),
+      otherFrames: other(data?.otherFrames),
+      otherElements: other(data?.otherElements)
     }
   } catch {
     return null

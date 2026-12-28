@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
+import { CopyLinkButton } from './CopyLinkButton'
 
 export interface FrameChoice { id: string; name: string }
 
@@ -19,8 +21,11 @@ interface Props {
   /** The canvas's own colour, the first choice of background. */
   canvasFill: string
   described: boolean
+  /** Off for an arrow or a line, which Ctrl and a click does not follow; a link one already has can still be changed. */
+  linkable: boolean
+  /** What the host says about this element. */
+  host?: ReactNode
   onDescribe: () => void
-  onCopyLink: () => void
   onSetLink: (link: string | null) => void
   onSubtext: (text: string) => void
   onBackground: (on: boolean, fill?: string) => void
@@ -44,17 +49,11 @@ function SubtextField({ value, onCommit }: { value: string; onCommit: (text: str
   )
 }
 
-export function ElementActions({ id, link, frames, locked, inPanel, subtext, background, canvasFill, described, onDescribe, onCopyLink, onSetLink, onSubtext, onBackground }: Props): JSX.Element {
+export function ElementActions({ id, link, frames, locked, inPanel, subtext, background, canvasFill, described, linkable, host, onDescribe, onSetLink, onSubtext, onBackground }: Props): JSX.Element {
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState(link ?? '')
-  const [copied, setCopied] = useState(false)
   const [problem, setProblem] = useState('')
   useEffect(() => { setEditing(false); setValue(link ?? ''); setProblem('') }, [id, link])
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 1500)
-    return () => clearTimeout(timer)
-  }, [copied])
 
   const save = (): void => {
     const text = value.trim()
@@ -67,8 +66,8 @@ export function ElementActions({ id, link, frames, locked, inPanel, subtext, bac
 
   const linkRow = (
     <>
-      <button className="btn-secondary" onClick={() => { onCopyLink(); setCopied(true) }} title="Copy a link that jumps to this element">{copied ? 'Copied' : 'Copy link to this'}</button>
-      {!locked && <button className={editing ? 'btn-primary' : 'btn-secondary'} onClick={() => setEditing((open) => !open)} aria-expanded={editing} title="Make this element jump somewhere on Ctrl or Cmd and a click">{link ? 'Change link' : 'Set link'}</button>}
+      <CopyLinkButton id={id} />
+      {!locked && (linkable || link) && <button className={editing ? 'btn-primary' : 'btn-secondary'} onClick={() => setEditing((open) => !open)} aria-expanded={editing} title="Make this element jump somewhere on Ctrl or Cmd and a click">{link ? 'Change link' : 'Set link'}</button>}
       {editing && (
         <form className="element-link-form" onSubmit={(event) => { event.preventDefault(); save() }}>
           <input value={value} onChange={(event) => { setValue(event.target.value); setProblem('') }} placeholder="Paste a link" aria-label="Link" autoFocus />
@@ -107,6 +106,7 @@ export function ElementActions({ id, link, frames, locked, inPanel, subtext, bac
   return (
     <div className={`element-actions${inPanel ? ' in-panel' : ''}`} role="group" aria-label="Element actions">
       {(described || !locked) && <button className="btn-secondary" onClick={onDescribe}>{described ? (locked ? 'Read description' : 'Edit description') : 'Add description'}</button>}
+      {host}
       {inPanel && <h3 aria-hidden="true">Link</h3>}
       {linkRow}
       {hasText && inPanel && <h3 aria-hidden="true">Text</h3>}

@@ -13,7 +13,8 @@ export interface FrameListProps {
   onReorder: (id: string, targetId: string) => void
   onStartRename: (id: string | null) => void
   onRename: (id: string, name: string) => void
-  onFit: (id: string) => void
+  onResize: (id: string) => void
+  canResize: (id: string) => boolean
   onDelete: (id: string) => void
   onAdd: () => void
   canMakeFrame: boolean
@@ -83,7 +84,7 @@ export function FrameList(props: FrameListProps): JSX.Element {
           {menuId === frame.id && (
             <div className="canvas-menu" role="menu">
               <button role="menuitem" onClick={() => { props.onStartRename(frame.id); setMenuId(null) }}>Rename</button>
-              <button role="menuitem" onClick={() => { props.onFit(frame.id); setMenuId(null) }}>Fit frame to content</button>
+              <button role="menuitem" disabled={!props.canResize(frame.id)} onClick={() => { props.onResize(frame.id); setMenuId(null) }}>Resize to contents</button>
               <button role="menuitem" onClick={() => { props.onDelete(frame.id); setMenuId(null) }}>Delete frame</button>
             </div>
           )}

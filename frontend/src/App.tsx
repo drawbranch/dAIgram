@@ -36,6 +36,7 @@ import { EvidenceBadges } from './components/EvidenceBadges'
 import { DescriptionCards, type Describing } from './components/DescriptionCards'
 import { descriptionOf, withDescription } from './utils/description'
 import { FrameTools, frameNameAt } from './components/FrameTools'
+import { HostSection, useHost } from './components/HostSays'
 import { createPortal } from 'react-dom'
 import { usePanelSlot } from './utils/panelSlot'
 import { touch } from './utils/touch'
@@ -196,7 +197,11 @@ interface AppProps {
 let selectOnOpen: string | null = null
 
 // A frame's name sits above it, with the button that opens its panel.
-const frameOffsets = (): { top: number } => ({ top: toolbarOffsets().top + 32 })
+const frameOffsets = (): { top: number; left: number } => {
+  const canvas = document.querySelector('.excalidraw canvas.interactive')?.getBoundingClientRect()
+  const panel = document.querySelector('.excalidraw .selected-shape-actions .panelColumn')?.getBoundingClientRect()
+  return { top: toolbarOffsets().top + 32, left: canvas && panel?.width ? Math.round(panel.right - canvas.left) : 0 }
+}
 
 // One instance per canvas (see Root.tsx): its timers and requests in flight belong to the canvas it was made for.
 function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, takeElementLink, onSwitch }: AppProps): JSX.Element {
@@ -422,7 +427,11 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     if (link) {
       // Put the link back so the address bar still shows it
       window.history.replaceState(window.history.state, '', link)
-      api.scrollToContent(link, { animate: false })
+      const id = linkedId(link)
+      const target = api.getSceneElements().find((e) => e.id === id)
+      // A frame is fitted to the view, once the editor is out of view mode and has its toolbar.
+      if (target?.type === 'frame') setTimeout(() => api.scrollToContent(target, { fitToViewport: true, viewportZoomFactor: 0.92, animate: false, canvasOffsets: frameOffsets() }), 100)
+      else api.scrollToContent(link, { animate: false })
     } else if (!openedOnContentRef.current) {
       // After the render this load causes: until then the editor is in view mode and has no toolbar.
       setTimeout(() => {
@@ -780,15 +789,18 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   const frames = listFrames(sceneElements)
   const viewState = excalidrawAPI?.getAppState()
   const actionTargetElement = sceneLoadStatus === 'ready' && viewState ? actionTarget(sceneElements, viewState.selectedElementIds) : undefined
-  // An arrow, a line, a drawing or a frame has nothing the actions are for.
-  const hasActions = (e: ExcalidrawElement): boolean => !['arrow', 'line', 'freedraw', 'frame'].includes(e.type)
+  // A drawing has nothing the actions are for; a frame has a panel of its own.
+  const hasActions = (e: ExcalidrawElement): boolean => !['freedraw', 'frame'].includes(e.type)
+  const isLinear = (e: ExcalidrawElement): boolean => e.type === 'arrow' || e.type === 'line'
   const single = actionTargetElement && hasActions(actionTargetElement) ? actionTargetElement : undefined
   // A table or a participant is a group: it has a link and a description, and nothing that would add to its text.
   const groupTarget = !single && sceneLoadStatus === 'ready' && viewState ? groupTargetOf(sceneElements, viewState.selectedElementIds) : undefined
   const actionable = single ?? groupTarget
-  const panelSlot = usePanelSlot(!!actionable)
   const selection = viewState ? Object.keys(viewState.selectedElementIds).filter((id) => viewState.selectedElementIds[id]) : []
   const selectedFrame = selection.length === 1 ? frames.find((f) => f.id === selection[0]) : undefined
+  const panelSlot = usePanelSlot(!!actionable || !!selectedFrame)
+  // A host names itself or has links; without one there is nobody to ask.
+  const hostAnswers = useHost(canvasId, !locked && !!(host?.name || (host?.links.length ?? 0) > 0), runsDone)
   const activeFrame = viewState
     ? activeFrameId(frames, { x: -viewState.scrollX, y: -viewState.scrollY, width: viewState.width / viewState.zoom.value, height: viewState.height / viewState.zoom.value })
     : null
@@ -969,18 +981,21 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     }
   }
 
-  const fitFrame = (id: string): void => {
-    const children = sceneElements.filter((e) => e.frameId === id)
-    if (children.length === 0 || sceneElements.find((e) => e.id === id)?.locked) return
+  /** The frame's box around its shapes, or null when there is nothing to change. */
+  const contentsBox = (id: string): { x: number; y: number; width: number; height: number } | null => {
+    const frame = sceneElements.find((e) => e.id === id)
+    // A bound text is inside its shape, and an arrow's is left behind when the arrow moves.
+    const children = sceneElements.filter((e) => e.frameId === id && !(e.type === 'text' && e.containerId))
+    if (!frame || frame.locked || children.length === 0) return null
+    const [x1, y1, x2, y2] = getCommonBounds(children)
     const pad = 48
-    const x = Math.min(...children.map((e) => e.x)) - pad
-    const y = Math.min(...children.map((e) => e.y)) - pad
-    const box = {
-      x, y,
-      width: Math.max(...children.map((e) => e.x + e.width)) + pad - x,
-      height: Math.max(...children.map((e) => e.y + e.height)) + pad - y
-    }
-    updateFrames((all) => all.map((e) => (e.id === id ? touch(e, box) : e)))
+    const box = { x: x1 - pad, y: y1 - pad, width: x2 - x1 + pad * 2, height: y2 - y1 + pad * 2 }
+    return (['x', 'y', 'width', 'height'] as const).some((key) => Math.abs(box[key] - frame[key]) >= 1) ? box : null
+  }
+
+  const resizeFrame = (id: string): void => {
+    const box = contentsBox(id)
+    if (box) updateFrames((all) => all.map((e) => (e.id === id ? touch(e, box) : e)))
   }
 
   // A frame goes with what is on it, as from the frame list; `also` are other selected shapes that go with it. Asks first only if it holds shapes.
@@ -1880,7 +1895,8 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               onReorder: reorderFrame,
               onStartRename: setRenamingFrameId,
               onRename: renameFrame,
-              onFit: fitFrame,
+              onResize: resizeFrame,
+              canResize: (id) => !!contentsBox(id),
               onDelete: (id) => deleteFrames([id]),
               onAdd: addFrame,
               canMakeFrame: selectedForFrame.length > 0,
@@ -2113,6 +2129,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             setViewTick((tick) => tick + 1)
           }
           const isText = actionable.type === 'text'
+          const says = hostAnswers.ofElement(actionable.id)
           const card = (
             <ElementActions
               id={actionable.id}
@@ -2120,12 +2137,13 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               frames={frames.map((f) => ({ id: f.id, name: f.name }))}
               locked={locked}
               inPanel={!!panelSlot}
-              subtext={isText || !single ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
+              subtext={isText || !single || isLinear(single) ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
               background={isText ? textBackgroundFill(sceneElements, actionable) ?? null : undefined}
               canvasFill={viewState.viewBackgroundColor}
               described={!!descriptionOf(actionable)}
+              linkable={!isLinear(actionable)}
+              host={says && <HostSection says={says} onAction={(action) => hostAnswers.open(action, { element: actionable.id })} />}
               onDescribe={() => setDescribing({ id: actionable.id, editing: !locked })}
-              onCopyLink={() => void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?element=${actionable.id}`)}
               onSetLink={(link) => change(sceneElements.map((e) => (e.id === actionable.id ? touch(e, { link }) : e)))}
               onSubtext={(text) => change(withSubtext(sceneElements, actionable, text).scene)}
               onBackground={(on, fill = viewState.viewBackgroundColor) => change(withTextBackground(sceneElements, actionable as ExcalidrawTextElement, on, fill))}
@@ -2173,21 +2191,22 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
           />
         )}
         <FrameTools
-          canvasId={canvasId}
-          runsDone={runsDone}
-          // A host names itself or has links; without one there is nobody to ask.
-          askHost={!locked && !!(host?.name || navLinks.length > 0)}
           ready={sceneLoadStatus === 'ready'}
           frames={frames}
           selected={selectedFrame}
           appState={viewState}
           toScreen={sceneToLayer}
           compact={compact}
+          slot={panelSlot}
+          hostOf={hostAnswers.ofFrame}
+          onAction={(action, frame) => hostAnswers.open(action, { frame })}
           onSelect={selectOnly}
+          onZoom={(id) => { const target = sceneElements.find((e) => e.id === id); if (target) selectFrame(target) }}
           onExport={sceneReady ? (id) => { setExportFrame(id); setExportOpen(true) } : undefined}
-          onFit={locked ? undefined : fitFrame}
-          canFit={!!selectedFrame && !sceneElements.some((e) => e.id === selectedFrame.id && e.locked) && sceneElements.some((e) => e.frameId === selectedFrame.id)}
+          onResize={locked ? undefined : resizeFrame}
+          canResize={!!selectedFrame && !!contentsBox(selectedFrame.id)}
         />
+        {hostAnswers.dialog}
         {!readOnly && <CommentLayer
           comments={comments}
           anchors={comments.length > 0 ? new Map(excalidrawAPI?.getSceneElements().map((e) => [e.id, { x: e.x, y: e.y, width: e.width, height: e.height }]) ?? []) : NO_ANCHORS}

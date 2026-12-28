@@ -241,11 +241,13 @@ test('Make frame from selection wraps the selected shapes in a new frame', async
   expect(made.x + made.width).toBeGreaterThan(600);
 });
 
-test('Fit frame to content shrinks a frame to its shapes', async ({ page, request }) => {
+test('Resize to contents shrinks a frame to its shapes, and is off once it fits', async ({ page, request }) => {
   await openCanvas(page, request, twoFrames());
   await row(page, 'Alpha').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Fit frame to content' }).click();
+  await page.getByRole('menuitem', { name: 'Resize to contents' }).click();
   await expect.poll(async () => (await serverFrames(request)).find(f => f.id === 'fa').width).toBe(396);
+  await row(page, 'Alpha').click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Resize to contents' })).toBeDisabled();
 });
 
 test('a row shows how many open comments sit inside its frame', async ({ page, request }) => {

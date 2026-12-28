@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import { descriptionOf, MAX_DESCRIPTION } from '../utils/description'
+import { evidenceOf } from '../utils/evidence'
+import { halfway, isClosed, middleOf } from '../utils/evidenceHit'
 import { shownAt } from '../utils/links'
 
 export interface Describing { id: string; editing: boolean }
@@ -22,6 +24,16 @@ interface Props {
 function corner(e: ExcalidrawElement): { x: number; y: number } {
   const [cx, cy, cos, sin] = [e.x + e.width / 2, e.y + e.height / 2, Math.cos(e.angle), Math.sin(e.angle)]
   return { x: cx - (e.width * cos - e.height * sin) / 2, y: cy - (e.width * sin + e.height * cos) / 2 }
+}
+
+// An arrow or an open line has no corner: the badge goes half way along, or before the label that is there.
+const isPath = (e: ExcalidrawElement): boolean => e.type === 'arrow' || (e.type === 'line' && !isClosed(e))
+
+function anchor(e: ExcalidrawElement, label: ExcalidrawElement | undefined): { x: number; y: number } {
+  if (!isPath(e)) return corner(e)
+  if (!label) return halfway(e)
+  const middle = middleOf(e)
+  return { x: middle.x - label.width / 2, y: middle.y }
 }
 
 /** Web addresses become links; everything else is shown as typed. */
@@ -106,6 +118,7 @@ function DescriptionCard({ text, editing, locked, at, onEdit, onSave, onClose }:
 /** A badge on every element that has a description, and the card that shows or edits one. */
 export function DescriptionCards({ elements, open, onOpen, onSave, locked, selected, toScreen, zoom }: Props): JSX.Element {
   const byId = new Map(elements.map((e) => [e.id, e]))
+  const labels = new Map(elements.flatMap((e) => (e.type === 'text' && e.containerId && !e.isDeleted ? [[e.containerId, e] as const] : [])))
   const scale = Math.min(1, Math.max(0.6, zoom))
   const shown = open ? elements.find((e) => e.id === open.id && !e.isDeleted) : undefined
   // A card whose element has gone must not come back with it, on an undo.
@@ -116,13 +129,20 @@ export function DescriptionCards({ elements, open, onOpen, onSave, locked, selec
         {/* Zoomed far out the badges would pile up on a diagram too small to read. */}
         {zoom >= 0.4 && elements.map((element) => {
           const text = !element.isDeleted && descriptionOf(element)
-          if (!text || !shownAt(element, byId, corner(element))) return null
-          const at = toScreen(corner(element))
+          if (!text) return null
+          const label = labels.get(element.id)
+          const point = anchor(element, label)
+          if (!shownAt(element, byId, point)) return null
+          const at = toScreen(point)
+          const before = isPath(element) && !!label
           return (
             <button
               key={element.id}
               className="description-badge"
-              data-selected={selected[element.id] || undefined}
+              data-before={before || undefined}
+              data-selected={(selected[element.id] && !before) || undefined}
+              // The evidence badge is half way along a bare arrow too.
+              data-shifted={(isPath(element) && !label && !selected[element.id] && evidenceOf(element)) ? true : undefined}
               title={text.length > 120 ? `${text.slice(0, 120)}…` : text}
               aria-label="Description"
               aria-expanded={open?.id === element.id}
@@ -139,7 +159,7 @@ export function DescriptionCards({ elements, open, onOpen, onSave, locked, selec
             text={descriptionOf(shown) ?? ''}
             editing={open.editing && !locked}
             locked={locked}
-            at={toScreen(corner(shown))}
+            at={toScreen(anchor(shown, labels.get(shown.id)))}
             onEdit={() => onOpen({ id: shown.id, editing: true })}
             onSave={(text) => onSave(shown.id, text)}
             onClose={() => onOpen(null)}

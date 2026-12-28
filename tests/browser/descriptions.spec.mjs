@@ -98,3 +98,34 @@ test('a table, which is a group, is given a description on its outline', async (
   await page.getByRole('button', { name: 'Save now', exact: true }).click();
   await expect.poll(async () => (await (await request.get('/api/elements')).json()).elements.find(e => e.id === 't')?.customData?.description).toBe('Orders');
 });
+
+test('an arrow is given a description from the panel, and its badge is half way along and goes where the arrow goes', async ({ page, request }) => {
+  const arrow = { id: 'a', type: 'arrow', x: 300, y: 400, width: 300, height: 0, points: [[0, 0], [300, 0]] };
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [arrow] } });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+
+  await page.mouse.click(380, 452);
+  const actions = page.getByRole('group', { name: 'Element actions' });
+  await expect(actions.getByRole('button', { name: 'Set link' })).toHaveCount(0);
+  await expect(actions.getByRole('textbox', { name: 'Subtext' })).toHaveCount(0);
+  await actions.getByRole('button', { name: 'Add description' }).click();
+  const card = page.getByRole('dialog', { name: 'Description' });
+  await card.getByRole('textbox').fill('Sends orders');
+  await card.getByRole('button', { name: 'Save' }).click();
+  await saved(page, request, 'Sends orders');
+
+  await page.mouse.click(1000, 700);
+  await expect(actions).toBeHidden();
+  const badge = page.getByRole('button', { name: 'Description', exact: true });
+  const middle = async () => { const box = await badge.boundingBox(); return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }; };
+  const before = await middle();
+  expect(Math.abs(before.x - 450)).toBeLessThan(12);
+  await page.mouse.move(380, 452);
+  await page.mouse.down();
+  await page.mouse.move(380, 552, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await middle()).y).toBeGreaterThan(before.y + 80);
+});
