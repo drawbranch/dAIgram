@@ -89,6 +89,18 @@ await check('share: upload errors name the configured host', async () => {
   await assert.rejects(exportToExcalidrawUrl(elements), new RegExp(`Upload to 127\\.0\\.0\\.1:${port} failed: 500`));
 });
 
+await check('share: DAIGRAM_SHARE=off removes the tool and refuses the upload', async () => {
+  const out = execFileSync(process.execPath, ['--input-type=module', '-e', `
+    const { tools } = await import('./dist/core/mcp-tools.js');
+    const { exportToExcalidrawUrl } = await import('./dist/core/share-url.js');
+    const refused = await exportToExcalidrawUrl([{ id: 'a' }]).then(() => '', (e) => e.message);
+    console.log(JSON.stringify([tools.some((t) => t.name === 'export_to_excalidraw_url'), tools.length > 1, refused]));
+  `], { env: { PATH: process.env.PATH, DAIGRAM_SHARE: 'off' } });
+  const [listed, others, refused] = JSON.parse(out.toString().trim().split('\n').pop());
+  assert.deepEqual([listed, others], [false, true]);
+  assert.match(refused, /off on this server/);
+});
+
 server.close();
 if (failures.length) { process.stdout.write(`\n${failures.length} check(s) failed\n`); process.exit(1); }
 process.stdout.write('\nall share-url checks passed\n');
