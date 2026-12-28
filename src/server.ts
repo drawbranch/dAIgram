@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import logger from './utils/logger.js';
 import type { Canvas } from './core/canvas.js';
-import { CanvasRegistry } from './core/canvas-registry.js';
+import { CanvasRegistry, parseTrashDays } from './core/canvas-registry.js';
 import { createCanvasRouter } from './core/canvas-routes.js';
 import {
   generateId,
@@ -90,6 +90,7 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const server = createServer(app);
 const allowedOrigins = parseAllowedOrigins(process.env.ALLOWED_ORIGINS);
+const trashDays = parseTrashDays(process.env.DAIGRAM_TRASH_DAYS);
 const isTrusted = (headers: IncomingHttpHeaders): boolean => isTrustedRequest(headers, HOST, allowedOrigins);
 
 const wss = new WebSocketServer({ server, verifyClient: ({ req }: { req: IncomingMessage }) => isTrusted(req.headers) });
@@ -2047,6 +2048,8 @@ const healthOf = (canvas: Canvas) => ({
   // the number of browser tabs that can render on request
   renderers: { node: true, browser: editorsOf(canvas).length },
   ...(durableStateEnabled() ? { durable_state_enabled: true } : {}),
+  // So that whoever tells people how long a removed canvas is kept can say what this server does.
+  ...(durableStateEnabled() && trashDays ? { trash_days: trashDays } : {}),
   // Identity for `stop`: it must only ever signal a process that both
   // identifies as this service AND self-reports its pid — never a pid
   // from a stale pidfile or an unrelated app squatting on the port.
@@ -2196,6 +2199,14 @@ async function startServer(): Promise<void> {
   } catch (error) {
     releaseDurableStateLockSafely();
     throw error;
+  }
+
+  if (trashDays) {
+    const empty = (): void => {
+      try { registry.emptyTrash(trashDays); } catch (error) { logger.warn(`The trash could not be emptied: ${(error as Error).message}`); }
+    };
+    empty();
+    setInterval(empty, 60 * 60_000).unref();
   }
 
   if (durableState.loaded) {

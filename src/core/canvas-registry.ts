@@ -12,6 +12,17 @@ const MAX_NAME_CHARS = 80;
 const META_FILE = 'canvas.json';
 const CANVASES_DIR = 'canvases';
 const TRASH_DIR = '.trash';
+// The name `discard` gives: the time in it is when the canvas was removed, which the folder's own times do not say.
+const TRASH_ENTRY = /^[a-z0-9-]+-(\d{13})-[0-9a-f]{8}$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** DAIGRAM_TRASH_DAYS: null keeps removed canvases for good. A bad value throws, as it is about deleting. */
+export function parseTrashDays(value: string | undefined): number | null {
+  const text = value?.trim();
+  if (!text || text === '0') return null;
+  if (!/^[1-9]\d{0,4}$/.test(text)) throw new Error(`DAIGRAM_TRASH_DAYS must be a whole number of days up to 99999, or 0 to keep removed canvases, got "${value}"`);
+  return Number(text);
+}
 
 export class CanvasError extends Error {
   constructor(readonly status: number, message: string) {
@@ -142,6 +153,25 @@ export class CanvasRegistry {
     const trash = join(this.root, CANVASES_DIR, TRASH_DIR);
     mkdirSync(trash, { recursive: true, mode: 0o700 });
     renameSync(canvas.dir, join(trash, `${canvas.id}-${Date.now()}-${randomUUID().slice(0, 8)}`));
+  }
+
+  // Only folders named as `discard` names them: anything else in the trash was put there by hand and stays.
+  emptyTrash(days: number): void {
+    if (!this.root) return;
+    const trash = join(this.root, CANVASES_DIR, TRASH_DIR);
+    if (!existsSync(trash)) return;
+    let removed = 0;
+    for (const entry of readdirSync(trash, { withFileTypes: true })) {
+      const at = TRASH_ENTRY.exec(entry.name)?.[1];
+      if (!at || !entry.isDirectory() || Date.now() - Number(at) < days * DAY_MS) continue;
+      try {
+        rmSync(join(trash, entry.name), { recursive: true, force: true });
+        removed++;
+      } catch (error) {
+        logger.warn(`Could not delete "${entry.name}" from the trash: ${(error as Error).message}`);
+      }
+    }
+    if (removed) logger.info(`Deleted ${removed} canvas(es) that had been in the trash for over ${days} days`);
   }
 
   private require(id: string): Canvas {
