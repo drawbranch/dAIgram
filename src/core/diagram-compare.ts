@@ -221,23 +221,30 @@ function named(scene: ServerElement[], { diagram, idOf }: Side, changed: Readonl
   });
 }
 
+const HUB = 6;
+
 /** The elements to keep of each side: what is marked and what an arrow joins it to, plus the `around` nodes lying nearest. Undefined when no node or arrow is marked. */
 function nearChanges(sides: readonly Side[], around: number): { keep: Array<Set<string>>; changed: Set<string> } | undefined {
   const differs = (marks: ReadonlyMap<string, Mark>, id: string): boolean => marks.has(id) && marks.get(id) !== 'kept';
   const changed = new Set<string>();
+  const itself = new Set<string>();
   for (const { diagram, marks, idOf } of sides) {
-    for (const node of diagram.nodes) if (differs(marks, node.element)) changed.add(idOf(node.id));
+    for (const node of diagram.nodes) if (differs(marks, node.element)) { changed.add(idOf(node.id)); itself.add(idOf(node.id)); }
     for (const edge of diagram.edges) if (differs(marks, edge.element)) { changed.add(idOf(edge.from)); changed.add(idOf(edge.to)); }
     for (const group of diagram.groups) if (differs(marks, group.element)) for (const id of group.nodes) changed.add(idOf(id));
   }
   if (!changed.size) return undefined;
   const near = new Set(changed);
+  // One that much is joined to, and that only got or lost an arrow, would bring the whole diagram in with its neighbours.
+  const joined = new Map<string, Set<string>>();
   for (const { diagram, idOf } of sides) {
     for (const { from, to } of diagram.edges) {
-      if (changed.has(idOf(from))) near.add(idOf(to));
-      if (changed.has(idOf(to))) near.add(idOf(from));
+      for (const [a, b] of [[idOf(from), idOf(to)], [idOf(to), idOf(from)]]) joined.set(a!, (joined.get(a!) ?? new Set()).add(b!));
     }
   }
+  const hubs = [...changed].filter(id => !itself.has(id) && (joined.get(id)?.size ?? 0) > HUB);
+  for (const id of hubs) changed.delete(id);
+  for (const id of changed) for (const other of joined.get(id) ?? []) near.add(other);
   if (around > 0) for (const side of sides) for (const id of lyingNear(side, changed, around)) near.add(id);
   // A group an arrow joins is drawn with what it holds.
   for (const { diagram, idOf } of sides) {

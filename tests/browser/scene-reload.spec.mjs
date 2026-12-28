@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { frameScene, mixedScene, pixelFile } from './fixtures.mjs';
+import { frameScene, mixedScene, pixelFile, answer } from './fixtures.mjs';
 import { extractPngScene } from '../../dist/core/png-scene.js';
 
 const syncButton = page => page.getByRole('button', { name: 'Save now', exact: true });
@@ -417,13 +417,13 @@ test('explicit clear succeeds after loading and remains empty on reload', async 
   await page.goto('/');
   await expect(syncButton(page)).toBeEnabled();
   const before = await serverScene(request);
-  page.once('dialog', dialog => dialog.dismiss());
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Clear canvas' }).click();
+  await answer(page, 'Cancel');
   expect(await serverScene(request)).toEqual(before);
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Clear canvas' }).click();
+  await answer(page, 'Clear');
   await expect.poll(() => serverScene(request)).toEqual([]);
   const { snapshots } = await (await request.get('/api/snapshots')).json();
   const copies = snapshots.filter(s => s.name.startsWith('auto-')).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -440,8 +440,8 @@ test('normal select-all deletion can still autosync an empty scene', async ({ pa
   await page.keyboard.press('v');
   await page.keyboard.press('ControlOrMeta+a');
   // A selected frame goes with what is on it, after asking.
-  page.once('dialog', d => d.accept());
   await page.keyboard.press('Delete');
+  await answer(page, 'Delete');
   await expect.poll(() => serverScene(request)).toEqual([]);
   await page.reload();
   expect(await sync(page, request)).toEqual([]);
@@ -507,9 +507,9 @@ test('failed clear keeps the visible and saved scene protected', async ({ page, 
   await expect(syncButton(page)).toBeEnabled();
   const before = await serverScene(request);
   await page.route('**/api/elements/clear', route => route.fulfill({ status: 503, json: { error: 'unavailable' } }));
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Clear canvas' }).click();
+  await answer(page, 'Clear');
   await expect(warning(page)).toBeVisible();
   await expect(page.locator('.excalidraw').getByText('repro-frame', { exact: true })).toBeVisible();
   expect(await serverScene(request)).toEqual(before);

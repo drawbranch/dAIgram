@@ -1,3 +1,4 @@
+import { useCloseMenu } from '../utils/closeMenu'
 import { useEffect, useRef, useState } from 'react'
 import { listFramesOf } from '../utils/canvasesClient'
 import { MAX_FRAME_NAME } from '../utils/frames'
@@ -45,6 +46,7 @@ function NameInput({ initial, commit, cancel }: { initial: string; commit: (name
 export function FrameList(props: FrameListProps): JSX.Element {
   const { frames, activeId, openComments, renamingId, readOnly } = props
   const [menuId, setMenuId] = useState<string | null>(null)
+  useCloseMenu(menuId !== null, () => setMenuId(null))
   const [dragId, setDragId] = useState<string | null>(null)
   const [overId, setOverId] = useState<string | null>(null)
 

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { base } from './fixtures.mjs';
+import { base, answer } from './fixtures.mjs';
 import { paintedBox } from './canvas-pixels.mjs';
 
 // The frames are listed in the side panel.
@@ -122,17 +122,15 @@ test('double-click renames a frame', async ({ page, request }) => {
 
 test('Delete frame removes the frame and its shapes, only after confirmation', async ({ page, request }) => {
   await openCanvas(page, request, twoFrames());
-  const messages = [];
-  page.once('dialog', d => { messages.push(d.message()); d.dismiss(); });
   await row(page, 'Beta').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Delete frame' }).click();
-  await expect.poll(() => messages.length).toBe(1);
-  expect(messages[0]).toBe('Delete "Beta" and its 1 shape?');
+  await expect(page.getByRole('alertdialog')).toContainText('Delete "Beta" and its 1 shape?');
+  await answer(page, 'Cancel');
   expect((await serverFrames(request)).length).toBe(2);
 
-  page.once('dialog', d => d.accept());
   await row(page, 'Beta').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Delete frame' }).click();
+  await answer(page, 'Delete');
   await expect(page.getByRole('treeitem')).toHaveText(['Alpha']);
   await expect.poll(async () => (await serverElements(request)).map(e => e.id).sort()).toEqual(['ca', 'fa']);
 });
@@ -144,14 +142,12 @@ const trash = page => page.locator('.selected-shape-actions').getByRole('button'
 test('the Delete key and the panel trash button delete a selected frame with its shapes, in one undo step', async ({ page, request }) => {
   await openCanvas(page, request, twoFrames());
   await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
-  const messages = [];
-  page.on('dialog', d => { messages.push(d.message()); d.accept(); });
-
   await selectFrame(page);
   await page.keyboard.press('Delete');
+  await expect(page.getByRole('alertdialog')).toContainText('Delete "Alpha" and its 1 shape?');
+  await answer(page, 'Delete');
   await expect(page.getByRole('treeitem')).toHaveText(['Beta']);
   await expect.poll(async () => (await serverElements(request)).map(e => e.id).sort()).toEqual(['cb', 'fb']);
-  expect(messages).toEqual(['Delete "Alpha" and its 1 shape?']);
 
   await page.keyboard.press('Control+z');
   await expect(page.getByRole('treeitem')).toHaveText(['Alpha', 'Beta']);
@@ -159,26 +155,26 @@ test('the Delete key and the panel trash button delete a selected frame with its
 
   await selectFrame(page);
   await trash(page).click();
+  await answer(page, 'Delete');
   await expect.poll(async () => (await serverElements(request)).map(e => e.id).sort()).toEqual(['cb', 'fb']);
-  expect(messages.length).toBe(2);
 });
 
 test('Select all and Delete removes a frame, its shapes and the labels of the shapes outside it', async ({ page, request }) => {
   const free = { ...child('free', null, 900, '#ffc9c9', 'a2'), frameId: null, label: { text: 'Hi' } };
   await openCanvas(page, request, [frame('fa', 'Alpha', 0, 'a0'), child('ca', 'fa', 200, '#a5d8ff', 'a1'), free]);
-  page.once('dialog', d => d.accept());
   await page.mouse.click(1000, 800);
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Delete');
+  await answer(page, 'Delete');
   await expect.poll(async () => (await serverElements(request)).map(e => e.id)).toEqual([]);
 });
 
 test('an empty frame is deleted without asking', async ({ page, request }) => {
   await openCanvas(page, request, [frame('fa', 'Alpha', 0, 'a0')]);
-  page.on('dialog', d => { throw new Error(`unexpected dialog: ${d.message()}`); });
   await selectFrame(page);
   await page.keyboard.press('Delete');
   await expect.poll(async () => (await serverElements(request)).length).toBe(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
 });
 
 test('a long frame name is cut short in its row, with the whole name on hover', async ({ page, request }) => {
@@ -193,8 +189,8 @@ test('Delete frame removes the text labels of its shapes too', async ({ page, re
   const labelled = { ...child('ca', 'fa', 200, '#a5d8ff', 'a1'), label: { text: 'Hello' } };
   await openCanvas(page, request, [frame('fa', 'Alpha', 0, 'a0'), labelled, frame('fb', 'Beta', 1200, 'a2'), child('cb', 'fb', 1400, '#ffc9c9', 'a3')]);
   await row(page, 'Alpha').click({ button: 'right' });
-  page.once('dialog', d => d.accept());
   await page.getByRole('menuitem', { name: 'Delete frame' }).click();
+  await answer(page, 'Delete');
   await expect.poll(async () => (await serverElements(request)).map(e => e.id).sort()).toEqual(['cb', 'fb']);
 });
 
@@ -298,4 +294,39 @@ test('a #frame= link to a missing frame is ignored, and other hashes are left al
   await expect(page.getByRole('treeitem')).toHaveCount(2);
   await row(page, 'Beta').click();
   expect(await page.evaluate(() => location.hash)).toBe('#something-else');
+});
+
+test('a frame\'s menu closes on Escape and on a press elsewhere', async ({ page, request }) => {
+  await openCanvas(page, request, twoFrames());
+  const menu = page.getByRole('menuitem', { name: 'Delete frame' });
+  await row(page, 'Alpha').click({ button: 'right' });
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await row(page, 'Alpha').click({ button: 'right' });
+  await page.mouse.click(1000, 600);
+  await expect(menu).toHaveCount(0);
+});
+
+test('a row below an open menu takes the click', async ({ page, request }) => {
+  await openCanvas(page, request, twoFrames());
+  await row(page, 'Alpha').click({ button: 'right' });
+  await row(page, 'Beta').click({ delay: 70 });
+  await expect(page.getByRole('menuitem', { name: 'Delete frame' })).toHaveCount(0);
+  await expect(row(page, 'Beta')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('a held Delete key asks only once, and Tab stays in the pop-up', async ({ page, request }) => {
+  await openCanvas(page, request, twoFrames());
+  await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
+  await selectFrame(page);
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Backspace');
+  await expect(page.getByRole('alertdialog')).toHaveCount(1);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => !!document.activeElement.closest('.dialog-ask'))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
 });

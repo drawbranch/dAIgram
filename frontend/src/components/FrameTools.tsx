@@ -38,6 +38,8 @@ interface Props {
   onExport?: (id: string) => void
   onFit?: (id: string) => void
   canFit: boolean
+  /** Goes up as AI runs finish, after which the host may say something else. */
+  runsDone: number
 }
 
 const PANEL_WIDTH = 240
@@ -48,7 +50,7 @@ const TOP_BUTTONS = 56
 type Place = { className: string; style: { left?: number; top?: number; right?: number; bottom?: number } }
 
 /** The frames' buttons beside their names, the panel of the selected frame, and the host's dialog. */
-export function FrameTools({ canvasId, askHost, ready, frames, selected, appState, toScreen, compact, onSelect, onExport, onFit, canFit }: Props): JSX.Element {
+export function FrameTools({ canvasId, runsDone, askHost, ready, frames, selected, appState, toScreen, compact, onSelect, onExport, onFit, canFit }: Props): JSX.Element {
   const [host, setHost] = useState<HostFrames>({ frames: [] })
   const [open, setOpen] = useState<(HostAction & { frame: string }) | null>(null)
   const load = useCallback(() => {
@@ -58,6 +60,13 @@ export function FrameTools({ canvasId, askHost, ready, frames, selected, appStat
     if (!askHost) { setHost({ frames: [] }); setOpen(null) }
     load()
   }, [load])
+  // Asked again a little later too: a host may only learn what a run did once it is over.
+  useEffect(() => {
+    if (!runsDone) return
+    load()
+    const timer = setTimeout(load, 5000)
+    return () => clearTimeout(timer)
+  }, [runsDone])
   // What the page changed may have changed what it offers.
   const close = useCallback(() => { setOpen(null); load() }, [load])
   useEffect(() => {

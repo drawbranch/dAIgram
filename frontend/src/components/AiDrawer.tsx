@@ -27,6 +27,7 @@ const PICTURE_NOTE = '\n[A picture was attached to this message; it is not shown
 const PICTURE_MESSAGE = 'Draw this picture as a diagram.'
 
 interface Props {
+  onRunEnd: () => void
   canvasId: string
   open: boolean
   activeFrame: { id: string; name: string } | null
@@ -109,7 +110,7 @@ const endRun = (run: LiveRun): void => { void run.started.then(({ runId }) => st
 // A closed or reloaded tab must not leave a run spending tokens.
 window.addEventListener('pagehide', () => liveRuns.forEach(endRun))
 
-export function AiDrawer({ canvasId, open, activeFrame, request, scene, onClose }: Props): JSX.Element {
+export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, request, scene, onClose }: Props): JSX.Element {
   const base = canvasBaseOf(canvasId)
   const [status, setStatus] = useState<AiStatus | null>(null)
   const [items, setItems] = useState<Item[]>(() => loadChat(canvasId))
@@ -202,6 +203,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, scene, onClose 
     setWaiting([])
     setRunning(false)
     refreshStatus()
+    onRunEnd()
     const url = started?.ratingUrl
     if (!asked || !url || !completed) return
     // The last changes arrive over the WebSocket, which may trail the end of the run.

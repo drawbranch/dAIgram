@@ -42,3 +42,6 @@ export const pixelFile = {
   id: 'pixel', mimeType: 'image/png', created: 1,
   dataURL: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
 };
+
+// The app's own yes-or-no pop-up.
+export const answer = (page, name) => page.getByRole('alertdialog').getByRole('button', { name, exact: true }).click();

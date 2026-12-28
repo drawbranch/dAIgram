@@ -155,6 +155,16 @@ try {
     assert.ok(!kept(1).includes('w'));
   });
 
+  await check('with focus, a table much is joined to does not bring the rest in when something new points at it', () => {
+    const table = (id, x) => ({ id, type: 'rectangle', x, y: 0, width: 100, height: 60, label: { text: id } });
+    const arrow = from => ({ id: `${from}-hub`, type: 'arrow', x: 0, y: 0, width: 10, height: 0, points: [[0, 0], [10, 0]], start: { id: from }, end: { id: 'hub' } });
+    const others = Array.from({ length: 8 }, (_, i) => `t${i}`);
+    const was = [table('hub', 0), ...others.map((id, i) => table(id, 200 * (i + 1))), ...others.map(arrow)];
+    const is = [...was, table('new', 2000), arrow('new')];
+    const kept = compareDiagrams(was, is, { focus: true }).scenes.after.filter(e => e.type === 'rectangle').map(e => e.id).sort();
+    assert.deepEqual(kept, ['hub', 'new']);
+  });
+
   await check('with focus, a changed table is drawn whole', () => {
     const { scenes } = compareDiagrams(before, after, { focus: true });
     const full = compareDiagrams(before, after).scenes;
