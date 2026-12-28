@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { MenuItems } from './MenuItems'
 import type { NavLink } from '../utils/navLinks'
 import type { MenuItem } from '../utils/fileActions'
 
@@ -55,9 +56,7 @@ export function CompactBar(props: Props): JSX.Element {
             {props.hostLinks.map((link) => <a key={link.href} role="menuitem" href={link.href}>{link.label}</a>)}
             {props.hostLinks.length > 0 && <hr />}
             {!props.readOnly && <button role="menuitem" onClick={() => { close(); props.onSync() }} disabled={!props.canSync}>{props.syncing ? 'Saving…' : props.syncFailed ? 'Save now (not saved)' : 'Save now'}</button>}
-            {props.menuItems.map((item) => (
-              <button key={item.label} role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked} disabled={item.disabled} onClick={() => { close(); item.run() }}>{item.checked ? '✓ ' : ''}{item.label}</button>
-            ))}
+            <MenuItems items={props.menuItems} close={close} />
             {props.navLinks.map((link) => <a key={link.href} role="menuitem" href={link.href}>{link.label}</a>)}
           </div>
         </>
