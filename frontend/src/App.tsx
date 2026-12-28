@@ -844,6 +844,14 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     excalidrawAPIRef.current?.scrollToContent(target, { fitToViewport: true, viewportZoomFactor: 0.92, animate: true, canvasOffsets: frameOffsets() })
   }
 
+  // The view makes room for the format panel, which a selection made just now has not drawn yet.
+  const goSoonRef = useRef<number>()
+  const goToFrameSoon = (target: ExcalidrawElement): void => {
+    window.clearTimeout(goSoonRef.current)
+    goSoonRef.current = window.setTimeout(() => goToFrame(target), 100)
+  }
+  useEffect(() => () => window.clearTimeout(goSoonRef.current), [])
+
   /** The frame alone, or nothing: its panel follows the selection. */
   const selectOnly = (id: string | null): void => {
     excalidrawAPIRef.current?.updateScene({ appState: { selectedElementIds: id ? { [id]: true } : {}, selectedGroupIds: {}, editingGroupId: null }, captureUpdate: CaptureUpdateAction.NEVER })
@@ -912,7 +920,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     if (!element) return
     const timer = setTimeout(() => {
       openedHashRef.current = locationHash
-      goToFrame(element)
+      goToFrameSoon(element)
     }, 100)
     return () => clearTimeout(timer)
   }, [locationHash, frames.length, excalidrawAPI, sceneLoadStatus])
@@ -926,7 +934,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
 
   // replaceState fires no hashchange, so the state is set by hand; `self` because a new frame is not in `frames` yet.
   const selectFrame = (target: ExcalidrawElement): void => {
-    goToFrame(target)
+    goToFrameSoon(target)
     if (!ownsHash(window.location.hash)) return
     const self = { id: target.id, name: (target as { name?: string | null }).name ?? '' }
     const hash = hashForFrame([...frames.filter((f) => f.id !== self.id), self], self)
@@ -1904,7 +1912,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               openComments: openCommentsByFrame,
               noteOf: (id) => hostAnswers.ofFrame(id)?.note,
               renamingId: renamingFrameId,
-              onSelect: (id) => { const target = sceneElements.find((e) => e.id === id); if (target) { selectFrame(target); selectOnly(id) } },
+              onSelect: (id) => { const target = sceneElements.find((e) => e.id === id); if (target) { selectOnly(id); selectFrame(target) } },
               onReorder: reorderFrame,
               onStartRename: setRenamingFrameId,
               onRename: renameFrame,

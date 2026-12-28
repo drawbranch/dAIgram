@@ -91,7 +91,13 @@ function DescriptionCard({ text, editing, locked, at, onEdit, onSave, onClose, h
       if (target.closest?.('.description-badge, .element-actions')) keep()
       else leave()
     }
-    const key = (event: KeyboardEvent): void => { if (event.key === 'Escape') { event.stopPropagation(); onClose() } }
+    const key = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      // A card the pointer only rested on must not take the Escape that ends a label being typed.
+      const target = event.target as HTMLElement
+      if (card.current?.contains(target) || !target.matches('input, textarea, [contenteditable]')) event.stopPropagation()
+      onClose()
+    }
     window.addEventListener('pointerdown', press, true)
     window.addEventListener('keydown', key, true)
     return () => {

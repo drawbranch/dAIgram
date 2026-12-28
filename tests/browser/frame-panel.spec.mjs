@@ -108,7 +108,8 @@ test('Zoom to frame brings the frame into view without changing it', async ({ pa
   const before = await nameOf(page, 'fo').boundingBox();
   await panel(page).getByRole('button', { name: 'Zoom to frame' }).click();
   await expect.poll(async () => (await nameOf(page, 'fr').boundingBox()).x).not.toBe(200);
-  await expect.poll(async () => (await nameOf(page, 'fo').boundingBox())?.x ?? -1).not.toBe(before.x);
+  // The other frame's name is gone once it is out of view, and boundingBox would wait for it.
+  await expect.poll(async () => (await nameOf(page, 'fo').count() ? (await nameOf(page, 'fo').boundingBox())?.x : -1)).not.toBe(before.x);
   await expect(page).toHaveURL(/#frame=Models$/);
   expect((await stored(request, 'fr')).width).toBe(400);
 });
@@ -254,16 +255,29 @@ test.describe('on a phone', () => {
   });
 });
 
+test('a frame picked in the list is not put under the format panel', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [{ ...frame('wide', 'Wide', 200, 'a0'), width: 2000 }] } });
+  await page.goto('/');
+  await ready(page);
+  await page.getByRole('button', { name: 'Canvases', exact: true }).click();
+  await page.getByRole('treeitem', { name: 'Wide' }).click();
+  await expect(panel(page)).toBeVisible();
+  const clear = async () => (await nameOf(page, 'wide').boundingBox()).x - (await page.locator('.selected-shape-actions .panelColumn').boundingBox()).x - (await page.locator('.selected-shape-actions .panelColumn').boundingBox()).width;
+  await expect.poll(clear).toBeGreaterThanOrEqual(0);
+});
+
 test('a frame of another canvas picked in the list is selected once that canvas opens', async ({ page, request }) => {
   const { canvas } = await (await request.post('/api/canvases', { data: { name: `Panel ${Date.now().toString(36)}` } })).json();
   try {
-    await request.post(`/c/${canvas.id}/api/elements/sync`, { data: { elements: [frame('oa', 'North', 200, 'a0')] } });
+    await request.post(`/c/${canvas.id}/api/elements/sync`, { data: { elements: [{ ...frame('oa', 'North', 200, 'a0'), width: 2000 }] } });
     await page.goto('/');
     await ready(page);
     await page.getByRole('button', { name: 'Canvases', exact: true }).click();
     await page.getByRole('button', { name: `Show the frames of ${canvas.name}` }).click();
     await page.getByRole('treeitem', { name: 'North' }).click();
     await expect(panel(page)).toBeVisible();
+    const column = page.locator('.selected-shape-actions .panelColumn');
+    await expect.poll(async () => { const at = await column.boundingBox(); return (await nameOf(page, 'oa').boundingBox()).x - at.x - at.width; }).toBeGreaterThanOrEqual(0);
   } finally { await request.delete(`/api/canvases/${canvas.id}`); }
 });
 

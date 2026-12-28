@@ -177,3 +177,21 @@ test('with the settings on, resting the pointer on a badge shows its card, which
     await page.mouse.move(1100, 700);
   }
 });
+
+test('Escape while a label is typed ends the label, with a card open under the pointer', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [{ ...rect, boundElements: undefined, customData: { description: 'Takes orders.' } }] } });
+  await page.addInitScript(() => window.localStorage.setItem('daigram-hover-description', 'on'));
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+  await page.mouse.dblclick(400, 347);
+  const typing = page.locator('textarea.excalidraw-wysiwyg');
+  await expect(typing).toBeVisible();
+  await page.getByRole('button', { name: 'Description', exact: true }).hover();
+  const card = page.getByRole('dialog', { name: 'Description' });
+  await expect(card).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await expect(typing).toHaveCount(0);
+});
