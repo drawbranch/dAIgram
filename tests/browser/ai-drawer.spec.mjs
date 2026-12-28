@@ -69,7 +69,8 @@ test('a message can be added to a run under way', async ({ page, request }) => {
   }
   await expect(page.getByText('read at the next step')).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
-  expect(added).toEqual([{ message: 'make it blue', key: 'key1' }, { message: 'and round', key: 'key1' }]);
+  // A waiting message is listed before its request leaves the page.
+  await expect.poll(() => added).toEqual([{ message: 'make it blue', key: 'key1' }, { message: 'and round', key: 'key1' }]);
   hold.release();
   await expect(page.getByRole('log')).toContainText('Not read before the run ended: and round');
   await expect(page.getByText('read at the next step')).toHaveCount(0);
