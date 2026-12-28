@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { fetchHostFrames } from '../utils/navLinks'
-import type { HostAction, HostFrame } from '../utils/navLinks'
+import type { HostAction, HostFrames, HostSays } from '../utils/navLinks'
 import type { Frame } from '../utils/frames'
 import { toolbarBox } from '../utils/toolbarOffsets'
 
@@ -49,13 +49,13 @@ type Place = { className: string; style: { left?: number; top?: number; right?: 
 
 /** The frames' buttons beside their names, the panel of the selected frame, and the host's dialog. */
 export function FrameTools({ canvasId, askHost, ready, frames, selected, appState, toScreen, compact, onSelect, onExport, onFit, canFit }: Props): JSX.Element {
-  const [hostFrames, setHostFrames] = useState<HostFrame[]>([])
+  const [host, setHost] = useState<HostFrames>({ frames: [] })
   const [open, setOpen] = useState<(HostAction & { frame: string }) | null>(null)
   const load = useCallback(() => {
-    if (askHost) void fetchHostFrames(canvasId).then((found) => { if (found) setHostFrames(found) })
+    if (askHost) void fetchHostFrames(canvasId).then((found) => { if (found) setHost(found) })
   }, [canvasId, askHost])
   useEffect(() => {
-    if (!askHost) { setHostFrames([]); setOpen(null) }
+    if (!askHost) { setHost({ frames: [] }); setOpen(null) }
     load()
   }, [load])
   // What the page changed may have changed what it offers.
@@ -67,7 +67,7 @@ export function FrameTools({ canvasId, askHost, ready, frames, selected, appStat
     return () => window.removeEventListener('keydown', onKey)
   }, [open, close])
 
-  const hostOf = (id: string): HostFrame | undefined => (askHost ? hostFrames.find((f) => f.frame === id) : undefined)
+  const hostOf = (id: string): HostSays | undefined => (askHost ? host.frames.find((f) => f.frame === id) ?? host.other : undefined)
   // A menu, a popup or a dialog of the editor's would otherwise open under the panel.
   const busy = !!appState && !!(appState.openMenu || appState.openPopup || appState.openDialog || appState.contextMenu || (compact && appState.openSidebar))
   const shown = ready && !busy ? selected : undefined
