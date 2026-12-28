@@ -1,5 +1,5 @@
 import { overlapping, prepareScene, renderSvgWithExcalidraw, serializeSceneForPng } from './excalidraw-node/index.js';
-import { inlineSymbolImages, svgToPngIsolated } from './png.js';
+import { inlineSymbolImages, PngBusyError, svgToPngIsolated } from './png.js';
 import { inlineSvgImages, localImagesOnly } from './svg-images.js';
 import { isDataUrl } from '../image-sources.js';
 import { embedPngScene } from '../png-scene.js';
@@ -56,8 +56,8 @@ export interface RenderResult {
 }
 
 export class RenderError extends Error {
-  status: 400 | 404;
-  constructor(message: string, status: 400 | 404 = 400) {
+  status: 400 | 404 | 503;
+  constructor(message: string, status: 400 | 404 | 503 = 400) {
     super(message);
     this.status = status;
   }
@@ -240,6 +240,8 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
     fontFiles: fontFilesFor(fontEntries),
     loadSystemFonts,
     defaultFontFamily: 'Excalifont'
+  }).catch((error: unknown) => {
+    throw error instanceof PngBusyError ? new RenderError(error.message, 503) : error;
   });
   let embedded = '';
   if (options.embedScene) {
