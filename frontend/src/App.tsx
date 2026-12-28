@@ -46,6 +46,7 @@ import { actionTarget, groupTargetOf, subtextOf, textBackgroundFill, withSubtext
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
 import { withParticipantsRestored } from './utils/participants'
 import { withPlainBindings } from './utils/bindings'
+import { typedDiamond, withSliverWidened, type Typed } from './utils/diamondText'
 import type { Table } from './utils/tableRows'
 import { linkAt, linkedId } from './utils/links'
 import type { View } from './utils/links'
@@ -760,6 +761,21 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
 
   // Set by a paste for the insert that follows it, which is the next onDuplicate.
   const pastedRef = useRef<readonly ExcalidrawElement[] | null>(null)
+  // The diamond whose label is being typed.
+  const typedDiamondRef = useRef<Typed | null>(null)
+  const widenTypedDiamond = (elements: readonly ExcalidrawElement[], editing: ExcalidrawElement | null): void => {
+    const id = editing?.type === 'text' ? editing.containerId : null
+    if (typedDiamondRef.current?.id !== id) {
+      const box = id ? elements.find((e) => e.id === id && e.type === 'diamond') : undefined
+      typedDiamondRef.current = box ? typedDiamond(box, elements) : null
+    }
+    const typed = typedDiamondRef.current
+    const api = excalidrawAPIRef.current
+    if (!typed || !api || locked) return
+    const widened = withSliverWidened(api.getSceneElementsIncludingDeleted(), typed)
+    // Eventually: it goes into the same undo step as the text, so that one undo never stops at the sliver.
+    if (widened) api.updateScene({ elements: widened, captureUpdate: CaptureUpdateAction.EVENTUALLY })
+  }
   const sceneElements = excalidrawAPI?.getSceneElements() ?? []
   const frames = listFrames(sceneElements)
   const viewState = excalidrawAPI?.getAppState()
@@ -2042,6 +2058,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               const backed = withTextBackgroundsFollowing(subtexted ?? changedElements) ?? subtexted
               const followed = withShapeLabelsPlaced(backed ?? changedElements, appState.editingTextElement?.id) ?? backed
               if (followed) excalidrawAPIRef.current?.updateScene({ elements: followed, captureUpdate: CaptureUpdateAction.NEVER })
+              widenTypedDiamond(changedElements, appState.editingTextElement)
               if (deferredSceneMessagesRef.current.length > 0) void flushDeferredSceneMessages()
               // Excalidraw calls onChange after every re-render, so redraw only when something the overlays depend on
               // changed. Otherwise each redraw triggers the next one and the auto-sync debounce never settles.

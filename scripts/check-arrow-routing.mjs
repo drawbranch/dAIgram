@@ -201,6 +201,32 @@ try {
     assert.equal(cli.status, 0, cli.stderr);
     assert.deepEqual(JSON.parse(cli.stdout).routed, ['bound']);
   });
+
+  for (const type of ['diamond', 'ellipse']) {
+    await check(`a label on the corner of a one-bend arrow between ${type}s goes round another way`, async () => {
+      await fetch(`${base}/api/elements/clear`, { method: 'DELETE' });
+      const note = shape('n', 40, 395, 180, 90);
+      await post('/api/elements/batch', { elements: [{ ...shape('a', 150, 150, 200, 100), type }, { ...shape('b', 400, 400, 160, 80), type }, note,
+        { id: 'e', type: 'arrow', x: 0, y: 0, start: { id: 'a' }, end: { id: 'b' }, elbowed: true, label: { text: 'yes, ship it now' } }] });
+      assert.deepEqual((await post('/api/elements/route', {})).routed, ['e']);
+      const path = absolute(await find('e'));
+      assert.ok(rightAngled(path) && path.length !== 3, JSON.stringify(path));
+      const mid = Math.floor(path.length / 2);
+      const [x, y] = path.length % 2 ? path[mid] : [(path[mid - 1][0] + path[mid][0]) / 2, (path[mid - 1][1] + path[mid][1]) / 2];
+      assert.ok(x - 70 > note.x + note.width || y + 10 < note.y || y - 10 > note.y + note.height, `the label at ${x},${y} is clear of the note`);
+    });
+  }
+
+  await check('a label moved off a corner runs across the swimlanes between its ends, not round them', async () => {
+    await fetch(`${base}/api/elements/clear`, { method: 'DELETE' });
+    const lanes = [0, 200, 400].map((y, i) => ({ ...shape(`l${i}`, 0, y, 1200, 200), customData: { intent: { group: `l${i}`, lane: 'true' } } }));
+    await post('/api/elements/batch', { elements: [...lanes, { ...shape('a', 150, 60, 140, 70), type: 'diamond' }, { ...shape('b', 600, 460, 140, 90), type: 'diamond' },
+      shape('n', 40, 450, 150, 100), shape('m', 800, 40, 150, 100),
+      { id: 'e', type: 'arrow', x: 0, y: 0, start: { id: 'a' }, end: { id: 'b' }, elbowed: true, label: { text: 'yes, ship it now' } }] });
+    await post('/api/elements/route', {});
+    const path = absolute(await find('e'));
+    assert.ok(path.every(([x, y]) => x >= 150 && x <= 750 && y >= 60 && y <= 550), JSON.stringify(path));
+  });
 } finally {
   child.kill('SIGTERM');
 }
