@@ -19,6 +19,8 @@ interface Props {
   panels: NavLink[]
   // Changes whenever the server's scene does.
   revision: number
+  /** The scene as the page has it, as an .excalidraw file: all of it, or only these elements. */
+  sceneFile: (only?: readonly string[]) => Blob
   // The server draws the pictures, so it has to hold what the page shows.
   save: () => Promise<void>
   onClose: () => void
@@ -91,11 +93,11 @@ function Preview({ base, shots }: { base: string; shots: Shot[] }): JSX.Element 
 }
 
 // The picture is drawn by the server, so one that carries its scene also names the canvas (and frame) it came from.
-export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, activeFrame, chosenFrame, dark, panels, revision, save, onClose }: Props): JSX.Element {
+export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, activeFrame, chosenFrame, dark, panels, revision, sceneFile, save, onClose }: Props): JSX.Element {
   const [tab, setTab] = useState<string>('export')
   const [scope, setScope] = useState<Scope>(chosenFrame ? 'frame' : selectedIds.length ? 'selection' : activeFrame ? 'frame' : 'canvas')
   const [frameId, setFrameId] = useState<string>(chosenFrame ?? activeFrame ?? frames[0]?.id ?? '')
-  const [format, setFormat] = useState<'png' | 'svg'>('png')
+  const [format, setFormat] = useState<'png' | 'svg' | 'excalidraw'>('png')
   const [embedScene, setEmbedScene] = useState(true)
   const [background, setBackground] = useState(true)
   const [eachFrame, setEachFrame] = useState(false)
@@ -127,8 +129,9 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
   const frame = frames.find((f) => f.id === frameId)
   const embedded = format === 'png' && embedScene
   const zipped = scope === 'canvas' && eachFrame && frames.length > 0
+  const file = format === 'excalidraw'
   const request = (): Record<string, unknown> => ({
-    format, background, dark, scale: 2,
+    format: file ? 'png' : format, background, dark, scale: 2,
     embedScene: embedded,
     ...(watermark === null ? {} : { watermark }),
     ...(scope === 'frame' ? { frameId } : scope === 'selection' ? { elementIds: selectedIds } : {})
@@ -145,9 +148,10 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
 
   // One picture for each frame, numbered in the order the frames are listed in.
   const zipFrames = async (): Promise<Blob> => {
+    const draw = (id: string): Promise<Blob> | Blob => (file ? sceneFile([id]) : render(base, { ...request(), frameId: id }))
     const files: Record<string, Uint8Array> = {}
     for (const [i, f] of frames.entries()) {
-      const picture = await render(base, { ...request(), frameId: f.id })
+      const picture = await draw(f.id)
       files[`${String(i + 1).padStart(2, '0')}-${slug(f.name) || 'frame'}${embedded ? '.excalidraw' : ''}.${format}`] = new Uint8Array(await picture.arrayBuffer())
     }
     // Stored, not deflated: PNG is compressed already.
@@ -158,8 +162,9 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
     setBusy(true)
     setMessage(null)
     try {
-      await save()
-      const blob = zipped ? await zipFrames() : await render(base, request())
+      // The .excalidraw file comes from the page, so it is there even when saving is not.
+      if (!file) await save()
+      const blob = zipped ? await zipFrames() : file ? sceneFile(scope === 'frame' ? [frameId] : scope === 'selection' ? selectedIds : undefined) : await render(base, request())
       if (action === 'copy') {
         await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })])
         setMessage({ text: 'Copied to the clipboard.', failed: false })
@@ -210,12 +215,13 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
               <label><input type="radio" name="scope" checked={scope === 'selection'} disabled={selectedIds.length === 0} onChange={() => setScope('selection')} /> What is selected ({selectedIds.length})</label>
             </fieldset>
             <fieldset>
-              <legend>Picture</legend>
+              <legend>Format</legend>
               <label><input type="radio" name="format" checked={format === 'png'} onChange={() => setFormat('png')} /> PNG</label>
               <label><input type="radio" name="format" checked={format === 'svg'} onChange={() => setFormat('svg')} /> SVG</label>
+              <label><input type="radio" name="format" checked={file} onChange={() => setFormat('excalidraw')} /> Excalidraw file (.excalidraw)</label>
               <label><input type="checkbox" checked={embedScene} disabled={format !== 'png'} onChange={(event) => setEmbedScene(event.target.checked)} /> Embed scene (the picture can be opened and edited again)</label>
-              <label><input type="checkbox" checked={background} onChange={(event) => setBackground(event.target.checked)} /> Background</label>
-              {configured && !configured.fixed && (
+              <label><input type="checkbox" checked={background} disabled={file} onChange={(event) => setBackground(event.target.checked)} /> Background</label>
+              {!file && configured && !configured.fixed && (
                 <label className="dialog-field">Watermark
                   <input type="text" value={watermark ?? configured.watermark} maxLength={WATERMARK_MAX_LENGTH} placeholder="None" onChange={(event) => setWatermark(event.target.value)} />
                 </label>

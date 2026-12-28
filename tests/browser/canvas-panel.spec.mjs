@@ -145,7 +145,7 @@ test('a link a host puts in the file group goes in the File menu, not the header
   await expect(page.getByRole('menu').getByRole('menuitem', { name: 'Panel' })).toHaveCount(0);
 });
 
-test('File menu: Export & share opens the export dialog, Open file replaces the canvas, Save to file downloads it', async ({ page, request }) => {
+test('File menu: Export & share opens the export dialog, Open file replaces the canvas, and the dialog saves it as an .excalidraw file', async ({ page, request }) => {
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await page.goto('/');
   const file = page.getByRole('button', { name: 'File', exact: true });
@@ -168,7 +168,9 @@ test('File menu: Export & share opens the export dialog, Open file replaces the 
 
   await file.click();
   const download = page.waitForEvent('download');
-  await page.getByRole('menuitem', { name: 'Save to file' }).click();
+  await page.getByRole('menuitem', { name: 'Export & share…' }).click();
+  await dialog.getByRole('radio', { name: /Excalidraw file/ }).check();
+  await dialog.getByRole('button', { name: 'Download' }).click();
   const saved = JSON.parse(await (await download).createReadStream().then(stream => new Promise(resolve => { let text = ''; stream.on('data', c => { text += c; }); stream.on('end', () => resolve(text)); })));
   expect(saved.elements.map(e => e.id)).toEqual(['opened']);
   await request.post('/api/elements/sync', { data: { elements: [] } });
@@ -529,4 +531,41 @@ test('an image upload refused with 401 says the person is signed out', async ({ 
     }
   });
   await expect(signedOutAlert(page)).toBeVisible();
+});
+
+test('the host section goes before the app\'s own buttons, also in the narrow menu', async ({ page }) => {
+  await page.route('**/api/nav', route => route.fulfill({ json: { success: true, name: 'Acme board', links: [{ label: 'Account', href: '/account' }] } }));
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Acme board' })).toBeVisible();
+  const left = async locator => (await locator.boundingBox()).x;
+  const link = page.getByRole('navigation', { name: 'Site' }).getByRole('link', { name: 'Account' });
+  expect(await left(link)).toBeLessThan(await left(page.getByRole('button', { name: 'Canvases', exact: true })));
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expect(page.getByRole('menuitem').first()).toHaveText('Account');
+});
+
+test('an .excalidraw file of a frame or of the selection holds only that', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [
+    { id: 'fr', type: 'frame', name: 'Detail', x: 0, y: 0, width: 600, height: 400 },
+    { id: 'in', type: 'rectangle', x: 40, y: 60, width: 160, height: 80, text: 'Inside', frameId: 'fr' },
+    { id: 'out', type: 'rectangle', x: 900, y: 60, width: 160, height: 80 }] } });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Export & share…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export and share' });
+  await dialog.getByRole('radio', { name: /A frame/ }).check();
+  await dialog.getByRole('radio', { name: /Excalidraw file/ }).check();
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Download' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('main-detail.excalidraw');
+  const chunks = [];
+  for await (const chunk of await file.createReadStream()) chunks.push(chunk);
+  const { elements } = JSON.parse(Buffer.concat(chunks).toString());
+  expect(elements.map(e => e.type).sort()).toEqual(['frame', 'rectangle', 'text']);
+  expect(elements.map(e => e.id)).not.toContain('out');
+  await request.post('/api/elements/sync', { data: { elements: [] } });
 });

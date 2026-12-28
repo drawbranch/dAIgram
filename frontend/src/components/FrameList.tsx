@@ -42,6 +42,12 @@ function NameInput({ initial, commit, cancel }: { initial: string; commit: (name
   )
 }
 
+const FrameIcon = (): JSX.Element => (
+  <svg className="frame-icon" viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M4.5 1.5v13M11.5 1.5v13M1.5 4.5h13M1.5 11.5h13" />
+  </svg>
+)
+
 /** The frames of the open canvas, in order: click one to go there, drag one to move it in the order. */
 export function FrameList(props: FrameListProps): JSX.Element {
   const { frames, activeId, openComments, renamingId, readOnly } = props
@@ -72,6 +78,7 @@ export function FrameList(props: FrameListProps): JSX.Element {
                 onDoubleClick={readOnly ? undefined : () => props.onStartRename(frame.id)}
                 onContextMenu={readOnly ? undefined : (event) => { event.preventDefault(); setMenuId(menuId === frame.id ? null : frame.id) }}
               >
+                <FrameIcon />
                 <span className="frame-label">{frame.name}</span>
                 {(openComments.get(frame.id) ?? 0) > 0 && (
                   <span className="frame-comments" aria-label={`${openComments.get(frame.id)} open comments`}>{openComments.get(frame.id)}</span>
@@ -113,7 +120,7 @@ export function OtherFrames({ canvasId, onGo }: { canvasId: string; onGo: (frame
     <ul className="frame-list" role="tree" aria-label={`Frames of ${canvasId}`}>
       {frames.map((frame) => (
         <li key={frame.id} role="none">
-          <div className="frame-row"><button role="treeitem" className="frame-name" onClick={() => onGo(frame.id)}><span className="frame-label">{frame.name}</span></button></div>
+          <div className="frame-row"><button role="treeitem" className="frame-name" onClick={() => onGo(frame.id)}><FrameIcon /><span className="frame-label">{frame.name}</span></button></div>
         </li>
       ))}
     </ul>

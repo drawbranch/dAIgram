@@ -37,7 +37,7 @@ test('a read-only page views, follows links and live edits, and exports, with no
   await expect(view.locator('.comment-pin')).toHaveCount(0);
   await expect(view.getByTestId('toolbar-rectangle')).toHaveCount(0);
   await view.getByRole('button', { name: 'File', exact: true }).click();
-  await expect(view.getByRole('menuitem')).toHaveText(['Save to file', 'Export & share…', 'Find on canvas', 'Help']);
+  await expect(view.getByRole('menuitem')).toHaveText(['Export & share…', 'Find on canvas', 'Help']);
   await view.keyboard.press('Escape');
   await expect(view.getByRole('treeitem')).toHaveText(['Alpha', 'Beta']);
 

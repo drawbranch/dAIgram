@@ -1,15 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, Dispatch, SetStateAction } from 'react'
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import { descriptionOf, MAX_DESCRIPTION } from '../utils/description'
 import { shownAt } from '../utils/links'
+import { useHoverCard, type HoverHandlers } from '../utils/hoverCard'
 
-export interface Describing { id: string; editing: boolean }
+export interface Describing {
+  id: string
+  editing: boolean
+  /** Opened by the pointer resting on its badge: it goes when the pointer does, unless clicked. */
+  hover?: boolean
+}
 
 interface Props {
   elements: readonly ExcalidrawElement[]
   open: Describing | null
-  onOpen: (open: Describing | null) => void
+  onOpen: Dispatch<SetStateAction<Describing | null>>
+  hover: boolean
   onSave: (id: string, description: string) => void
   locked: boolean
   /** A selected element has a resize handle where its badge sits: the badge moves clear of it. */
@@ -37,9 +44,11 @@ interface CardProps {
   onEdit: () => void
   onSave: (text: string) => void
   onClose: () => void
+  hover: HoverHandlers
+  onPin: () => void
 }
 
-function DescriptionCard({ text, editing, locked, at, onEdit, onSave, onClose }: CardProps): JSX.Element {
+function DescriptionCard({ text, editing, locked, at, onEdit, onSave, onClose, hover, onPin }: CardProps): JSX.Element {
   const [draft, setDraft] = useState(text)
   const card = useRef<HTMLDivElement>(null)
   const [place, setPlace] = useState({ left: at.x, top: at.y + 14 })
@@ -80,7 +89,7 @@ function DescriptionCard({ text, editing, locked, at, onEdit, onSave, onClose }:
   })
 
   return (
-    <div ref={card} className="evidence-card description-card" role="dialog" aria-label="Description" style={place}>
+    <div ref={card} className="evidence-card description-card" role="dialog" aria-label="Description" style={place} {...hover} onPointerDown={onPin}>
       <div className="evidence-head">
         <strong>Description</strong>
         <button className="evidence-close" aria-label="Close" onClick={leave}>×</button>
@@ -104,10 +113,13 @@ function DescriptionCard({ text, editing, locked, at, onEdit, onSave, onClose }:
 }
 
 /** A badge on every element that has a description, and the card that shows or edits one. */
-export function DescriptionCards({ elements, open, onOpen, onSave, locked, selected, toScreen, zoom }: Props): JSX.Element {
+export function DescriptionCards({ elements, open, onOpen, hover, onSave, locked, selected, toScreen, zoom }: Props): JSX.Element {
   const byId = new Map(elements.map((e) => [e.id, e]))
   const scale = Math.min(1, Math.max(0.6, zoom))
   const shown = open ? elements.find((e) => e.id === open.id && !e.isDeleted) : undefined
+  const resting = useHoverCard(hover,
+    (id) => onOpen((now) => (now && !now.hover ? now : { id, editing: false, hover: true })),
+    () => onOpen((now) => (now?.hover ? null : now)))
   // A card whose element has gone must not come back with it, on an undo.
   useEffect(() => { if (open && !shown) onOpen(null) })
   return (
@@ -127,7 +139,8 @@ export function DescriptionCards({ elements, open, onOpen, onSave, locked, selec
               aria-label="Description"
               aria-expanded={open?.id === element.id}
               style={{ left: at.x, top: at.y, '--scale': scale } as CSSProperties}
-              onClick={() => onOpen(open?.id === element.id ? null : { id: element.id, editing: false })}
+              {...resting.badge(element.id)}
+              onClick={() => { resting.cancel(); onOpen(open?.id === element.id && !open.hover ? null : { id: element.id, editing: false }) }}
             >≡</button>
           )
         })}
@@ -143,6 +156,8 @@ export function DescriptionCards({ elements, open, onOpen, onSave, locked, selec
             onEdit={() => onOpen({ id: shown.id, editing: true })}
             onSave={(text) => onSave(shown.id, text)}
             onClose={() => onOpen(null)}
+            hover={resting.card}
+            onPin={() => { resting.cancel(); if (open.hover) onOpen({ id: open.id, editing: open.editing }) }}
           />
         )}
       </div>
