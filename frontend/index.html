@@ -20,7 +20,7 @@
             height: 100dvh;
         }
 
-        /* The app's panels, dialogs and bars take their look from --ui-* variables, so that a host's stylesheet (see /api/nav) can restyle them without naming a class.
+        /* The app's panels, dialogs and bars, and the buttons beside frame names, take their look from --ui-* variables, so that a host's stylesheet (see /api/nav) can restyle them without naming a class.
            Each falls back to the app's own look. */
         .header {
             background: var(--ui-surface, #fff);
@@ -56,14 +56,14 @@
             transition: background-color 0.2s;
         }
         
-        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog) :is(.btn-primary, .btn-secondary) {
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel) :is(.btn-primary, .btn-secondary) {
             border: var(--ui-line-width, 0px) solid var(--ui-line, transparent);
             border-radius: var(--ui-radius, 4px);
             box-shadow: var(--ui-button-shadow, none);
         }
 
         /* "revert" is the browser's own button font, so nothing changes without --ui-font. */
-        :where(.header, .compact-bar, .canvas-panel, .ai-drawer) button, :where(.evidence-card, .comment-panel, .comment-bubble, .dialog) :is(.btn-primary, .btn-secondary), :where(.dialog-head) strong, .more-menu a { font-family: var(--ui-font, revert); }
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer) button, :where(.evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel) :is(.btn-primary, .btn-secondary), :where(.dialog-head) strong, .more-menu a { font-family: var(--ui-font, revert); }
 
         .btn-primary {
             background-color: #007bff;
@@ -83,10 +83,10 @@
             background-color: #545b62;
         }
         
-        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog) .btn-primary { background-color: var(--ui-accent, #007bff); color: var(--ui-accent-ink, white); }
-        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog) .btn-primary:hover { background-color: var(--ui-accent, #0056b3); }
-        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog) .btn-secondary { background-color: var(--ui-button, #6c757d); color: var(--ui-button-ink, white); }
-        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog) .btn-secondary:hover { background-color: var(--ui-button, #545b62); }
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel) .btn-primary { background-color: var(--ui-accent, #007bff); color: var(--ui-accent-ink, white); }
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel) .btn-primary:hover { background-color: var(--ui-accent, #0056b3); }
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel) .btn-secondary { background-color: var(--ui-button, #6c757d); color: var(--ui-button-ink, white); }
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel) .btn-secondary:hover { background-color: var(--ui-button, #545b62); }
 
         .status {
             display: flex;
@@ -292,13 +292,24 @@
         .comment-pin.selected { outline: 2px solid #4c6ef5; }
         .comment-pin.draft { background: transparent; border: 2px dashed #4c6ef5; box-shadow: none; pointer-events: none; }
 
-        .frame-links { position: absolute; transform: translate(calc(-100% - 8px), 8px); display: flex; gap: 4px; }
-        .frame-link { display: flex; align-items: center; gap: 6px; padding: 3px 10px; white-space: nowrap; border: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da); border-radius: var(--ui-radius, 6px); background: var(--ui-button, #fff); color: var(--ui-button-ink, #343a40); font-family: var(--ui-font, revert); font-size: 12px; cursor: pointer; box-shadow: var(--ui-button-shadow, 0 1px 3px rgba(0, 0, 0, 0.2)); }
-        .frame-link[data-noted] { border-color: #f08c00; }
-        .frame-link-note { color: #8f5a00; font-weight: 600; }
-        .app[data-theme="dark"] .frame-link { background: var(--ui-button, #2b2b33); color: var(--ui-button-ink, #e3e3e8); border-color: var(--ui-line, #4a4a55); }
-        .app[data-theme="dark"] .frame-link[data-noted] { border-color: #f08c00; }
-        .app[data-theme="dark"] .frame-link-note { color: #ffd43b; }
+        .frame-open { position: absolute; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; width: 22px; height: 20px; padding: 0; border: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da); border-radius: var(--ui-radius, 6px); background: var(--ui-button, #fff); color: var(--ui-button-ink, #343a40); font-family: var(--ui-font, revert); font-size: 14px; line-height: 1; cursor: pointer; box-shadow: var(--ui-button-shadow, 0 1px 3px rgba(0, 0, 0, 0.2)); }
+        .frame-open[data-noted]::after { content: ''; position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-radius: 50%; background: #f08c00; }
+        @media (pointer: coarse) { .frame-open { width: 30px; height: 28px; } }
+        .app[data-theme="dark"] .frame-open { background: var(--ui-button, #2b2b33); color: var(--ui-button-ink, #e3e3e8); border-color: var(--ui-line, #4a4a55); }
+        .frame-panel { position: absolute; z-index: 5; display: flex; flex-direction: column; gap: 8px; width: 240px; max-height: 60%; overflow-y: auto; box-sizing: border-box; padding: 10px; border: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da); border-radius: var(--ui-radius-panel, 10px); background: var(--ui-surface, #fff); color: var(--ui-ink, #1b1b1f); font-family: var(--ui-font, inherit); font-size: 13px; box-shadow: var(--ui-shadow, 0 4px 16px rgba(0, 0, 0, 0.2)); }
+        .frame-panel.docked { right: 16px; bottom: 64px; }
+        .frame-panel.sheet { left: 8px; right: 8px; width: auto; max-height: 45%; }
+        .app[data-theme="dark"] .frame-panel { background: var(--ui-surface, #2b2b33); border-color: var(--ui-line, #4a4a55); color: var(--ui-ink, #e3e3e8); }
+        .frame-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
+        .frame-panel-head strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .frame-panel-head button { flex: none; padding: 0 4px; border: 0; background: none; color: inherit; font-size: 18px; line-height: 1; }
+        .frame-panel-note { margin: 0; font-weight: 600; color: #8f5a00; overflow-wrap: anywhere; }
+        .app[data-theme="dark"] .frame-panel-note { color: #ffd43b; }
+        .frame-panel dl { display: grid; grid-template-columns: fit-content(45%) 1fr; gap: 3px 10px; margin: 0; }
+        .frame-panel dt { opacity: 0.65; }
+        .frame-panel dt, .frame-panel dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+        .frame-panel-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+        .frame-panel-buttons button { flex: 1 1 auto; padding: 6px 10px; font-size: 13px; }
         /* Under the editor's own toolbar and panels, over its canvas. */
         .evidence-layer { z-index: 3; }
         .evidence-card-layer { z-index: 10; }

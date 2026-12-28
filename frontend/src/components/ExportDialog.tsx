@@ -13,6 +13,8 @@ interface Props {
   frames: ExportFrame[]
   selectedIds: string[]
   activeFrame: string | null
+  /** A frame the dialog was opened for: it starts chosen, whatever is selected. */
+  chosenFrame: string | null
   dark: boolean
   panels: NavLink[]
   // Changes whenever the server's scene does.
@@ -89,10 +91,10 @@ function Preview({ base, shots }: { base: string; shots: Shot[] }): JSX.Element 
 }
 
 // The picture is drawn by the server, so one that carries its scene also names the canvas (and frame) it came from.
-export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, activeFrame, dark, panels, revision, save, onClose }: Props): JSX.Element {
+export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, activeFrame, chosenFrame, dark, panels, revision, save, onClose }: Props): JSX.Element {
   const [tab, setTab] = useState<string>('export')
-  const [scope, setScope] = useState<Scope>(selectedIds.length ? 'selection' : activeFrame ? 'frame' : 'canvas')
-  const [frameId, setFrameId] = useState<string>(activeFrame ?? frames[0]?.id ?? '')
+  const [scope, setScope] = useState<Scope>(chosenFrame ? 'frame' : selectedIds.length ? 'selection' : activeFrame ? 'frame' : 'canvas')
+  const [frameId, setFrameId] = useState<string>(chosenFrame ?? activeFrame ?? frames[0]?.id ?? '')
   const [format, setFormat] = useState<'png' | 'svg'>('png')
   const [embedScene, setEmbedScene] = useState(true)
   const [background, setBackground] = useState(true)

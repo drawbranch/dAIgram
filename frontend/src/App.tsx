@@ -34,7 +34,7 @@ import { evidenceAt } from './utils/evidenceHit'
 import { EvidenceBadges } from './components/EvidenceBadges'
 import { DescriptionCards, type Describing } from './components/DescriptionCards'
 import { descriptionOf, withDescription } from './utils/description'
-import { FrameLinks } from './components/FrameLinks'
+import { FrameTools, frameNameAt } from './components/FrameTools'
 import { createPortal } from 'react-dom'
 import { usePanelSlot } from './utils/panelSlot'
 import { touch } from './utils/touch'
@@ -189,6 +189,12 @@ interface AppProps {
   onLockedChange: (locked: boolean) => void
   onSwitch: (id: string, frameId?: string) => void
 }
+
+// A frame picked in the list of another canvas, to be selected once that canvas has opened.
+let selectOnOpen: string | null = null
+
+// A frame's name sits above it, with the button that opens its panel.
+const frameOffsets = (): { top: number } => ({ top: toolbarOffsets().top + 32 })
 
 // One instance per canvas (see Root.tsx): its timers and requests in flight belong to the canvas it was made for.
 function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, takeElementLink, onSwitch }: AppProps): JSX.Element {
@@ -763,6 +769,8 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   const groupTarget = !single && sceneLoadStatus === 'ready' && viewState ? groupTargetOf(sceneElements, viewState.selectedElementIds) : undefined
   const actionable = single ?? groupTarget
   const panelSlot = usePanelSlot(!!actionable)
+  const selection = viewState ? Object.keys(viewState.selectedElementIds).filter((id) => viewState.selectedElementIds[id]) : []
+  const selectedFrame = selection.length === 1 ? frames.find((f) => f.id === selection[0]) : undefined
   const activeFrame = viewState
     ? activeFrameId(frames, { x: -viewState.scrollX, y: -viewState.scrollY, width: viewState.width / viewState.zoom.value, height: viewState.height / viewState.zoom.value })
     : null
@@ -800,7 +808,12 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   }
 
   const goToFrame = (target: ExcalidrawElement): void => {
-    excalidrawAPIRef.current?.scrollToContent(target, { fitToViewport: true, viewportZoomFactor: 0.92, animate: true, canvasOffsets: toolbarOffsets() })
+    excalidrawAPIRef.current?.scrollToContent(target, { fitToViewport: true, viewportZoomFactor: 0.92, animate: true, canvasOffsets: frameOffsets() })
+  }
+
+  /** The frame alone, or nothing: its panel follows the selection. */
+  const selectOnly = (id: string | null): void => {
+    excalidrawAPIRef.current?.updateScene({ appState: { selectedElementIds: id ? { [id]: true } : {}, selectedGroupIds: {}, editingGroupId: null }, captureUpdate: CaptureUpdateAction.NEVER })
   }
 
   // The views a link left are kept, so Back (or Alt+Left) returns to them one by one.
@@ -821,7 +834,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     if (!api || !target) return false
     const { scrollX, scrollY, zoom } = api.getAppState()
     const left = glideEndRef.current ?? { scrollX, scrollY, zoom: zoom.value }
-    const end = viewAfter(api, () => api.scrollToContent(target, target.type === 'frame' ? { fitToViewport: true, viewportZoomFactor: 0.92, animate: false, canvasOffsets: toolbarOffsets() } : { fitToViewport: false, animate: false }))
+    const end = viewAfter(api, () => api.scrollToContent(target, target.type === 'frame' ? { fitToViewport: true, viewportZoomFactor: 0.92, animate: false, canvasOffsets: frameOffsets() } : { fitToViewport: false, animate: false }))
     // In view mode Excalidraw opens the link again as the button comes up; a view left twice would make Back stay put.
     if (Math.abs(end.scrollX - left.scrollX) > 1 || Math.abs(end.scrollY - left.scrollY) > 1 || end.zoom !== left.zoom) setTrail((views) => [...views, left])
     glideView(api, end)
@@ -857,15 +870,26 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
-  // The scene loads after the page, so a link waits for its frame; `frames` is read, not a dependency.
+  // The scene loads after the page, so a link waits for its frame; `frames` is read, not a dependency. It also waits for
+  // the toolbar, which a loading canvas does not show and which the frame must not land under.
   useEffect(() => {
-    if (openedHashRef.current === locationHash) return
+    if (openedHashRef.current === locationHash || sceneLoadStatus !== 'ready') return
     const target = frameFromHash(frames, locationHash)
     const element = target && sceneElements.find((e) => e.id === target.id)
     if (!element) return
-    openedHashRef.current = locationHash
-    goToFrame(element)
-  }, [locationHash, frames.length, excalidrawAPI])
+    const timer = setTimeout(() => {
+      openedHashRef.current = locationHash
+      goToFrame(element)
+    }, 100)
+    return () => clearTimeout(timer)
+  }, [locationHash, frames.length, excalidrawAPI, sceneLoadStatus])
+
+  // Only once the scene has loaded: it loads in view mode, and leaving that drops the selection.
+  useEffect(() => {
+    if (sceneLoadStatus !== 'ready' || !selectOnOpen) return
+    const timer = setTimeout(() => { selectOnly(selectOnOpen); selectOnOpen = null }, 100)
+    return () => clearTimeout(timer)
+  }, [sceneLoadStatus, excalidrawAPI])
 
   // replaceState fires no hashchange, so the state is set by hand; `self` because a new frame is not in `frames` yet.
   const selectFrame = (target: ExcalidrawElement): void => {
@@ -1584,6 +1608,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
 
   const openFileRef = useRef<HTMLInputElement | null>(null)
   const [exportOpen, setExportOpen] = useState(false)
+  const [exportFrame, setExportFrame] = useState<string | null>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const sceneReady = !!excalidrawAPI && isConnected && sceneLoadStatus === 'ready'
   // Excalidraw owns the theme: onChange copies it back to the prop and storage. Setting the prop here would be undone by that.
@@ -1597,7 +1622,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   const fileItems: MenuItem[] = [
     ...(readOnly ? [] : [{ label: 'Open file…', run: () => openFileRef.current?.click(), disabled: !sceneReady || locked }]),
     { label: 'Save to file', run: () => excalidrawAPI && saveSceneFile(excalidrawAPI, canvasId), disabled: !sceneReady },
-    { label: 'Export & share…', run: () => setExportOpen(true), disabled: !sceneReady },
+    { label: 'Export & share…', run: () => { setExportFrame(null); setExportOpen(true) }, disabled: !sceneReady },
     { label: 'Find on canvas', run: () => excalidrawAPI && showSearch(excalidrawAPI), disabled: !sceneReady },
     { label: 'Help', run: () => excalidrawAPI && showHelp(excalidrawAPI), disabled: !sceneReady },
     ...(readOnly ? [] : [{ label: 'Clear canvas', run: () => void clearCanvas(), disabled: !sceneReady || locked }])
@@ -1672,6 +1697,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
           // A line still being drawn is not on the server, which draws the pictures.
           selectedIds={Object.keys(viewState?.selectedElementIds ?? {}).filter((id) => viewState?.selectedElementIds[id] && id !== excalidrawAPI?.getAppState().multiElement?.id)}
           activeFrame={activeFrame}
+          chosenFrame={exportFrame}
           dark={theme === 'dark'}
           panels={exportPanels}
           revision={sceneRevision}
@@ -1826,13 +1852,13 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             readOnly={readOnly}
             onHide={toggleCanvasPanel}
             onList={listed}
-            onSwitch={(id, frameId) => void switchCanvas(id, frameId)}
+            onSwitch={(id, frameId) => { selectOnOpen = frameId ?? null; void switchCanvas(id, frameId) }}
             frames={{
               frames,
               activeId: activeFrame,
               openComments: openCommentsByFrame,
               renamingId: renamingFrameId,
-              onSelect: (id) => { const target = sceneElements.find((e) => e.id === id); if (target) selectFrame(target) },
+              onSelect: (id) => { const target = sceneElements.find((e) => e.id === id); if (target) { selectFrame(target); selectOnly(id) } },
               onReorder: reorderFrame,
               onStartRename: setRenamingFrameId,
               onRename: renameFrame,
@@ -1879,6 +1905,20 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
           onPointerDownCapture={(event) => {
             userInteractedRef.current = true
             const api = excalidrawAPIRef.current
+            // In view mode Excalidraw selects nothing itself: a click (not a pan) on a frame's name selects it, and one elsewhere lets it go.
+            if (api && locked && event.button === 0 && event.target instanceof Element && event.target.matches('canvas.interactive')) {
+              const { clientX, clientY, pointerId } = event
+              const press = new AbortController()
+              window.addEventListener('pointerup', (up) => {
+                if (up.pointerId !== pointerId) return
+                press.abort()
+                if (Math.hypot(up.clientX - clientX, up.clientY - clientY) >= 5) return
+                const named = frameNameAt(frames, up.clientX, up.clientY)
+                // After the editor's own handling of the release, which would undo it.
+                if (named || selectedFrame) setTimeout(() => selectOnly(named), 0)
+              }, { capture: true, signal: press.signal })
+              window.addEventListener('pointercancel', () => press.abort(), { capture: true, signal: press.signal })
+            }
             if (api && event.button === 0 && (event.ctrlKey || event.metaKey)) {
               const link = linkAt(api.getSceneElements(), toScene(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect()))
               if (followLink(link)) {
@@ -2013,7 +2053,9 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               const view = trackViewRef.current
                 ? [appState.scrollX, appState.scrollY, appState.zoom.value, appState.width, appState.height].join('|')
                 : ''
-              const signature = `${view}#${Object.keys(appState.selectedElementIds).join(',')}#${watched}`
+              // What the frame panel moves or hides for.
+              const chrome = [appState.openSidebar?.name, appState.openMenu, appState.openPopup, appState.openDialog?.name, !!appState.contextMenu, appState.editingFrame].join('|')
+              const signature = `${view}#${chrome}#${Object.keys(appState.selectedElementIds).join(',')}#${watched}`
               if (signature !== viewSignatureRef.current && !viewFrameRef.current) {
                 viewSignatureRef.current = signature
                 viewFrameRef.current = requestAnimationFrame(() => {
@@ -2111,8 +2153,21 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             zoom={viewState?.zoom.value ?? 1}
           />
         )}
-        {/* A host names itself or has links; without one there is nobody to ask. */}
-        {!readOnly && !locked && (host?.name || navLinks.length > 0) && <FrameLinks canvasId={canvasId} elements={sceneElements} toScreen={sceneToLayer} buttons={sceneLoadStatus === 'ready'} />}
+        <FrameTools
+          canvasId={canvasId}
+          // A host names itself or has links; without one there is nobody to ask.
+          askHost={!locked && !!(host?.name || navLinks.length > 0)}
+          ready={sceneLoadStatus === 'ready'}
+          frames={frames}
+          selected={selectedFrame}
+          appState={viewState}
+          toScreen={sceneToLayer}
+          compact={compact}
+          onSelect={selectOnly}
+          onExport={sceneReady ? (id) => { setExportFrame(id); setExportOpen(true) } : undefined}
+          onFit={locked ? undefined : fitFrame}
+          canFit={!!selectedFrame && sceneElements.some((e) => e.frameId === selectedFrame.id)}
+        />
         {!readOnly && <CommentLayer
           comments={comments}
           anchors={comments.length > 0 ? new Map(excalidrawAPI?.getSceneElements().map((e) => [e.id, { x: e.x, y: e.y, width: e.width, height: e.height }]) ?? []) : NO_ANCHORS}

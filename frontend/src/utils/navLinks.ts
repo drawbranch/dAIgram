@@ -6,13 +6,20 @@ export interface NavLink {
   group?: 'file' | 'export'
 }
 
-/** A button on a frame of one canvas, opening the host's page (given ?canvas=<id>, ?frame=<id> and ?embed=1) in a dialog. */
-export interface FrameLink {
+/** What the host says about one frame of a canvas, shown in the frame's panel. */
+export interface HostFrame {
   frame: string
+  /** A few words, to draw the eye to the frame. */
+  note?: string
+  details: { label: string; value: string }[]
+  actions: HostAction[]
+}
+
+/** A button in the frame's panel, opening the host's page (given ?canvas=<id>, ?frame=<id> and ?embed=1) in a dialog. */
+export interface HostAction {
   label: string
   href: string
-  /** A few words shown on the button, to draw the eye to it. */
-  note?: string
+  primary?: boolean
 }
 
 export interface Host {
@@ -29,18 +36,27 @@ export interface Host {
 
 const sitePath = (value: unknown): value is string => typeof value === 'string' && /^\/(?![/\\])/.test(value)
 
-// Asked again for each canvas: which of its frames have a link is the host's to say.
+const MAX_DETAILS = 6
+const MAX_ACTIONS = 4
+
+const listOf = <T>(value: unknown, valid: (item: Partial<T>) => boolean): T[] =>
+  Array.isArray(value) ? value.filter((item): item is T => !!item && valid(item as Partial<T>)) : []
+
+// Asked again for each canvas: what there is to say about its frames is the host's to decide.
 // Null when the host could not be asked, which says nothing about what it offers.
-export async function fetchFrameLinks(canvasId: string): Promise<FrameLink[] | null> {
+export async function fetchHostFrames(canvasId: string): Promise<HostFrame[] | null> {
   try {
     const response = await fetch(`/api/nav?canvas=${encodeURIComponent(canvasId)}`, { signal: AbortSignal.timeout(5000) })
     const data = await response.json()
     if (!response.ok) return null
-    if (!Array.isArray(data?.frames)) return []
-    return data.frames.filter((l: unknown): l is FrameLink => {
-      const link = l as Partial<FrameLink> | null
-      return typeof link?.frame === 'string' && typeof link.label === 'string' && sitePath(link.href)
-    }).map(({ frame, label, href, note }: FrameLink) => ({ frame, label: label.slice(0, 30), href, ...(typeof note === 'string' && note ? { note: note.slice(0, 40) } : {}) }))
+    return listOf<HostFrame>(data?.frames, (f) => typeof f.frame === 'string').map(({ frame, note, details, actions }) => ({
+      frame,
+      ...(typeof note === 'string' && note ? { note: note.slice(0, 40) } : {}),
+      details: listOf<{ label: string; value: string }>(details, (d) => typeof d.label === 'string' && typeof d.value === 'string')
+        .slice(0, MAX_DETAILS).map(({ label, value }) => ({ label: label.slice(0, 30), value: value.slice(0, 200) })),
+      actions: listOf<HostAction>(actions, (a) => typeof a.label === 'string' && sitePath(a.href))
+        .slice(0, MAX_ACTIONS).map(({ label, href, primary }) => ({ label: label.slice(0, 30), href, ...(primary === true ? { primary } : {}) }))
+    }))
   } catch {
     return null
   }
