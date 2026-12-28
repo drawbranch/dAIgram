@@ -183,6 +183,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, scene, onClose 
     const mine = turn.current
     let started: StartedRun | null = null
     let reply = ''
+    let completed = false
     // Messages the run read on its way shaped what is rated; one it never read did not.
     const added: string[] = []
     setRunning(true)
@@ -190,7 +191,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, scene, onClose 
       started = await run.started
       const { runId } = started
       let finished = false
-      await streamRun(base, runId, (event) => { if (event.type === 'done' || event.type === 'error') finished = true; if (event.type === 'text') reply += event.text; if (event.type === 'steer' && event.read) added.push(event.text); onEvent(event) }, signal)
+      await streamRun(base, runId, (event) => { if (event.type === 'done' || event.type === 'error') finished = true; if (event.type === 'done') completed = true; if (event.type === 'text') reply += event.text; if (event.type === 'steer' && event.read) added.push(event.text); onEvent(event) }, signal)
       if (!finished) add('error', 'The connection to the run was lost.')
     } catch (error) {
       if (!signal.aborted) add('error', (error as Error).message)
@@ -202,7 +203,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, scene, onClose 
     setRunning(false)
     refreshStatus()
     const url = started?.ratingUrl
-    if (!asked || !url) return
+    if (!asked || !url || !completed) return
     // The last changes arrive over the WebSocket, which may trail the end of the run.
     await pause(1000)
     let after = scene(asked.frame)

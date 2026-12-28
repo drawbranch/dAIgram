@@ -5,6 +5,8 @@ const frame = (id, name, x, index) => ({ ...base, id, type: 'frame', name, x, y:
 const ready = async page => { await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled(); };
 
 test.beforeEach(async ({ request }) => {
+  // A comment another file left would be counted on a frame's row.
+  for (const { id } of (await (await request.get('/api/comments')).json()).comments) await request.delete(`/api/comments/${id}`);
   await request.delete('/api/canvases/other');
   await request.post('/api/elements/sync', { data: { elements: [frame('fa', 'Alpha', 0, 'a0'), frame('fb', 'Beta', 1200, 'a1')] } });
 });

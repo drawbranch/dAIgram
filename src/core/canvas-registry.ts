@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import logger from '../utils/logger.js';
@@ -66,6 +66,15 @@ export class CanvasRegistry {
     return existsSync(dir) ? this.load(id, dir).canvas : undefined;
   }
 
+  // What a canvas takes on disk: its saved scene and the images pasted into it.
+  bytesOf(id: string): number {
+    if (!this.root) return 0;
+    const dir = this.directoryOf(id);
+    const size = (path: string): number => statSync(path, { throwIfNoEntry: false })?.size ?? 0;
+    const blobs = join(dir, 'blobs');
+    return size(join(dir, STATE_FILE_NAME)) + (existsSync(blobs) ? readdirSync(blobs).reduce((sum, name) => sum + size(join(blobs, name)), 0) : 0);
+  }
+
   list(): CanvasSummary[] {
     const ids = new Set<string>([MAIN_CANVAS_ID, ...this.canvases.keys()]);
     if (this.root && existsSync(join(this.root, CANVASES_DIR))) {
@@ -117,17 +126,19 @@ export class CanvasRegistry {
   }
 
   // A removed canvas is moved aside, not deleted, so it can still be put back by hand.
-  remove(id: string): Canvas {
+  // `purge` deletes its files at once; otherwise they are kept in the trash folder.
+  remove(id: string, purge = false): Canvas {
     if (id === MAIN_CANVAS_ID) throw new CanvasError(400, 'The main canvas cannot be deleted');
     const canvas = this.require(id);
-    this.discard(canvas);
+    this.discard(canvas, purge);
     return canvas;
   }
 
-  private discard(canvas: Canvas): void {
+  private discard(canvas: Canvas, purge = false): void {
     this.canvases.delete(canvas.id);
     if (!canvas.dir || !this.root) return;
     forgetDurableBlobs(canvas.dir);
+    if (purge) { rmSync(canvas.dir, { recursive: true, force: true }); return; }
     const trash = join(this.root, CANVASES_DIR, TRASH_DIR);
     mkdirSync(trash, { recursive: true, mode: 0o700 });
     renameSync(canvas.dir, join(trash, `${canvas.id}-${Date.now()}-${randomUUID().slice(0, 8)}`));

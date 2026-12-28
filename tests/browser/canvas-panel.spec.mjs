@@ -488,7 +488,7 @@ test('the signed-out notice goes when the server no longer answers 401, even wit
   await expect(signedOutAlert(page)).toBeHidden();
 });
 
-test('a viewer whose link stops working is not told they are signed out', async ({ page }) => {
+test('a viewer whose link stops working is told so, not that they are signed out', async ({ page }) => {
   let revoked = false;
   let asked = 0;
   await page.route('**/api/mode', route => {
@@ -504,10 +504,12 @@ test('a viewer whose link stops working is not told they are signed out', async 
   socket.refused = true;
   const before = socket.attempts;
   await socket.open.close({ code: 4000 });
-  // Two more tries to connect: the closes before them have been dealt with.
-  await expect.poll(() => socket.attempts).toBeGreaterThan(before + 1);
-  expect(asked).toBe(0);
+  await expect(page.getByText('You no longer have access to this canvas.')).toBeVisible();
   await expect(signedOutAlert(page)).toHaveCount(0);
+  // And it stops trying.
+  await page.waitForTimeout(3500);
+  expect(socket.attempts).toBeLessThanOrEqual(before + 1);
+  expect(asked).toBe(1);
 });
 
 test('an image upload refused with 401 says the person is signed out', async ({ page }) => {

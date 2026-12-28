@@ -1,5 +1,5 @@
 import type { AiProvider, Block, Message, ProviderEvent } from '../types.js';
-import { assertOk, redact, sseData } from '../sse.js';
+import { assertOk, reach, redact, sseData } from '../sse.js';
 
 const toWire = (message: Message) => ({
   role: message.role,
@@ -13,7 +13,7 @@ const toWire = (message: Message) => ({
 export const anthropic = (baseUrl = 'https://api.anthropic.com', extraBody: Record<string, unknown> = {}): AiProvider => ({
   id: 'anthropic',
   async *stream({ model, system, messages, tools, maxTokens, apiKey, signal }) {
-    const response = await fetch(`${baseUrl.replace(/\/+$/, '')}/v1/messages`, {
+    const response = await reach(`${baseUrl.replace(/\/+$/, '')}/v1/messages`, {
       method: 'POST',
       signal,
       headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
@@ -23,7 +23,7 @@ export const anthropic = (baseUrl = 'https://api.anthropic.com', extraBody: Reco
         messages: messages.map(toWire),
         ...(tools.length ? { tools: tools.map(t => ({ name: t.name, description: t.description, input_schema: t.inputSchema })) } : {})
       })
-    });
+    }, apiKey);
     await assertOk(response, 'Anthropic', apiKey);
 
     const pending = new Map<number, { id: string; name: string; json: string }>();
