@@ -6,13 +6,22 @@ export interface NavLink {
   group?: 'file' | 'export'
 }
 
-/** What the host says about one frame of a canvas, shown in the frame's panel. */
-export interface HostFrame {
-  frame: string
+/** What the host says about a frame of a canvas, shown in the frame's panel. */
+export interface HostSays {
   /** A few words, to draw the eye to the frame. */
   note?: string
   details: { label: string; value: string }[]
   actions: HostAction[]
+}
+
+export interface HostFrame extends HostSays {
+  frame: string
+}
+
+/** `other` is for a frame the host did not list, such as one drawn since it was asked. */
+export interface HostFrames {
+  frames: HostFrame[]
+  other?: HostSays
 }
 
 /** A button in the frame's panel, opening the host's page (given ?canvas=<id>, ?frame=<id> and ?embed=1) in a dialog. */
@@ -44,19 +53,22 @@ const listOf = <T>(value: unknown, valid: (item: Partial<T>) => boolean): T[] =>
 
 // Asked again for each canvas: what there is to say about its frames is the host's to decide.
 // Null when the host could not be asked, which says nothing about what it offers.
-export async function fetchHostFrames(canvasId: string): Promise<HostFrame[] | null> {
+export async function fetchHostFrames(canvasId: string): Promise<HostFrames | null> {
   try {
     const response = await fetch(`/api/nav?canvas=${encodeURIComponent(canvasId)}`, { signal: AbortSignal.timeout(5000) })
     const data = await response.json()
     if (!response.ok) return null
-    return listOf<HostFrame>(data?.frames, (f) => typeof f.frame === 'string').map(({ frame, note, details, actions }) => ({
-      frame,
+    const said = ({ note, details, actions }: Partial<HostFrame>): HostSays => ({
       ...(typeof note === 'string' && note ? { note: note.slice(0, 40) } : {}),
       details: listOf<{ label: string; value: string }>(details, (d) => typeof d.label === 'string' && typeof d.value === 'string')
         .slice(0, MAX_DETAILS).map(({ label, value }) => ({ label: label.slice(0, 30), value: value.slice(0, 200) })),
       actions: listOf<HostAction>(actions, (a) => typeof a.label === 'string' && sitePath(a.href))
         .slice(0, MAX_ACTIONS).map(({ label, href, primary }) => ({ label: label.slice(0, 30), href, ...(primary === true ? { primary } : {}) }))
-    }))
+    })
+    return {
+      frames: listOf<HostFrame>(data?.frames, (f) => typeof f.frame === 'string').map((f) => ({ frame: f.frame, ...said(f) })),
+      ...(data?.otherFrames && typeof data.otherFrames === 'object' ? { other: said(data.otherFrames) } : {})
+    }
   } catch {
     return null
   }

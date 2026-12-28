@@ -234,3 +234,16 @@ test('a page opened at a frame shows its name and button below the toolbar', asy
   const toolbar = await page.locator('.excalidraw .App-toolbar').first().boundingBox();
   await expect.poll(async () => (await nameOf(page, 'fr').boundingBox()).y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height);
 });
+
+test('a frame the host did not list shows what it offers for other frames', async ({ page }) => {
+  await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], name: 'Acme board' } }));
+  await page.route('**/api/nav?canvas=main', route => route.fulfill({ json: { success: true,
+    frames: [{ frame: 'fr', actions: [] }], otherFrames: { actions: [{ label: 'Start here', href: '/host-start' }] } } }));
+  await page.goto('/');
+  await ready(page);
+  await nameOf(page, 'fo').click();
+  await expect(panel(page).getByRole('button', { name: 'Start here' })).toBeVisible();
+  await nameOf(page, 'fr').click();
+  await expect(panel(page).getByText('Models')).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: 'Start here' })).toHaveCount(0);
+});
