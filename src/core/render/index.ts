@@ -1,5 +1,5 @@
 import { overlapping, prepareScene, renderSvgWithExcalidraw, serializeSceneForPng } from './excalidraw-node/index.js';
-import { inlineSymbolImages, svgToPngIsolated } from './png.js';
+import { inlineSymbolImages, PngBusyError, svgToPngIsolated } from './png.js';
 import { inlineSvgImages, localImagesOnly } from './svg-images.js';
 import { isDataUrl } from '../image-sources.js';
 import { embedPngScene } from '../png-scene.js';
@@ -56,8 +56,8 @@ export interface RenderResult {
 }
 
 export class RenderError extends Error {
-  status: 400 | 404;
-  constructor(message: string, status: 400 | 404 = 400) {
+  status: 400 | 404 | 503;
+  constructor(message: string, status: 400 | 404 | 503 = 400) {
     super(message);
     this.status = status;
   }
@@ -128,7 +128,8 @@ export function selectElements(elements: Record<string, any>[], elementIds: stri
 }
 
 export function findFrame(elements: Record<string, any>[], frameId: string): Record<string, any> {
-  const frame = elements.find(el => el.id === frameId);
+  const named = elements.filter(el => (el.type === 'frame' || el.type === 'magicframe') && String(el.name ?? '').toLowerCase() === frameId.toLowerCase());
+  const frame = elements.find(el => el.id === frameId) ?? (named.length === 1 ? named[0] : undefined);
   if (!frame) throw new RenderError(`Unknown frame id: ${frameId}`, 404);
   if (frame.type !== 'frame' && frame.type !== 'magicframe') {
     throw new RenderError(`Element ${frameId} is a ${frame.type}, not a frame`);
@@ -240,6 +241,8 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
     fontFiles: fontFilesFor(fontEntries),
     loadSystemFonts,
     defaultFontFamily: 'Excalifont'
+  }).catch((error: unknown) => {
+    throw error instanceof PngBusyError ? new RenderError(error.message, 503) : error;
   });
   let embedded = '';
   if (options.embedScene) {

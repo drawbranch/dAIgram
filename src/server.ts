@@ -33,6 +33,7 @@ import { isMainModule } from './core/entry.js';
 import { packageVersion } from './core/version.js';
 import { prepareFeedback } from './core/feedback.js';
 import { shapeLibrary } from './core/shape-library.js';
+import { InputError, checkEnds, checkLook, checkNew, messageOf } from './core/input-checks.js';
 import { createCommentRouter } from './core/comments.js';
 import { createAiRouter } from './ai/routes.js';
 import { createMcpRouter } from './core/mcp-http.js';
@@ -70,6 +71,7 @@ import type { DurableStateStatus } from './core/canvas-persistence.js';
 import { tutorialScene } from './core/tutorial.js';
 
 function mutationErrorStatus(error: unknown, fallback: number): number {
+  if (error instanceof InputError) return error.status;
   if (error instanceof CanvasPersistenceError) return 500;
   if (error instanceof CanvasFileImmutabilityError ||
       error instanceof CanvasFileReferenceError) return 409;
@@ -532,7 +534,7 @@ app.get('/api/elements', (req: Request, res: Response) => {
     logger.error('Error fetching elements:', error);
     res.status(500).json({
       success: false,
-      error: (error as Error).message
+      error: messageOf(error)
     });
   }
 });
@@ -554,6 +556,7 @@ app.post('/api/elements', (req: Request, res: Response) => {
       updatedAt: new Date().toISOString(),
       version: 1
     }));
+    checkNew([element], canvas.elements);
 
     // Resolve arrow bindings against existing elements
     if (element.type === 'arrow' || element.type === 'line') {
@@ -577,7 +580,7 @@ app.post('/api/elements', (req: Request, res: Response) => {
     logger.error('Error creating element:', error);
     res.status(mutationErrorStatus(error, 400)).json({
       success: false,
-      error: (error as Error).message
+      error: messageOf(error)
     });
   }
 });
@@ -604,6 +607,9 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
         error: `Element with ID ${id} not found`
       });
     }
+
+    checkLook(updates, updates.type ?? existingElement.type);
+    checkEnds(updates, (other) => canvas.elements.has(other));
 
     // Only a text element draws `text`: on anything else it is the label.
     const relabel = updates.text !== undefined && updates.label === undefined && (updates.type ?? existingElement.type) !== EXCALIDRAW_ELEMENT_TYPES.TEXT;
@@ -705,7 +711,7 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
     logger.error('Error updating element:', error);
     res.status(mutationErrorStatus(error, 400)).json({
       success: false,
-      error: (error as Error).message
+      error: messageOf(error)
     });
   }
 });
@@ -725,6 +731,14 @@ function keepSafetyCopy(canvas: Canvas): void {
   canvas.snapshots.set(name, { name, elements: structuredClone(Array.from(canvas.elements.values())), createdAt });
   const kept = Array.from(canvas.snapshots.values()).filter(s => s.name.startsWith(SAFETY_PREFIX)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   kept.slice(SAFETY_COPIES).forEach(s => canvas.snapshots.delete(s.name));
+}
+
+// Only the engine's own timestamped names: a snapshot somebody named is never removed, whatever it starts with.
+const UPDATE_COPIES = 5;
+const UPDATE_COPY_NAME = /^before-update-\d{13}$/;
+function dropOldUpdateCopies(canvas: Canvas): void {
+  const names = Array.from(canvas.snapshots.keys()).filter(name => UPDATE_COPY_NAME.test(name)).sort();
+  names.slice(0, -UPDATE_COPIES).forEach(name => canvas.snapshots.delete(name));
 }
 
 // Clear all elements (must be before /:id route)
@@ -752,7 +766,7 @@ app.delete('/api/elements/clear', (req: Request, res: Response) => {
     logger.error('Error clearing canvas:', error);
     res.status(mutationErrorStatus(error, 500)).json({
       success: false,
-      error: (error as Error).message
+      error: messageOf(error)
     });
   }
 });
@@ -794,7 +808,7 @@ app.delete('/api/elements/:id', (req: Request, res: Response) => {
     logger.error('Error deleting element:', error);
     res.status(mutationErrorStatus(error, 500)).json({
       success: false,
-      error: (error as Error).message
+      error: messageOf(error)
     });
   }
 });
@@ -844,7 +858,7 @@ app.get('/api/elements/search', (req: Request, res: Response) => {
     logger.error('Error querying elements:', error);
     res.status(500).json({
       success: false,
-      error: (error as Error).message
+      error: messageOf(error)
     });
   }
 });
@@ -879,7 +893,7 @@ app.get('/api/elements/:id', (req: Request, res: Response) => {
     logger.error('Error fetching element:', error);
     res.status(500).json({
       success: false,
-      error: (error as Error).message
+      error: messageOf(error)
     });
   }
 });
@@ -1051,7 +1065,8 @@ function rerouteBoundArrows(canvas: Canvas, before: ServerElement, after: Server
 app.post('/api/elements/batch', (req: Request, res: Response) => {
   const canvas = req.canvas;
   try {
-    const { elements: elementsToCreate, replace = false } = req.body ?? {};
+    // `overwrite` is for an import that adds a file's elements again over the ones it added before.
+    const { elements: elementsToCreate, replace = false, overwrite = false } = req.body ?? {};
 
     if (!Array.isArray(elementsToCreate)) {
       return res.status(400).json({
@@ -1083,6 +1098,9 @@ app.post('/api/elements/batch', (req: Request, res: Response) => {
 
       createdElements.push(element);
     });
+
+    // A replacement or an import carries a scene as it was, which may hold what a new element may not.
+    if (!replace && overwrite !== true) checkNew(createdElements, canvas.elements);
 
     // Fully prepare the batch before mutating storage. Replacement imports do
     // not resolve bindings against elements that are about to be discarded.
@@ -1121,7 +1139,7 @@ app.post('/api/elements/batch', (req: Request, res: Response) => {
     logger.error('Error batch creating elements:', error);
     res.status(mutationErrorStatus(error, 400)).json({
       success: false,
-      error: (error as Error).message
+      error: messageOf(error)
     });
   }
 });
@@ -1293,7 +1311,7 @@ app.post('/api/elements/from-mermaid', async (req: Request, res: Response) => {
     logger.error('Error processing Mermaid diagram:', error);
     res.status(mutationErrorStatus(error, 400)).json({
       success: false,
-      error: (error as Error).message
+      error: messageOf(error)
     });
   }
 });
@@ -1310,7 +1328,7 @@ app.post('/api/import', express.raw({ type: ['image/png', 'application/octet-str
     const result = await withCanvas(req.canvas.id, () => importScene({ data, mode }));
     res.json({ success: true, imported: result.count, files: result.fileCount, mode: result.mode, ...(result.origin ? { origin: result.origin } : {}) });
   } catch (error) {
-    res.status(400).json({ success: false, error: (error as Error).message });
+    res.status(400).json({ success: false, error: messageOf(error) });
   }
 });
 
@@ -1401,7 +1419,7 @@ app.post('/api/elements/sync', (req: Request, res: Response) => {
     logger.error('Sync error:', error);
     res.status(mutationErrorStatus(error, 500)).json({
       success: false,
-      error: (error as Error).message,
+      error: messageOf(error),
       details: 'Internal server error during sync operation'
     });
   }
@@ -1437,7 +1455,7 @@ app.post('/api/files', (req: Request, res: Response) => {
     if (!durableStateEnabled() && !(error instanceof ImageSourceError)) throw error;
     res.status(mutationErrorStatus(error, 400)).json({
       success: false,
-      error: (error as Error).message
+      error: messageOf(error)
     });
   }
 });
@@ -1457,7 +1475,7 @@ app.delete('/api/files/:id', (req: Request, res: Response) => {
     logger.error('Error deleting canvas file:', error);
     res.status(mutationErrorStatus(error, 500)).json({
       success: false,
-      error: (error as Error).message
+      error: messageOf(error)
     });
   }
 });
@@ -1572,7 +1590,7 @@ app.post('/api/export/image', async (req: Request, res: Response) => {
       const result = await exportViaBrowserTab(canvas, { ...options, watermark });
       res.json({ success: true, format: result.format, data: result.data, renderer: 'browser' });
     } catch (error) {
-      res.status(500).json({ success: false, error: (error as Error).message });
+      res.status(500).json({ success: false, error: messageOf(error) });
     }
   };
 
@@ -1602,7 +1620,7 @@ app.post('/api/export/image', async (req: Request, res: Response) => {
       logger.warn('Falling back to the browser tab for this export');
       return respondBrowser();
     }
-    res.status(500).json({ success: false, error: (error as Error).message });
+    res.status(500).json({ success: false, error: messageOf(error) });
   }
 });
 
@@ -1658,7 +1676,7 @@ app.post('/api/export/image/result', (req: Request, res: Response) => {
     logger.error('Error processing export result:', error);
     res.status(500).json({
       success: false,
-      error: (error as Error).message
+      error: messageOf(error)
     });
   }
 });
@@ -1755,7 +1773,7 @@ app.post('/api/viewport', (req: Request, res: Response) => {
       .catch(error => {
         res.status(500).json({
           success: false,
-          error: (error as Error).message
+          error: messageOf(error)
         });
       });
   } catch (error) {
@@ -1802,7 +1820,7 @@ app.post('/api/viewport/result', (req: Request, res: Response) => {
     logger.error('Error processing viewport result:', error);
     res.status(500).json({
       success: false,
-      error: (error as Error).message
+      error: messageOf(error)
     });
   }
 });
@@ -1839,6 +1857,7 @@ app.post('/api/snapshots', (req: Request, res: Response) => {
       });
     }
 
+    const replaced = canvas.snapshots.has(name);
     const snapshot: Snapshot = {
       name,
       // Snapshots are historical values, not aliases to live mutable elements.
@@ -1848,27 +1867,31 @@ app.post('/api/snapshots', (req: Request, res: Response) => {
       createdAt: new Date().toISOString()
     };
 
-    commitCanvasMutation(canvas, () => canvas.snapshots.set(name, snapshot));
+    commitCanvasMutation(canvas, () => {
+      canvas.snapshots.set(name, snapshot);
+      if (UPDATE_COPY_NAME.test(name)) dropOldUpdateCopies(canvas);
+    });
     logger.info(`Snapshot saved: "${name}" with ${snapshot.elements.length} elements`);
 
     res.json({
       success: true,
       name,
       elementCount: snapshot.elements.length,
-      createdAt: snapshot.createdAt
+      createdAt: snapshot.createdAt,
+      ...(replaced ? { replaced } : {})
     });
   } catch (error) {
     logger.error('Error saving snapshot:', error);
     res.status(mutationErrorStatus(error, 500)).json({
       success: false,
-      error: (error as Error).message
+      error: messageOf(error)
     });
   }
 });
 
 // A scene to compare: a snapshot by name, or elements the caller holds.
 const sceneRefSchema = z.union([z.string().min(1), z.array(z.object({ id: z.string(), type: z.string() }).passthrough()).max(10_000)]);
-const compareSchema = z.object({ before: sceneRefSchema, after: sceneRefSchema.optional(), pictures: z.boolean().optional(), focus: z.boolean().optional(), around: z.number().int().min(0).max(10).optional(), scale: z.number().min(1).max(2).optional(), frame: z.string().optional() });
+const compareSchema = z.object({ before: sceneRefSchema, after: sceneRefSchema.optional(), pictures: z.boolean().optional(), focus: z.boolean().optional(), brief: z.boolean().optional(), around: z.number().int().min(0).max(10).optional(), scale: z.number().min(1).max(2).optional(), frame: z.string().optional() });
 
 // What changed between two diagrams; `after` is the canvas as it is when not given.
 app.post('/api/compare', async (req: Request, res: Response) => {
@@ -1882,7 +1905,7 @@ app.post('/api/compare', async (req: Request, res: Response) => {
       : 'give "before" (and optionally "after"): a snapshot name or a list of elements';
     return res.status(400).json({ success: false, error });
   }
-  const { before, after = Array.from(canvas.elements.values()), pictures, focus, around, scale = 2, frame } = parsed.data;
+  const { before, after = Array.from(canvas.elements.values()), pictures, focus, brief, around, scale = 2, frame } = parsed.data;
   const sceneOf = (ref: string | object[]): ServerElement[] | undefined => (typeof ref === 'string' ? canvas.snapshots.get(ref)?.elements : ref as ServerElement[]);
   const [was, is] = [sceneOf(before), sceneOf(after)];
   if (!was || !is) return res.status(404).json({ success: false, error: `Snapshot "${String(was ? after : before)}" not found` });
@@ -1900,18 +1923,18 @@ app.post('/api/compare', async (req: Request, res: Response) => {
       if (!before && !after) return res.status(404).json({ success: false, error: `No frame "${frame}"` });
       [left, right] = [before ?? [], after ?? []];
     } catch (error) {
-      return res.status(400).json({ success: false, error: (error as Error).message });
+      return res.status(400).json({ success: false, error: messageOf(error) });
     }
   }
   try {
-    const { comparison, scenes } = compareDiagrams(left, right, { focus, around });
+    const { comparison, scenes } = compareDiagrams(left, right, { focus, around, brief });
     if (!pictures) return res.json({ success: true, ...comparison });
     const draw = async (elements: ServerElement[]) => (await renderScene({ elements, files: Object.fromEntries(canvas.files) }, { format: 'png', scale })).data;
     res.json({ success: true, ...comparison, pictures: { before: await draw(scenes.before), after: await draw(scenes.after) } });
   } catch (error) {
     if (error instanceof RenderError) return res.status(error.status).json({ success: false, error: error.message });
     logger.error('Comparing diagrams failed:', error);
-    res.status(500).json({ success: false, error: (error as Error).message });
+    res.status(500).json({ success: false, error: messageOf(error) });
   }
 });
 
@@ -1928,7 +1951,7 @@ app.post('/api/evidence/check', (req: Request, res: Response) => {
       const found = findFrame(listFrames(elements), frame);
       elements = elements.filter(e => inFrame(e, found));
     } catch (error) {
-      return res.status(404).json({ success: false, error: (error as Error).message });
+      return res.status(404).json({ success: false, error: messageOf(error) });
     }
   }
   const byPath = new Map(Object.entries(files).map(([file, text]) => [path.posix.normalize(file), text]));
@@ -1954,7 +1977,7 @@ app.get('/api/snapshots', (req: Request, res: Response) => {
     logger.error('Error listing snapshots:', error);
     res.status(500).json({
       success: false,
-      error: (error as Error).message
+      error: messageOf(error)
     });
   }
 });
@@ -1981,7 +2004,7 @@ app.get('/api/snapshots/:name', (req: Request, res: Response) => {
     logger.error('Error fetching snapshot:', error);
     res.status(500).json({
       success: false,
-      error: (error as Error).message
+      error: messageOf(error)
     });
   }
 });
@@ -2043,7 +2066,7 @@ app.post('/api/feedback', async (req: Request, res: Response) => {
     res.json({ success: true, ...result, sendUrl: process.env.DAIGRAM_FEEDBACK_URL || undefined });
   } catch (error) {
     logger.error('Preparing feedback failed:', error);
-    res.status(500).json({ success: false, error: (error as Error).message });
+    res.status(500).json({ success: false, error: messageOf(error) });
   }
 });
 
@@ -2063,8 +2086,11 @@ app.get('/api/sync/status', (req: Request, res: Response) => {
   });
 });
 
+app.use('/api', (req: Request, res: Response) => { res.status(404).json({ success: false, error: `No such route: ${req.method} /api${req.path}` }); });
+
 // Error handling middleware
 app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
+  if ((err as { type?: string }).type === 'entity.parse.failed') return res.status(400).json({ success: false, error: 'The request body is not valid JSON' });
   if ((err as { type?: string }).type === 'entity.too.large') return res.status(413).json({ success: false, error: 'The request body is over the 10 MB limit' });
   logger.error('Unhandled error:', err);
   res.status(500).json({

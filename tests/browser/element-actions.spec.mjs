@@ -58,7 +58,7 @@ test('the actions are part of the editor\'s format panel, under its own sections
 
 test('the evidence card shows where a node came from, copies the reference, and the link of that node is a separate thing that still jumps', async ({ page, request }) => {
   const evidence = { grade: 'cited', file: 'src/pay.ts', lines: [5, 7], symbol: 'pay', commit: 'a1b2c3d4e5', quote: 'export function pay(order) { return charge(order.total); }' };
-  await request.post('/api/elements/batch', { data: { elements: [{ ...rect, link: '?element=fr', customData: { evidence } }] } });
+  await request.post('/api/elements/batch', { data: { overwrite: true, elements: [{ ...rect, link: '?element=fr', customData: { evidence } }] } });
   await page.reload();
   await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
@@ -83,7 +83,7 @@ test('the evidence card shows where a node came from, copies the reference, and 
 
 test('evidence that other tools wrote badly does not break the card, and an arrow has a card too', async ({ page, request }) => {
   const arrow = { id: 'ar', type: 'arrow', x: 400, y: 300, width: 200, height: 0, points: [[0, 0], [200, 0]], customData: { evidence: { grade: 'parsed', file: 'db/001.sql', lines: [2, 2] } } };
-  await request.post('/api/elements/batch', { data: { elements: [{ ...rect, customData: { evidence: { grade: 'cited', file: 'a.ts', lines: 5, commit: 123, symbol: { x: 1 }, quote: ['no'] } } }, arrow] } });
+  await request.post('/api/elements/batch', { data: { overwrite: true, elements: [{ ...rect, customData: { evidence: { grade: 'cited', file: 'a.ts', lines: 5, commit: 123, symbol: { x: 1 }, quote: ['no'] } } }, arrow] } });
   await page.reload();
   await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
