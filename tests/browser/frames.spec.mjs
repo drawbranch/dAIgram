@@ -306,3 +306,27 @@ test('a frame\'s menu closes on Escape and on a press elsewhere', async ({ page,
   await page.mouse.click(1000, 600);
   await expect(menu).toHaveCount(0);
 });
+
+test('a row below an open menu takes the click', async ({ page, request }) => {
+  await openCanvas(page, request, twoFrames());
+  await row(page, 'Alpha').click({ button: 'right' });
+  await row(page, 'Beta').click({ delay: 70 });
+  await expect(page.getByRole('menuitem', { name: 'Delete frame' })).toHaveCount(0);
+  await expect(row(page, 'Beta')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('a held Delete key asks only once, and Tab stays in the pop-up', async ({ page, request }) => {
+  await openCanvas(page, request, twoFrames());
+  await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
+  await selectFrame(page);
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Backspace');
+  await expect(page.getByRole('alertdialog')).toHaveCount(1);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => !!document.activeElement.closest('.dialog-ask'))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+});

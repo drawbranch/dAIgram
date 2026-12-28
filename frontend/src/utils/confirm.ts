@@ -3,6 +3,8 @@
  * when the action is chosen.
  */
 export function askToConfirm(message: string, action: string | null): Promise<boolean> {
+  // One at a time: the key that asked may be held down.
+  if (document.querySelector('.dialog-ask')) return Promise.resolve(false)
   return new Promise((resolve) => {
     const backdrop = document.createElement('div')
     backdrop.className = 'dialog-backdrop'
@@ -28,8 +30,14 @@ export function askToConfirm(message: string, action: string | null): Promise<bo
     const chosen = action === null ? button('OK', 'btn-primary', false) : (button('Cancel', 'btn-secondary', false), button(action, 'btn-primary', true))
     // The editor's shortcuts must not act on the drawing while this is asked.
     const onKey = (event: KeyboardEvent): void => {
-      event.stopPropagation()
+      event.stopImmediatePropagation()
       if (event.key === 'Escape') { event.preventDefault(); close(false) }
+      // Tab stays among the pop-up's own buttons.
+      if (event.key === 'Tab') {
+        event.preventDefault()
+        const all = [...backdrop.querySelectorAll('button')]
+        all[(all.indexOf(document.activeElement as HTMLButtonElement) + (event.shiftKey ? all.length - 1 : 1)) % all.length]!.focus()
+      }
     }
     window.addEventListener('keydown', onKey, true)
     ;(document.querySelector('.app') ?? document.body).append(backdrop)
