@@ -296,6 +296,15 @@ function loopBoxes(arrow: ServerElement): Rect[] {
 const sidesOf = (e: ServerElement): readonly Side[] => (e.customData?.intent?.part === 'row' ? SIDES_OF_A_ROW : ALL_SIDES);
 const isRound = (e: ServerElement): boolean => e.type === 'diamond' || e.type === 'ellipse';
 
+const isLane = (e: ServerElement): boolean => !!e.customData?.intent?.lane;
+
+// What a path between these two may run over: a lane, since a flow runs across the ones between its ends, and the text written
+// in a zone behind either end, such as its title, which is annotation and not something to route round.
+function backgroundOf(all: readonly ServerElement[], start: ServerElement, end: ServerElement): (e: ServerElement) => boolean {
+  const zones = all.filter(e => SHAPE_TYPES.has(e.type) && e.id !== start.id && e.id !== end.id && (contains(rectOf(e), rectOf(start)) || contains(rectOf(e), rectOf(end)))).map(rectOf);
+  return e => isLane(e) || (e.type === 'text' && !e.containerId && zones.some(z => contains(z, rectOf(e))));
+}
+
 /**
  * Puts a right-angled, obstacle-avoiding path on an arrow between two shapes: its position, points and size. Everything
  * else on the canvas that is a shape, free text or an image is in the way, except the arrow's own ends and text labels
@@ -318,12 +327,11 @@ export function routeArrowAround(arrow: ServerElement, start: ServerElement, end
   const [startBox, endBox] = [rectOf(start), rectOf(end)];
   // A zone behind the ends (it contains one of them) is a backdrop; the text written inside it, such as its title, is
   // annotation, not something to route round.
-  const zones = all.filter(e => SHAPE_TYPES.has(e.type) && e.id !== start.id && e.id !== end.id && (contains(rectOf(e), startBox) || contains(rectOf(e), endBox))).map(rectOf);
+  const background = backgroundOf(all, start, end);
   const obstacles: Rect[] = [];
   for (const e of all) {
-    // A lane is background: a flow runs across the ones between its two ends.
-    if (e.isDeleted || NOT_OBSTACLES.has(e.type) || e.customData?.intent?.lane || e.id === start.id || e.id === end.id || e.id === arrow.id) continue;
-    if (e.type === 'text' && (e.containerId || zones.some(z => contains(z, rectOf(e))))) continue;
+    if (e.isDeleted || NOT_OBSTACLES.has(e.type) || background(e) || e.id === start.id || e.id === end.id || e.id === arrow.id) continue;
+    if (e.type === 'text' && e.containerId) continue;
     const box = rectOf(e);
     // Whatever lies inside an end shape (a card's header and text, a label) is part of it: the path stops at its outline.
     if (contains(rectOf(start), box) || contains(rectOf(end), box)) continue;
@@ -603,7 +611,8 @@ function clearLabels(movable: readonly ServerElement[], elements: ReadonlyMap<st
     return [e.id, drawing] as const;
   }));
   if (![...drawn.values()].some(d => d.size)) return;
-  const shapes = all.filter(e => SHAPE_TYPES.has(e.type) || e.type === 'image' || (e.type === 'text' && !e.containerId));
+  // A label may lie on a lane, as its arrow does.
+  const shapes = all.filter(e => !isLane(e) && (SHAPE_TYPES.has(e.type) || e.type === 'image' || (e.type === 'text' && !e.containerId)));
   const mine = new Map(movable.filter(a => drawn.has(a.id)).map(a => [a.id, a]));
 
   // Slides one run of one arrow when that leaves fewer clashes and no more crossings.
@@ -654,7 +663,8 @@ function clearLabels(movable: readonly ServerElement[], elements: ReadonlyMap<st
     // A trunk shares its way with other arrows, and a UML subtype points up into its supertype.
     if (!start || !end || start.id === end.id || arrow.customData?.trunk || (arrow as { endArrowhead?: string }).endArrowhead === 'triangle_outline') return false;
     const [from, to] = [rectOf(start), rectOf(end)];
-    const obstacles = solid.map((s): Rect => ({ x: s.x, y: s.y, width: s.w, height: s.h })).filter(r => !contains(from, r) && !contains(to, r));
+    const background = backgroundOf(all, start, end);
+    const obstacles = shapes.filter(e => !background(e)).map(rectOf).filter(r => !contains(from, r) && !contains(to, r));
     const found = sidesOf(start).flatMap(a => sidesOf(end).flatMap(b => {
       const path = routeOrthogonal(from, to, obstacles, { fromSides: [a], toSides: [b], fromRound: isRound(start), toRound: isRound(end) });
       if (!path || tangles(path, others) > tangled) return [];
