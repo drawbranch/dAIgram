@@ -221,9 +221,9 @@ function named(scene: ServerElement[], { diagram, idOf }: Side, changed: Readonl
   });
 }
 
-/** The elements to keep of each side: what is marked and what an arrow joins it to, plus the `around` nodes lying nearest. Undefined when no node or arrow is marked. */
 const HUB = 6;
 
+/** The elements to keep of each side: what is marked and what an arrow joins it to, plus the `around` nodes lying nearest. Undefined when no node or arrow is marked. */
 function nearChanges(sides: readonly Side[], around: number): { keep: Array<Set<string>>; changed: Set<string> } | undefined {
   const differs = (marks: ReadonlyMap<string, Mark>, id: string): boolean => marks.has(id) && marks.get(id) !== 'kept';
   const changed = new Set<string>();
