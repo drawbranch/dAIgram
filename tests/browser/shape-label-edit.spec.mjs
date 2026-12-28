@@ -110,3 +110,30 @@ test.describe('double-clicking inside a see-through shape', () => {
     await expect.poll(async () => (await (await request.get('/api/elements')).json()).elements.find(e => e.type === 'text' && e.text === 'Away')?.containerId).toBe('plain');
   });
 });
+
+test('a diamond a long label would make a sliver of is widened, and its arrow stays joined', async ({ page, request }) => {
+  await request.delete('/api/elements/clear');
+  await request.post('/api/elements/batch', { data: { elements: [
+    { id: 'd', type: 'diamond', x: 400, y: 300, width: 120, height: 100 },
+    { id: 'box', type: 'rectangle', x: 100, y: 320, width: 100, height: 60 },
+    { id: 'to', type: 'arrow', x: 0, y: 0, start: { id: 'box' }, end: { id: 'd' } },
+  ] } });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
+  await page.mouse.dblclick(460, 350);
+  await expect.poll(() => editorText(page)).toBe('');
+  const text = 'Is the customer eligible for a refund under the current thirty day returns policy, and did they pay by card?';
+  await page.keyboard.type(text);
+  await page.keyboard.press('Escape');
+  const scene = async () => (await (await request.get('/api/elements')).json()).elements;
+  await expect.poll(async () => { const d = (await scene()).find(e => e.id === 'd'); return d.width / d.height; }).toBeGreaterThan(1.5);
+  const all = await scene();
+  const diamond = all.find(e => e.id === 'd');
+  const label = all.find(e => e.containerId === 'd');
+  expect(label.originalText).toBe(text);
+  expect(label.x).toBeGreaterThan(diamond.x);
+  expect(label.x + label.width).toBeLessThan(diamond.x + diamond.width);
+  expect(diamond.x + diamond.width / 2).toBeCloseTo(460, -1);
+  const arrow = all.find(e => e.id === 'to');
+  expect(Math.abs(arrow.x + arrow.points.at(-1)[0] - diamond.x)).toBeLessThan(20);
+});
