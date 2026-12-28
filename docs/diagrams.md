@@ -28,7 +28,7 @@ A shape can carry a **description**, plain text for what does not belong on the 
 
 ## Evidence
 
-A node or an arrow can carry `evidence`, where it came from and how sure that is: `parsed` (a parser found it), `cited` (a file, its lines and a quote of them) or `inferred` (nothing to check); `daigram evidence check` looks the cited quotes up in the files, from the directory it runs in (`--root <dir>` for another); `POST /api/evidence/check` does the same with files the caller sends (`{"files": {"src/pay.ts": "…"}, "frame"?}`, 10 MB at most). In the page, an element with evidence has a small `</>` badge; set `DAIGRAM_EVIDENCE_URL` (with `{file}`, `{start}`, `{end}`, `{commit}`, for example `vscode://file//path/to/repo/{file}:{start}`) a click on the badge opens a card with the file, lines and quote and an **Open source** button, and Alt/Option+click on a shape or an arrow opens the source directly.
+A node or an arrow can carry `evidence`, where it came from and how sure that is: `parsed` (a parser found it), `cited` (a file, its lines and a quote of them) or `inferred` (nothing to check); `daigram evidence check` looks the cited quotes up in the files, from the directory it runs in (`--root <dir>` for another); `POST /api/evidence/check` does the same with files the caller sends (`{"files": {"src/pay.ts": "…"}, "frame"?}`, 10 MB at most). In the page, an element with evidence has a small `</>` badge, which opens a card with the file, lines and quote. With `DAIGRAM_EVIDENCE_URL` set (with `{file}`, `{start}`, `{end}`, `{commit}`, for example `vscode://file//path/to/repo/{file}:{start}`) the card also has an **Open source** button, and Alt/Option+click on a shape or an arrow opens the source directly.
 
 ## Link, subtext and text background
 

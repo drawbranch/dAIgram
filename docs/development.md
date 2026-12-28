@@ -9,7 +9,7 @@ npm run sync:skills        # after editing skills/daigram-skill, sync the repo-l
 
 ## Checks
 
-`npm test` builds the server and runs the check scripts in `scripts/` one after another; each group is also an `npm run test:*` script of its own (see `package.json`). After `npm run build`, `node scripts/run-checks.mjs` runs them all in parallel, as CI does (except `check-render-parity.mjs`, which needs network access). CI also runs the type checks, both Docker builds and the browser tests.
+`npm test` builds the server and runs most of the check scripts in `scripts/` one after another; each group is also an `npm run test:*` script of its own (see `package.json`). After `npm run build`, `node scripts/run-checks.mjs` runs them all in parallel, as CI does (except `check-render-parity.mjs`, which needs network access). CI also runs the type checks, both Docker builds and the browser tests.
 
 ## Browser tests
 
