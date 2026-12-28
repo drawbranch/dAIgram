@@ -69,16 +69,6 @@ async function assertBindingsIn(elements: Array<Record<string, unknown>>, create
   }
 }
 
-// A create that reuses an id would silently overwrite that element.
-async function assertNewIds(batch: Array<Record<string, unknown>>): Promise<void> {
-  const seen = new Set<string>();
-  for (const element of batch) {
-    if (typeof element.id !== 'string') continue;
-    if (seen.has(element.id) || await getElementFromCanvas(element.id)) throw new Error(`An element with id ${element.id} already exists`);
-    seen.add(element.id);
-  }
-}
-
 async function assertCreatableIn(batch: Array<Record<string, unknown>>, frameId: string): Promise<void> {
   if (batch.some(element => element.type === 'frame')) throw new Error('Frames cannot be created inside a frame');
   await assertBindingsIn(batch, new Set(batch.map(e => e.id).filter((id): id is string => typeof id === 'string')), frameId);
@@ -127,7 +117,6 @@ export function createToolkit(frame?: string, reach?: CanvasReach): Toolkit {
   const local: Toolkit['call'] = async (name, args) => {
     if (name === 'update_element' && args.type === 'frame') throw new Error('An element cannot be turned into a frame');
     const batch = name === 'batch_create_elements' && Array.isArray(args.elements) ? (args.elements as Array<Record<string, unknown>>) : [];
-    await assertNewIds(batch);
     if (!frame) return run(name, args);
     const { frame: scoped } = (await frameScope(frame));
     if (name === 'delete_element') {

@@ -130,14 +130,15 @@ export async function setElementsLocked(
   locked: boolean
 ): Promise<{ elementIds: string[]; successCount: number }> {
   const updatePromises = elementIds.map(async (id) => {
-    return await updateElementOnCanvas({ id, locked });
+    // One element refused (a missing id) must not fail the rest, which are written by then.
+    return await updateElementOnCanvas({ id, locked }).catch(() => null);
   });
 
   const results = await Promise.all(updatePromises);
   const successCount = results.filter(result => result).length;
 
   if (successCount === 0) {
-    throw new Error(`Failed to ${locked ? 'lock' : 'unlock'} any elements: HTTP server unavailable`);
+    throw new Error(`Failed to ${locked ? 'lock' : 'unlock'} any elements: check that the ids exist`);
   }
 
   return { elementIds, successCount };
@@ -156,14 +157,14 @@ export async function groupElements(
     const element = await getElementFromCanvas(id);
     const existingGroups = element?.groupIds || [];
     const updatedGroupIds = [...existingGroups, groupId];
-    return await updateElementOnCanvas({ id, groupIds: updatedGroupIds });
+    return await updateElementOnCanvas({ id, groupIds: updatedGroupIds }).catch(() => null);
   });
 
   const results = await Promise.all(updatePromises);
   const successCount = results.filter(result => result).length;
 
   if (successCount === 0) {
-    throw new Error('Failed to group any elements: HTTP server unavailable');
+    throw new Error('Failed to group any elements: check that the ids exist');
   }
 
   return { groupId, elementIds, successCount };
@@ -199,7 +200,7 @@ export async function ungroupElements(
 
     // Remove only the specific groupId, preserve others
     const updatedGroupIds = (element.groupIds || []).filter(gid => gid !== groupId);
-    return await updateElementOnCanvas({ id, groupIds: updatedGroupIds });
+    return await updateElementOnCanvas({ id, groupIds: updatedGroupIds }).catch(() => null);
   });
 
   const results = await Promise.all(updatePromises);

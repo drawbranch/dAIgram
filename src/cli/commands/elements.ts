@@ -90,7 +90,7 @@ export async function apply(argv: string[]): Promise<void> {
     try {
       created = await batchCreateElementsStrict(patch.create.map(el => prepareElement(scope ? intoFrame(el, scope) : el)));
     } catch (error) {
-      if (originals.length) await batchCreateElementsStrict(originals).catch(() => undefined);
+      if (originals.length) await batchCreateElementsStrict(originals, { overwrite: true }).catch(() => undefined);
       throw error;
     }
   }
