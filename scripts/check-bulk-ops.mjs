@@ -327,6 +327,19 @@ try {
     assert.equal(page.count, 2);
     assert.equal(cli('arrange', 'duplicate', '--ids', 'far').count, 1);
   });
+  await check('one missing id does not fail a group or a lock, and a failed apply keeps what it replaced', async () => {
+    await seed([box('g1', 0, 900), box('g2', 200, 900), box('gone', 400, 900)]);
+    await seed([{ id: 'dangling', type: 'arrow', x: 0, y: 1000, start: { id: 'g1' }, end: { id: 'gone' } }]);
+    await fetch(`${base}/api/elements/gone`, { method: 'DELETE' });
+    assert.equal((await tool('group_elements', { elementIds: ['g1', 'g2', 'nothere'] })).successCount, 2);
+    assert.equal((await tool('lock_elements', { elementIds: ['g1', 'nothere'] })).successCount, 1);
+
+    const patch = JSON.stringify({ delete: ['dangling'], create: [{ id: 'dangling', type: 'arrow', x: 0, y: 1000, endElementId: 'typo' }] });
+    const run = spawnSync('node', [join(root, 'dist', 'bin.js'), 'apply', '-'], { env: { ...env, DAIGRAM_NO_AUTOSTART: '1' }, input: patch, encoding: 'utf8' });
+    assert.notEqual(run.status, 0, run.stdout);
+    assert.ok(await find('dangling'), 'the replaced arrow is put back');
+  });
+
 } finally {
   child.kill('SIGTERM');
 }

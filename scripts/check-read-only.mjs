@@ -147,7 +147,7 @@ await check('a viewer is given nothing deleted, and a deletion by update still t
   assert.ok(!ids((await json('/api/elements', 'GET', undefined, RO)).elements).includes('gone'));
   assert.ok(ids((await json('/api/elements')).elements).includes('gone'));
   viewer.messages.length = 0;
-  await request('/api/elements/batch', 'POST', { elements: [{ ...rect, id: 'kept' }, { ...rect, id: 'gone', isDeleted: true }] });
+  await request('/api/elements/batch', 'POST', { overwrite: true, elements: [{ ...rect, id: 'kept' }, { ...rect, id: 'gone', isDeleted: true }] });
   await request('/api/elements/kept', 'PUT', { isDeleted: true });
   await sleep(200);
   assert.deepEqual(viewer.messages.map(m => [m.type, m.elementId ?? ids(m.elements)]), [['elements_batch_created', ['kept']], ['element_deleted', 'gone'], ['element_deleted', 'kept']]);

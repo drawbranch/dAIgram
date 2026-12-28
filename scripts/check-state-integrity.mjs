@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freePort } from './lib/free-port.mjs';
 import { revisionOf } from '../dist/core/scene-merge.js';
+import strict from 'node:assert/strict';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(__dirname, '..');
@@ -61,6 +62,44 @@ async function stopChild(child) {
   if (child.exitCode !== null || child.signalCode !== null) return;
   child.kill('SIGTERM');
   if (!await waitForExit(child, 1000)) child.kill('SIGKILL');
+}
+
+// A new element may not take an id in use, point an arrow at nothing, or be a size or colour that draws garbage.
+async function checkBadInputIsRefused() {
+  const post = (path, value) => request(path, { method: 'POST', ...json(value) });
+  const box = { id: 'taken', type: 'rectangle', x: 0, y: 0, width: 100, height: 50 };
+  strict.equal((await post('/api/elements', box)).status, 200);
+  const count = async () => (await request('/api/elements')).body.elements.length;
+  const before = await count();
+  for (const [given, status, said] of [
+    [{ ...box, type: 'ellipse' }, 409, /already exists/],
+    [{ type: 'arrow', x: 0, y: 0, start: { id: 'nothere' }, end: { id: 'taken' } }, 400, /startElementId "nothere"/],
+    [{ ...box, id: 'thin', width: -100 }, 400, /width must not be negative/],
+    [{ ...box, id: 'odd', backgroundColor: 'notacolor' }, 400, /not a colour/],
+  ]) {
+    const refused = await post('/api/elements', given);
+    strict.equal(refused.status, status, JSON.stringify(refused.body));
+    strict.match(refused.body.error, said);
+  }
+  strict.equal((await post('/api/elements/batch', { elements: [{ ...box, id: 'twin' }, { ...box, id: 'twin' }] })).status, 400);
+  strict.equal(await count(), before, 'nothing refused was added');
+  strict.equal((await request('/api/elements/taken', { method: 'PUT', ...json({ strokeColor: 'nope' }) })).status, 400);
+  strict.equal((await post('/api/elements/batch', { overwrite: true, elements: [box] })).status, 200);
+  for (const colour of ['#abc', 'rebeccapurple', 'rgb(1, 2, 3)', 'hsl(120deg 50% 50% / 0.5)', 'transparent']) {
+    strict.equal((await request('/api/elements/taken', { method: 'PUT', ...json({ backgroundColor: colour }) })).status, 200, colour);
+  }
+
+  const slow = `rgb(${'1'.repeat(60000)}`;
+  strict.equal((await request('/api/elements/taken', { method: 'PUT', ...json({ strokeColor: slow }) })).status, 400);
+
+  const save = () => post('/api/snapshots', { name: 'twice' });
+  strict.equal((await save()).body.replaced, undefined);
+  strict.equal((await save()).body.replaced, true);
+
+  const garbled = await request('/api/elements', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{' });
+  strict.equal(garbled.status, 400);
+  strict.equal((await request('/api/nothing')).status, 404);
+  strict.match((await post('/api/comments', { text: 'where?' })).body.error, /an element, or both x and y/);
 }
 
 async function checkRestTextIsTheLabel() {
@@ -371,6 +410,7 @@ try {
     ['clear and replace keep the last 3 safety copies', checkClearKeepsSafetyCopies],
     ['an editor\'s changes are merged element by element', checkSyncMergesChanges],
     ['saved snapshots are immutable', checkSnapshotsAreImmutable],
+    ['bad input is refused, in words', checkBadInputIsRefused],
     ['CLI snapshot restore is atomic and keeps frames', checkCliSnapshotRestore],
     ['MCP snapshot restore is atomic and keeps frames', () => checkMcpSnapshotRestore(callExcalidrawTool)],
   ];

@@ -83,6 +83,7 @@ export function createCommentRouter(broadcast: (canvas: Canvas, message: WebSock
       if (body.anchorElementId !== undefined && typeof body.anchorElementId !== 'string') throw new HttpError(400, 'anchorElementId must be a string');
       const anchor = body.anchorElementId === undefined ? undefined : canvas.elements.get(body.anchorElementId);
       if (body.anchorElementId !== undefined && !anchor) throw new HttpError(400, 'anchorElementId does not match an element');
+      if (!anchor && body.x === undefined && body.y === undefined) throw new HttpError(400, 'Say where the comment goes: an element, or both x and y');
       const x = coordinate(body.x === undefined && anchor ? anchor.x + (anchor.width ?? 0) : body.x, 'x');
       const y = coordinate(body.y === undefined && anchor ? anchor.y : body.y, 'y');
 
