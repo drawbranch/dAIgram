@@ -947,7 +947,24 @@ function requireInitializedState(canvas: Canvas): void {
   }
 }
 
+export class CanvasRemovedError extends Error {
+  override name = 'CanvasRemovedError';
+  readonly status = 404;
+
+  constructor(id: string) {
+    super(`Canvas "${id}" not found`);
+  }
+}
+
+// A request that began before the removal still holds the canvas; saving it would bring the folder back,
+// or overwrite a new canvas given the same id.
+const removedCanvases = new WeakSet<Canvas>();
+export function retireCanvas(canvas: Canvas): void {
+  removedCanvases.add(canvas);
+}
+
 export function commitCanvasMutation<T>(canvas: Canvas, mutate: () => T): T {
+  if (removedCanvases.has(canvas)) throw new CanvasRemovedError(canvas.id);
   const dataDirectory = canvas.dir;
   if (!dataDirectory) return mutate();
 

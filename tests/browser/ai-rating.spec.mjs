@@ -5,7 +5,7 @@ const sse = events => events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('')
 const box = (id, x) => ({ ...base, id, type: 'rectangle', x, y: 0, width: 200, height: 100, index: `a${id.slice(-1)}` });
 
 // The model is a stand-in; what it "draws" is added through the real API while the run is open.
-async function run(page, request, { ratingUrl = '/ratings', draws = true, beforeDraw, added = [], refuse = 0 } = {}) {
+async function run(page, request, { ratingUrl = '/ratings', end = { type: 'done', steps: 2, stopped: false }, draws = true, beforeDraw, added = [], refuse = 0 } = {}) {
   expect((await request.post('/api/elements/sync', { data: { elements: [box('r1', 0)] } })).ok()).toBeTruthy();
   const posted = [];
   await page.route('**/api/ai/status', route => route.fulfill({ json: { enabled: true, provider: 'openai-compatible', model: 'test-model', busy: false } }));
@@ -13,7 +13,7 @@ async function run(page, request, { ratingUrl = '/ratings', draws = true, before
   await page.route('**/api/ai/runs/*/events', async route => {
     await beforeDraw?.();
     if (draws) expect((await request.post('/api/elements', { data: { id: 'r2', type: 'rectangle', x: 400, y: 0, width: 200, height: 100 } })).ok()).toBeTruthy();
-    await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: sse([...added, { type: 'text', text: 'Added a box.' }, { type: 'done', steps: 2, stopped: false }]) });
+    await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: sse([...added, { type: 'text', text: 'Added a box.' }, end]) });
   });
   await page.route('**/ratings', async route => {
     posted.push(route.request().postDataJSON());
@@ -81,6 +81,13 @@ test('a run that changed nothing offers no pictures', async ({ page, request }) 
 
 test('without an address for ratings there are no thumbs', async ({ page, request }) => {
   await run(page, request, { ratingUrl: null });
+  await page.waitForTimeout(1500);
+  await expect(rating(page)).toHaveCount(0);
+});
+
+test('a run that failed offers no thumbs', async ({ page, request }) => {
+  await run(page, request, { end: { type: 'error', message: 'Could not reach the model' } });
+  await expect(page.getByRole('log')).toContainText('Could not reach the model');
   await page.waitForTimeout(1500);
   await expect(rating(page)).toHaveCount(0);
 });

@@ -62,6 +62,8 @@ import {
   CanvasPersistenceError,
   acquireDurableStateLock,
   commitCanvasMutation,
+  CanvasRemovedError,
+  retireCanvas,
   durableStateDirectory,
   durableStateEnabled,
   releaseDurableStateLock,
@@ -70,6 +72,7 @@ import type { DurableStateStatus } from './core/canvas-persistence.js';
 import { tutorialScene } from './core/tutorial.js';
 
 function mutationErrorStatus(error: unknown, fallback: number): number {
+  if (error instanceof CanvasRemovedError) return error.status;
   if (error instanceof CanvasPersistenceError) return 500;
   if (error instanceof CanvasFileImmutabilityError ||
       error instanceof CanvasFileReferenceError) return 409;
@@ -1810,6 +1813,7 @@ app.post('/api/viewport/result', (req: Request, res: Response) => {
 app.use('/api/comments', createCommentRouter(broadcast));
 const aiRouter = createAiRouter({ canvases: () => registry.list() });
 app.use('/api/canvases', createCanvasRouter(registry, removed => {
+  retireCanvas(removed);
   aiRouter.abortCanvas(removed.id);
   clientsOf(removed).forEach(client => client.close(4410, 'Canvas deleted'));
   clientsByCanvas.delete(removed.id);

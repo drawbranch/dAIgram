@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { request as httpRequest } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
@@ -294,6 +295,20 @@ await check('an id that could reach another route is refused before any request 
     assert.equal(result.code, 2, args.join(' '));
     assert.match(result.stderr, /needs a value|not a canvas id/);
   }
+});
+
+await check('an upload still arriving when its canvas is deleted does not bring the canvas back', async () => {
+  const made = (await server.call('/api/canvases', 'POST', { name: 'Uploading' })).body.canvas;
+  const body = JSON.stringify({ files: [{ id: 'late', dataURL: 'data:image/png;base64,iVBORw0KGgo=', mimeType: 'image/png', created: 1 }] });
+  const upload = httpRequest(`${server.base}/c/${made.id}/api/files`, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } });
+  const answered = new Promise((resolve, reject) => { upload.on('response', res => { res.resume(); resolve(res.statusCode); }); upload.on('error', reject); });
+  upload.write(body.slice(0, 10));
+  await new Promise(r => setTimeout(r, 200));
+  assert.equal((await server.call(`/api/canvases/${made.id}`, 'DELETE')).status, 200);
+  upload.end(body.slice(10));
+  assert.equal(await answered, 404);
+  assert.ok(!existsSync(join(dataDir, 'canvases', made.id)), 'the folder was recreated');
+  assert.ok(!(await server.call('/api/canvases')).body.canvases.some(c => c.id === made.id));
 });
 
 await check('the AI status is served on every canvas', async () => {

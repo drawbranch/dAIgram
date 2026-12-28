@@ -1,5 +1,6 @@
 import { McpServer, fromJsonSchema } from '@modelcontextprotocol/server';
 import type { JsonSchemaType, McpRequestContext, McpServerFactory } from '@modelcontextprotocol/server';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/ajv';
 import logger from '../utils/logger.js';
 import { packageVersion } from './version.js';
 import { tools } from './mcp-tools.js';
@@ -20,6 +21,26 @@ const STATIC_SURFACE_CACHE_HINT = { ttlMs: 300_000, cacheScope: 'public' as cons
 const FILES_REFUSED =
   'filePath is off over HTTP MCP (the server operator can set DAIGRAM_MCP_HTTP_FILES=1). ' +
   'Leave it out: export_scene returns the scene, import_scene takes data, export_to_image returns SVG and get_canvas_screenshot a PNG.';
+
+// Ajv's wording leaves out what an enum allows, so the caller cannot correct itself.
+function listAllowed(message: string, schema: JsonSchemaType): string {
+  return message.replace(/data((?:\/[^/\s]+)*) must be equal to one of the allowed values/g, (text, path: string) => {
+    let at: any = schema;
+    for (const key of path.split('/').slice(1)) at = /^\d+$/.test(key) ? at?.items : at?.properties?.[key];
+    return Array.isArray(at?.enum) ? `${text}: ${at.enum.join(', ')}` : text;
+  });
+}
+
+const ajv = new AjvJsonSchemaValidator();
+const validator = {
+  getValidator<T>(schema: JsonSchemaType) {
+    const check = ajv.getValidator<T>(schema);
+    return (data: unknown) => {
+      const result = check(data);
+      return result.valid ? result : { ...result, errorMessage: listAllowed(result.errorMessage, schema) };
+    };
+  }
+};
 
 /**
  * Builds a fresh MCP server instance exposing the Excalidraw toolkit.
@@ -59,7 +80,7 @@ export function createExcalidrawMcpServer(ctx?: McpRequestContext): McpServer {
         // `Tool['inputSchema']` is the spec's open JSON value shape; the
         // validator wants a JSON Schema. The tool table above is the authority
         // for both, so reuse it verbatim rather than re-authoring the schemas.
-        inputSchema: fromJsonSchema<Record<string, unknown>>(tool.inputSchema as JsonSchemaType)
+        inputSchema: fromJsonSchema<Record<string, unknown>>(tool.inputSchema as JsonSchemaType, validator)
       },
       async (args: Record<string, unknown>) => noFiles && args.filePath
         ? { content: [{ type: 'text' as const, text: FILES_REFUSED }], isError: true }
