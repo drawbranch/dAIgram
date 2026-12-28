@@ -33,6 +33,20 @@ export async function* sseData(response: Response): AsyncGenerator<unknown> {
 // A provider can echo the key in an error body, so that text is the one place it is removed.
 export const redact = (text: string, key: string): string => (key ? text.split(key).join('[key]') : text);
 
+// fetch says only "fetch failed". The origin leaves out any path, query or login the address carries.
+export async function reach(url: string, init: RequestInit, key: string): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    if (init.signal?.aborted) throw error;
+    const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+    const why = cause?.code || cause?.message || (error as Error).message;
+    let address = 'the configured address';
+    try { address = new URL(url).origin; } catch { /* not a URL: it may hold anything, so it is not repeated */ }
+    throw new Error(redact(`Could not reach the model at ${address}: ${why}`, key));
+  }
+}
+
 export async function assertOk(response: Response, provider: string, key: string): Promise<void> {
   if (response.ok) return;
   const body = redact((await response.text().catch(() => '')).slice(0, 500), key);

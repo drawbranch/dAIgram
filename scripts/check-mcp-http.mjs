@@ -69,6 +69,14 @@ try {
     assert.deepEqual(await ids(''), ['on-main']);
   });
 
+  await check('a wrong enum value is refused with the values that are allowed', async () => {
+    const reply = await tool('/mcp', 'layout_diagram', { nodes: [{ id: 'a', kind: 'circle' }], direction: 'left' });
+    const text = JSON.stringify(reply.content);
+    assert.equal(reply.isError, true);
+    assert.match(text, /nodes\/0\/kind must be equal to one of the allowed values: box, decision/);
+    assert.match(text, /direction must be equal to one of the allowed values: right, down/);
+  });
+
   await check('concurrent calls on different canvases do not mix', async () => {
     const call = (path, id) => rpc(path, 'tools/call', { name: 'create_element', arguments: { id, type: 'rectangle', x: 0, y: 0, width: 10, height: 10 } });
     const jobs = [];

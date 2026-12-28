@@ -59,3 +59,13 @@ test('the Settings menu theme toggle switches and persists the theme', async ({ 
   await expect(page.locator('.excalidraw')).toBeVisible();
   await expect(darkCanvas(page)).toHaveCount(0);
 });
+
+test('the export dialog is readable in the dark theme', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.app')).toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: /Export/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export and share' });
+  await expect(dialog.locator('legend').first()).toHaveCSS('color', 'rgb(169, 169, 179)');
+  await expect(dialog.getByRole('combobox', { name: 'Frame' })).toHaveCSS('background-color', 'rgb(31, 31, 37)');
+});
