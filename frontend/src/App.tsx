@@ -35,6 +35,7 @@ import { evidenceAt } from './utils/evidenceHit'
 import { EvidenceBadges } from './components/EvidenceBadges'
 import { DescriptionCards, type Describing } from './components/DescriptionCards'
 import { descriptionOf, withDescription } from './utils/description'
+import { useStoredFlag } from './utils/storedFlag'
 import { FrameTools, frameNameAt } from './components/FrameTools'
 import { HostSection, useHost } from './components/HostSays'
 import { createPortal } from 'react-dom'
@@ -63,7 +64,7 @@ import { canvasBaseOf } from './utils/canvasPath'
 import { listCanvases } from './utils/canvasesClient'
 import type { CanvasInfo } from './utils/canvasesClient'
 import { HeaderMenu } from './components/HeaderMenu'
-import { openSceneFile, saveSceneFile, showHelp, showSearch } from './utils/fileActions'
+import { openSceneFile, sceneFile, showHelp, showSearch } from './utils/fileActions'
 import { ExportDialog } from './components/ExportDialog'
 import { copyScene } from './utils/scenePicture'
 import { FeedbackDialog } from './components/FeedbackDialog'
@@ -328,6 +329,8 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   const [rightClickComments, setRightClickComments] = useState<boolean>(() => {
     try { return window.localStorage.getItem('daigram-right-click') === 'comment' } catch { return false }
   })
+  const [hoverDescriptions, toggleHoverDescriptions] = useStoredFlag('daigram-hover-description')
+  const [hoverEvidence, toggleHoverEvidence] = useStoredFlag('daigram-hover-evidence')
   const [dimFrames, setDimFrames] = useState<boolean>(() => {
     try { return window.localStorage.getItem('daigram-dim-frames') !== 'off' } catch { return true }
   })
@@ -1654,7 +1657,6 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   }
   const fileItems: MenuItem[] = [
     ...(readOnly ? [] : [{ label: 'Open file…', run: () => openFileRef.current?.click(), disabled: !sceneReady || locked }]),
-    { label: 'Save to file', run: () => excalidrawAPI && saveSceneFile(excalidrawAPI, canvasId), disabled: !sceneReady },
     { label: 'Export & share…', run: () => { setExportFrame(null); setExportOpen(true) }, disabled: !sceneReady },
     { label: 'Find on canvas', run: () => excalidrawAPI && showSearch(excalidrawAPI), disabled: !sceneReady },
     { label: 'Help', run: () => excalidrawAPI && showHelp(excalidrawAPI), disabled: !sceneReady },
@@ -1667,6 +1669,10 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
       { label: 'Snap to grid', run: () => toggleSnap('grid'), checked: snap === 'grid', disabled: !excalidrawAPI }
     ]),
     ...(readOnly || !hasMouse ? [] : [{ label: 'Right-click to comment', run: toggleRightClick, checked: rightClickComments }]),
+    ...(!hasMouse ? [] : [
+      { label: 'Hover shows descriptions', run: toggleHoverDescriptions, checked: hoverDescriptions },
+      { label: 'Hover shows evidence', run: toggleHoverEvidence, checked: hoverEvidence }
+    ]),
     { label: theme === 'dark' ? 'Light mode' : 'Dark mode', run: toggleTheme }
   ]
   // With the socket refused too, the session is over: nothing of the canvas stays on show for whoever sits down next.
@@ -1734,6 +1740,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
           dark={theme === 'dark'}
           panels={exportPanels}
           revision={sceneRevision}
+          sceneFile={(only) => sceneFile(excalidrawAPI!, only)}
           save={saveForExport}
           onClose={() => setExportOpen(false)}
         />
@@ -1752,7 +1759,8 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
           canSync={syncStatus !== 'syncing' && sceneReady}
           syncFailed={syncStatus === 'error'}
           menuItems={[...fileItems, ...settingsItems, ...(readOnly ? [] : [{ label: 'Feedback…', run: () => setFeedbackOpen(true) }])]}
-          navLinks={[...fileLinks, ...headerLinks]}
+          hostLinks={headerLinks}
+          navLinks={fileLinks}
           onPanel={toggleCanvasPanel}
           onLock={() => onLockedChange(!locked)}
           onComments={toggleComments}
@@ -1762,6 +1770,16 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
       ) : (
         <div className="header">
           <div className="header-left">
+            {host && (
+              <div className="host-section">
+                <h1>{host.name ?? 'daigram'}</h1>
+                {headerLinks.length > 0 && (
+                  <nav className="nav-links" aria-label="Site">
+                    {headerLinks.map((link) => <a key={link.href} href={link.href}>{link.label}</a>)}
+                  </nav>
+                )}
+              </div>
+            )}
             <button
               className={canvasPanelOpen ? 'btn-primary' : 'btn-secondary'}
               onClick={toggleCanvasPanel}
@@ -1772,12 +1790,6 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             <HeaderMenu label="File" items={fileItems} links={fileLinks} />
             <HeaderMenu label="Settings" items={settingsItems} links={[]} />
             {!readOnly && <button className="btn-secondary" onClick={() => setFeedbackOpen(true)}>Feedback</button>}
-            <h1>{host && (host.name ?? 'daigram')}</h1>
-            {headerLinks.length > 0 && (
-              <nav className="nav-links" aria-label="Site">
-                {headerLinks.map((link) => <a key={link.href} href={link.href}>{link.label}</a>)}
-              </nav>
-            )}
           </div>
           <div className="controls">
             {readOnly && <span className="view-only">View only</span>}
@@ -2171,6 +2183,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             elements={sceneElements}
             open={describing}
             onOpen={setDescribing}
+            hover={hasMouse && hoverDescriptions}
             onSave={(id, description) => {
               excalidrawAPI?.updateScene({ elements: sceneElements.map((e) => (e.id === id ? touch(e, { customData: withDescription(e, description) }) : e)), captureUpdate: CaptureUpdateAction.IMMEDIATELY })
               setViewTick((tick) => tick + 1)
@@ -2183,6 +2196,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
         )}
         {sceneLoadStatus === 'ready' && (
           <EvidenceBadges
+            hover={hasMouse && hoverEvidence}
             elements={sceneElements}
             template={evidenceTemplate}
             selected={viewState?.selectedElementIds ?? {}}

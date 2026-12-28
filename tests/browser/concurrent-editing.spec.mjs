@@ -15,14 +15,13 @@ async function seed(request, elements) {
   expect((await request.post('/api/elements/sync', { data: { elements } })).ok()).toBeTruthy();
 }
 
-// What a page shows, read back through its own "Save to file".
-async function shown(page) {
-  await page.getByRole('button', { name: 'File', exact: true }).click();
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Save to file' }).click()]);
-  const chunks = [];
-  for await (const chunk of await download.createReadStream()) chunks.push(chunk);
-  return JSON.parse(Buffer.concat(chunks).toString()).elements;
-}
+// What a page shows, read from the editor itself: going through the page's own menus would save what it has not saved yet.
+const shown = page => page.evaluate(() => {
+  const node = document.querySelector('.excalidraw');
+  let fiber = node[Object.keys(node).find(key => key.startsWith('__reactFiber'))];
+  while (!fiber.stateNode?.scene) fiber = fiber.return;
+  return fiber.stateNode.scene.getNonDeletedElements().map(e => ({ ...e }));
+});
 const shownIds = async page => (await shown(page)).map(e => e.id).sort();
 
 // A tab whose saves wait until released, so two tabs can both hold unsaved edits.
@@ -178,7 +177,7 @@ test('undo takes back only what this tab did', async ({ browser, request, contex
   await draw(b.page, 700, 500);
   await expect.poll(async () => (await stored(request)).length).toBe(4);
   await expect.poll(() => shownIds(a.page)).toEqual(await ids(request));
-  // "Save to file" took the focus, and Excalidraw reads keys only inside its container.
+  // Excalidraw reads keys only inside its container.
   await a.page.locator('.excalidraw').focus();
   await a.page.keyboard.press('Control+z');
   await expect.poll(async () => (await stored(request)).length).toBe(3);
