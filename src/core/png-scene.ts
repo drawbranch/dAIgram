@@ -3,7 +3,7 @@ import { deflateSync, inflateSync } from 'node:zlib';
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const SCENE_KEYWORD = Buffer.from('application/vnd.excalidraw+json\0', 'latin1');
 // Match the canvas server's 10mb JSON request limit and bound inflation itself.
-const MAX_SCENE_BYTES = 10 * 1024 * 1024;
+export const MAX_SCENE_BYTES = 10 * 1024 * 1024;
 // Allow worst-case JSON byte escaping, plus zlib framing/block overhead.
 const MAX_METADATA_BYTES = MAX_SCENE_BYTES * 6 + 64 * 1024;
 
