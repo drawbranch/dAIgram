@@ -4,6 +4,7 @@ import { ensureCanvasRunning } from '../../core/spawn.js';
 import { getElements } from '../../core/canvas-client.js';
 import { frameScope } from '../../core/frame-ops.js';
 import { checkLayout } from '../../core/layout-check.js';
+import { measureRich } from '../../core/rich-fit.js';
 
 // Reports what makes the diagram hard to read; the same check as the check_layout tool.
 export async function check(argv: string[]): Promise<void> {
@@ -11,5 +12,5 @@ export async function check(argv: string[]): Promise<void> {
   await ensureCanvasRunning();
   const all = await getElements();
   const scope = typeof flags.frame === 'string' ? (await frameScope(flags.frame)).frame : undefined;
-  printJson(checkLayout(scope ? all.filter(e => e.id === scope.id || e.frameId === scope.id) : all));
+  printJson(checkLayout(scope ? all.filter(e => e.id === scope.id || e.frameId === scope.id) : all, measureRich));
 }

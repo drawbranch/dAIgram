@@ -6,6 +6,7 @@ import { layoutSequence } from './sequence-layout.js';
 import { layoutGantt } from './gantt-layout.js';
 import { diffDiagram, extractDiagram, toMermaid } from './diagram-extract.js';
 import { checkLayout } from './layout-check.js';
+import { measureRich } from './rich-fit.js';
 import { parseFlowchart } from './mermaid-flowchart.js';
 import { isEr, parseEr } from './mermaid-er.js';
 import { isSequence, parseSequence } from './mermaid-sequence.js';
@@ -78,7 +79,7 @@ export async function drawDiagram(args: unknown) {
   const created = await batchCreateElementsStrict(placed.map(e => prepareElement(scope ? intoFrame(e, scope) : e)));
   const frameGrew = scope ? await growFrame(scope, created) : undefined;
   const made = new Set(created.map(e => e.id));
-  const found = checkLayout(await getElements()).issues.filter(i => i.ids.some(id => made.has(id)));
+  const found = checkLayout(await getElements(), measureRich).issues.filter(i => i.ids.some(id => made.has(id)));
   // A crossing the router left is not something the caller can fix by routing again: it is a note, not a to-do.
   const crossings = found.filter(i => i.kind === 'crossing-arrows').length;
   const issues = found.filter(i => i.kind !== 'crossing-arrows').slice(0, 10);

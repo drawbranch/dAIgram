@@ -57,7 +57,7 @@ const DESCRIPTION = { type: 'string', maxLength: 4000, description: 'Plain text 
 const CUSTOM_DATA = {
   type: 'object',
   additionalProperties: true,
-  description: 'Extra data kept on the element, for example {"intent": {"kind": "queue"}} or {"description": "…"}. On update it replaces the whole object, except that intent, evidence and description stay unless named (null removes one).'
+  description: 'Extra data kept on the element, for example {"intent": {"kind": "queue"}} or {"description": "…"}. On update it replaces the whole object, except that intent, evidence, description and richText stay unless named (null removes one).'
 };
 
 const EVIDENCE = {
@@ -99,6 +99,7 @@ const allTools: Tool[] = [
         opacity: { type: 'number' },
         text: { type: 'string', description: 'On a shape or arrow: its label, drawn inside it, centered and moving with it. For free-standing text use type text.' },
         fontSize: { type: 'number' },
+        richText: { type: 'boolean', description: 'On a rectangle, ellipse or diamond: draw its label as block-style rich text. Lines starting "# " are headings, "- " or "* " bullets, "> " small grey notes; the text stays as written. false turns it off.' },
         fontFamily: { type: ['string', 'number'], description: 'Font family: virgil/hand/handwritten (1), helvetica/sans/sans-serif (2), cascadia/mono/monospace (3), excalifont (5), nunito (6), lilita/lilita one (7), comic shanns/comic (8), or numeric ID' },
         elbowed: { type: 'boolean', description: 'For arrows between two shapes (startElementId and endElementId): run at right angles round the other shapes instead of a straight line. Re-route later with route_arrows.' },
         customData: CUSTOM_DATA,
@@ -135,6 +136,7 @@ const allTools: Tool[] = [
         opacity: { type: 'number' },
         text: { type: 'string' },
         fontSize: { type: 'number' },
+        richText: { type: 'boolean', description: 'On a rectangle, ellipse or diamond: draw its label as block-style rich text. Lines starting "# " are headings, "- " or "* " bullets, "> " small grey notes; the text stays as written. false turns it off.' },
         fontFamily: { type: ['string', 'number'], description: 'Font family: virgil/hand/handwritten (1), helvetica/sans/sans-serif (2), cascadia/mono/monospace (3), excalifont (5), nunito (6), lilita/lilita one (7), comic shanns/comic (8), or numeric ID' }
       },
       required: ['id']
@@ -540,6 +542,7 @@ const allTools: Tool[] = [
               opacity: { type: 'number' },
               text: { type: 'string', description: 'On a shape or arrow: its label, drawn inside it, centered and moving with it. For free-standing text use type text.' },
               fontSize: { type: 'number' },
+              richText: { type: 'boolean', description: 'Draw the label as block-style rich text (see create_element).' },
               fontFamily: { type: ['string', 'number'], description: 'Font family: virgil/hand/handwritten (1), helvetica/sans/sans-serif (2), cascadia/mono/monospace (3), excalifont (5), nunito (6), lilita/lilita one (7), comic shanns/comic (8), or numeric ID' },
               elbowed: { type: 'boolean', description: 'For arrows between two shapes (startElementId and endElementId): run at right angles round the other shapes instead of a straight line. Re-route later with route_arrows.' },
               customData: CUSTOM_DATA,

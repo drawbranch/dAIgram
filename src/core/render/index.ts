@@ -14,6 +14,8 @@ import {
   substitutedFamilies
 } from './fonts.js';
 import { cleanWatermark, watermarkSvg } from '../watermark.js';
+import { richDrawing } from '../rich-text.js';
+import { measureRich } from '../rich-fit.js';
 
 // Headless renderer: expanded Excalidraw scene in, SVG text or PNG out. No
 // browser involved — Excalidraw's own exporter runs under jsdom (see
@@ -175,6 +177,7 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
 
   const live = await prepareScene(scene.elements.filter(el => el && !el.isDeleted));
   const elements = options.elementIds ? selectElements(live, options.elementIds) : live;
+  const drawn = richDrawing(elements, measureRich);
   const exportingFrame = options.frameId ? findFrame(live, options.frameId) : null;
 
   // The last line: a scene from a file or the command line has not been through the server's checks.
@@ -185,7 +188,7 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
   if (refused > 0) warnings.push(`${refused} image(s) left out: their dataURL is not a data: URL`);
 
   refuseHugeHatching(exportingFrame ? await overlapping(elements, exportingFrame) : elements);
-  let svg = await renderSvgWithExcalidraw(elements, files, {
+  let svg = await renderSvgWithExcalidraw(drawn, files, {
     background: options.background,
     viewBackgroundColor: options.viewBackgroundColor,
     dark: options.dark,

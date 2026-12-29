@@ -42,7 +42,7 @@ const withClaim = <T extends ExcalidrawElement>(shape: T, subId: string | undefi
 }
 
 /** Whether this is a drawn piece that stretches with its shape; a person's figure keeps its size. */
-const stretches = (piece: ExcalidrawElement, shape: ExcalidrawElement): boolean =>
+export const stretches = (piece: ExcalidrawElement, shape: ExcalidrawElement): boolean =>
   (data(shape).intent as { kind?: string } | undefined)?.kind !== 'person' && piece.groupIds.includes(`${shape.id}:shape`) && !(piece.type === 'text' && piece.containerId === shape.id)
 
 // Under a bottom-aligned label the subtext keeps its place against the shape's bottom edge, where the label is, not its middle.
@@ -58,7 +58,7 @@ const stamp = (sub: ExcalidrawTextElement, shape: ExcalidrawElement): Excalidraw
 
 // A drawn piece of a shape (src/core/shapes.ts) keeps its place in a box that grew: outlines stretch, and so
 // does the end of a queue; a lid or a head keeps its size. The sums are in the box's own frame, as the shape may be turned.
-function stretched(piece: ExcalidrawElement, from: ExcalidrawElement, to: ExcalidrawElement): ExcalidrawElement {
+export function stretched(piece: ExcalidrawElement, from: ExcalidrawElement, to: ExcalidrawElement): ExcalidrawElement {
   const k = to.height / from.height
   const line = piece.type === 'line' ? (piece as ExcalidrawLinearElement) : undefined
   // A line's x and y are its first point, not its corner.

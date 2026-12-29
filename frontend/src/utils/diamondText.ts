@@ -62,7 +62,7 @@ const BOX = ['x', 'y', 'width', 'height']
 const PATH = [...BOX, 'points', 'fixedSegments']
 
 /** As the server does for a shape that changed: an elbow arrow is routed again, unless that would lose a pinned segment or an end is free. */
-const rejoin = (arrow: ExcalidrawElement, before: ExcalidrawElement, after: ExcalidrawElement, elements: readonly ExcalidrawElement[]): void => {
+export const rejoin = (arrow: ExcalidrawElement, before: ExcalidrawElement, after: ExcalidrawElement, elements: readonly ExcalidrawElement[]): void => {
   const { elbowed, fixedSegments, startBinding, endBinding } = arrow as ExcalidrawElbowArrowElement
   const [start, end] = [startBinding, endBinding].map((b) => elements.find((e) => e.id === b?.elementId && !e.isDeleted))
   if (elbowed && !fixedSegments?.length && start && end && routeArrowAround(arrow as never, start as never, end as never, elements as never)) return
