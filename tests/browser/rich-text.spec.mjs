@@ -118,7 +118,7 @@ test('moved, duplicated and copied shapes keep their styles, and nothing drawn r
   let all = await live(request);
   expect(all.filter(e => e.type === 'rectangle' && e.customData?.richText).length).toBe(2);
   expect(all.filter(e => e.type === 'text').length, 'only the two labels').toBe(2);
-  expect(all.every(e => e.opacity !== 0)).toBe(true);
+  expect(all.filter(e => e.type === 'text').every(e => e.originalText === SOURCE && e.text.trim())).toBe(true);
   expect((await drawn(request)).match(/>Checkout</g).length).toBe(2);
 
   await page.keyboard.press('Control+c');
@@ -209,4 +209,83 @@ test('going to View while typing a rich label keeps the text and grows the box f
   await expect.poll(async () => (await byId(request, 'a')).height).toBeGreaterThan(on.height);
   expect(await drawn(request)).toContain('>and another<');
   expect((await live(request)).map(e => e.id).sort()).toEqual(['a', 'a-label', 'ar', 'b']);
+});
+
+const inEditor = (page, ids) => page.evaluate(([ids]) => {
+  const el = document.querySelector('.excalidraw');
+  let f = el[Object.keys(el).find(k => k.startsWith('__reactFiber'))];
+  while (f && !(f.stateNode && f.stateNode.scene && f.stateNode.history)) f = f.return;
+  return { snapping: f.stateNode.state.objectsSnapModeEnabled, selected: Object.keys(f.stateNode.state.selectedElementIds), elements: f.stateNode.scene.getNonDeletedElements().filter(e => ids.includes(e.id)) };
+}, [ids]);
+const stored = async request => (await live(request)).filter(e => e.type === 'text' && e.containerId === 'a')[0];
+
+test('the opacity slider, undo and a switch from elsewhere never leave the label blank or see-through', async ({ page, request }) => {
+  await select(page);
+  await rich(page).check();
+  await sync(page);
+  const slider = page.locator('input[type=range]').first();
+  await slider.fill('50');
+  await sync(page);
+  expect((await stored(request)).opacity).toBe(50);
+  await request.put('/api/elements/a', { data: { richText: false } });
+  await page.waitForTimeout(1200);
+  await page.mouse.click(1000, 800);
+  for (let i = 0; i < 2; i++) {
+    await page.keyboard.press('Control+z');
+    await page.waitForTimeout(400);
+    await sync(page);
+    const label = await stored(request);
+    expect(label.opacity).toBeGreaterThan(0);
+    expect(label.text.replace(/\s/g, '')).toBe(SOURCE.replace(/\s/g, ''));
+  }
+});
+
+test('a box at opacity 0 takes its drawn text with it', async ({ page }) => {
+  await select(page);
+  await rich(page).check();
+  await page.locator('input[type=range]').first().fill('0');
+  await page.waitForTimeout(400);
+  const { elements } = await inEditor(page, ['a-label~0', 'a-label~1']);
+  expect(elements.map(e => e.opacity)).toEqual([0, 0]);
+});
+
+test('a right-click on the drawn text or the note line is a right-click on the box', async ({ page }) => {
+  await select(page);
+  await rich(page).check();
+  await page.waitForTimeout(500);
+  const { elements } = await inEditor(page, Array.from({ length: 12 }, (_, i) => `a-label~${i}`));
+  for (const piece of elements) {
+    await page.mouse.click(1000, 800);
+    await page.mouse.click(piece.x + Math.max(piece.width / 2, 0), 50 + piece.y + piece.height / 2, { button: 'right' });
+    await expect(page.locator('.context-menu [data-testid="duplicateSelection"]')).toBeVisible();
+    expect((await inEditor(page, [])).selected, piece.text ?? 'note line').toEqual(['a']);
+    await page.keyboard.press('Escape');
+  }
+  await expect.poll(async () => (await inEditor(page, ['a-label~0'])).elements.length).toBe(1);
+  expect(elements.some(e => e.type === 'line')).toBe(true);
+});
+
+test('with snapping to objects on, a rich box is not held by its own drawn text', async ({ page, request }) => {
+  // Alone on the canvas: whatever could hold it is its own.
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [box, label] } });
+  await page.waitForTimeout(1200);
+  await select(page);
+  await rich(page).check();
+  await sync(page);
+  await page.mouse.click(1000, 800);
+  await page.keyboard.press('Alt+s');
+  expect((await inEditor(page, [])).snapping).toBe(true);
+  for (const step of [3, 7, 12]) {
+    const before = await byId(request, 'a');
+    await page.mouse.move(before.x, before.y + 70);
+    await page.mouse.down();
+    await page.mouse.move(before.x + step, before.y + 130, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    await sync(page);
+    const after = await byId(request, 'a');
+    expect([Math.round(after.x - before.x), Math.round(after.y - before.y)]).toEqual([step, 60]);
+    await page.mouse.click(1000, 800);
+  }
 });

@@ -1,7 +1,8 @@
 import { convertToExcalidrawElements } from '@excalidraw/excalidraw'
 import { shapeShift, SUBTEXT_GAP } from './shapeLabels'
 import { touch } from './touch'
-import type { ExcalidrawElement, ExcalidrawLinearElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
+import { stretches, stretchPatch } from '../../../src/core/shape-stretch'
+import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 import { descriptionOf } from './description'
 
 // A subtext is a text that follows its shape; a text background is a box the text is the label of.
@@ -41,10 +42,6 @@ const withClaim = <T extends ExcalidrawElement>(shape: T, subId: string | undefi
   return touch(shape, { customData: subId ? { ...rest, subtext: subId, ...(kept === undefined ? {} : { subtextGrew: kept }) } : rest } as Partial<T>)
 }
 
-/** Whether this is a drawn piece that stretches with its shape; a person's figure keeps its size. */
-export const stretches = (piece: ExcalidrawElement, shape: ExcalidrawElement): boolean =>
-  (data(shape).intent as { kind?: string } | undefined)?.kind !== 'person' && piece.groupIds.includes(`${shape.id}:shape`) && !(piece.type === 'text' && piece.containerId === shape.id)
-
 // Under a bottom-aligned label the subtext keeps its place against the shape's bottom edge, where the label is, not its middle.
 const anchor = (shape: ExcalidrawElement, sub: ExcalidrawElement): [number, number] =>
   data(sub).fromBottom ? [shape.x + shape.width / 2, shape.y + shape.height] : middle(shape)
@@ -56,25 +53,8 @@ const stamp = (sub: ExcalidrawTextElement, shape: ExcalidrawElement): Excalidraw
   return { ...sub, customData: { ...(sub.customData ?? {}), subtextOf: shape.id, at: [cx, cy], off: [sx - cx, sy - cy] } }
 }
 
-// A drawn piece of a shape (src/core/shapes.ts) keeps its place in a box that grew: outlines stretch, and so
-// does the end of a queue; a lid or a head keeps its size. The sums are in the box's own frame, as the shape may be turned.
-export function stretched(piece: ExcalidrawElement, from: ExcalidrawElement, to: ExcalidrawElement): ExcalidrawElement {
-  const k = to.height / from.height
-  const line = piece.type === 'line' ? (piece as ExcalidrawLinearElement) : undefined
-  // A line's x and y are its first point, not its corner.
-  const [minX, minY] = line ? [0, 1].map((axis) => Math.min(...line.points.map((p) => p[axis]!))) : [0, 0]
-  const height = line || piece.height >= from.height - 1 ? piece.height * k : piece.height
-  const [bx, by] = [to.x + to.width / 2, to.y + to.height / 2]
-  const [ax, ay] = [from.x + from.width / 2, from.y + from.height / 2]
-  const [ox, oy] = [piece.x + minX! + piece.width / 2 - ax, piece.y + minY! + piece.height / 2 - ay]
-  const [sin, cos] = [Math.sin(from.angle), Math.cos(from.angle)]
-  const [dx, dy] = [ox * cos + oy * sin, oy * cos - ox * sin]
-  const down = (dy - piece.height / 2) * k + height / 2
-  const x = bx + dx * cos - down * sin - piece.width / 2 - minX!
-  const y = by + dx * sin + down * cos - height / 2 - minY! * (line ? k : 1)
-  const points = line && { points: line.points.map(([px, py]) => [px, py * k]) }
-  return touch(piece, { x, y, height, ...points } as unknown as Partial<ExcalidrawElement>)
-}
+const stretched = (piece: ExcalidrawElement, from: ExcalidrawElement, to: ExcalidrawElement): ExcalidrawElement =>
+  touch(piece, stretchPatch(piece, from, to) as unknown as Partial<ExcalidrawElement>)
 
 /** The scene with a subtext under the label of the shape: the shape grows if it has no room for it. */
 export function withSubtextAdded(elements: readonly ExcalidrawElement[], shape: ExcalidrawElement, text: string): { scene: ExcalidrawElement[]; added: string } {

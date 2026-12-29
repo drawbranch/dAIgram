@@ -565,14 +565,14 @@ app.post('/api/elements', (req: Request, res: Response) => {
       version: 1
     }))));
     checkNew([element], canvas.elements);
-    fitRichShape(element, canvas.elements.values());
+    const stretched = fitRichShape(element, canvas.elements.values()) ?? [];
 
     // Resolve arrow bindings against existing elements
     if (element.type === 'arrow' || element.type === 'line') {
       resolveArrowBindings(canvas, [element]);
     }
 
-    commitCanvasMutation(canvas, () => canvas.elements.set(id, element));
+    commitCanvasMutation(canvas, () => [element, ...stretched].forEach(e => canvas.elements.set(e.id, e)));
 
     // Broadcast to all connected clients
     const message: ElementCreatedMessage = {
@@ -580,6 +580,7 @@ app.post('/api/elements', (req: Request, res: Response) => {
       element: element
     };
     broadcast(canvas, message);
+    for (const piece of stretched) broadcast(canvas, { type: 'element_updated', element: piece } as ElementUpdatedMessage);
 
     res.json({
       success: true,
@@ -678,14 +679,16 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
     }
 
     // A rich shape grows for its label, whether it is the shape that changed or the label itself.
-    const grewForText = fitRichShape(updatedElement, canvas.elements.values());
+    const stretched = fitRichShape(updatedElement, canvas.elements.values());
     const container = updatedElement.type === 'text' && updatedElement.containerId ? canvas.elements.get(updatedElement.containerId) : undefined;
     const fittedContainer = container ? { ...container, updatedAt: updatedElement.updatedAt, version: (container.version || 0) + 1 } : undefined;
-    const containerGrew = !!fittedContainer && fitRichShape(fittedContainer, [...canvas.elements.values()].filter(e => e.id !== id).concat(updatedElement));
+    const containerStretched = fittedContainer ? fitRichShape(fittedContainer, [...canvas.elements.values()].filter(e => e.id !== id).concat(updatedElement)) : null;
+    const pieces = [...stretched ?? [], ...containerStretched ?? []]
+      .map(e => ({ ...e, updatedAt: updatedElement.updatedAt, version: (e.version || 0) + 1 }));
 
     // Moving/resizing a shape must drag its bound arrows along. Keep the
     // element update and every in-place arrow reroute in one durable mutation.
-    const geometryChanged = grewForText || ['x', 'y', 'width', 'height']
+    const geometryChanged = !!stretched || ['x', 'y', 'width', 'height']
       .some(key => Object.prototype.hasOwnProperty.call(body, key));
     const retargeted = updatedElement.type === 'arrow' || updatedElement.type === 'line';
     if (retargeted) followEnds(updatedElement, body);
@@ -693,6 +696,7 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
     const reconciled: ServerElement[] = [];
     const reroutedArrows = commitCanvasMutation(canvas, () => {
       canvas.elements.set(id, updatedElement);
+      pieces.forEach(piece => canvas.elements.set(piece.id, piece));
       // An arrow moved to another shape is in that shape's boundElements, and out of the old one's, in this same update.
       // resolveArrowBindings reads `start` and `end`, which an arrow the browser saved does not have, only bindings.
       if (retargeted && ['elbowed', 'start', 'end'].some(key => Object.prototype.hasOwnProperty.call(body, key))) {
@@ -712,7 +716,7 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
       const rerouted = geometryChanged && updatedElement.type !== 'arrow' && updatedElement.type !== 'line'
         ? rerouteBoundArrows(canvas, existingElement, updatedElement)
         : [];
-      if (!containerGrew) return rerouted;
+      if (!containerStretched) return rerouted;
       canvas.elements.set(container!.id, fittedContainer!);
       return [...rerouted, fittedContainer!, ...rerouteBoundArrows(canvas, container!, fittedContainer!)];
     });
@@ -723,7 +727,7 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
       element: updatedElement
     };
     broadcast(canvas, message);
-    for (const arrow of [...reroutedArrows, ...reconciled]) {
+    for (const arrow of [...pieces, ...reroutedArrows, ...reconciled]) {
       broadcast(canvas, { type: 'element_updated', element: arrow } as ElementUpdatedMessage);
     }
 
@@ -1155,7 +1159,9 @@ app.post('/api/elements/batch', (req: Request, res: Response) => {
     // A replacement or an import carries a scene as it was, which may hold what a new element may not.
     if (!replace && overwrite !== true) {
       checkNew(createdElements, canvas.elements);
-      createdElements.forEach(el => fitRichShape(el, createdElements));
+      createdElements.forEach(el => fitRichShape(el, createdElements)?.forEach(piece => {
+        createdElements[createdElements.findIndex(e => e.id === piece.id)] = piece;
+      }));
     }
 
     // Fully prepare the batch before mutating storage. Replacement imports do

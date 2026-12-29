@@ -801,6 +801,25 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
 
   // The press on a locked canvas that may yet be a click; another finger ends it, as it starts a pinch.
   const pressRef = useRef<AbortController | null>(null)
+  // The editor picks and snaps to any element, locked or not, so the notes' lines are taken off the canvas while it does.
+  const barsLiftedRef = useRef(false)
+  const liftRichBars = (): void => {
+    const api = excalidrawAPIRef.current
+    if (!api || barsLiftedRef.current || !api.getSceneElements().some((e) => e.type === 'line' && e.customData?.richPieceOf)) return
+    barsLiftedRef.current = true
+    const show = (): void => {
+      const shown = shownScene(api.getSceneElementsIncludingDeleted(), api.getAppState().editingTextElement?.id, !barsLiftedRef.current)
+      if (shown) applySceneUpdateWithoutAutoSync(api, { elements: shown, captureUpdate: CaptureUpdateAction.NEVER })
+    }
+    show()
+    const press = new AbortController()
+    const back = (): void => {
+      press.abort()
+      // After the editor's own handling of the release or the menu.
+      setTimeout(() => { barsLiftedRef.current = false; show() })
+    }
+    for (const type of ['pointerup', 'pointercancel', 'contextmenu']) window.addEventListener(type, back, { signal: press.signal })
+  }
   // What is copied out of the page takes the labels as they are stored, not hidden under their pieces.
   const revealedRef = useRef(false)
   const revealRichSource = (): void => {
@@ -2028,6 +2047,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
           }}
           onPointerDownCapture={(event) => {
             userInteractedRef.current = true
+            if (event.target instanceof Element && event.target.matches('canvas.interactive')) liftRichBars()
             const api = excalidrawAPIRef.current
             // In view mode Excalidraw selects nothing itself: a click (not a pan) on a frame's name selects it, and one elsewhere lets it go.
             pressRef.current?.abort()
@@ -2083,6 +2103,8 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             setCommentDraft(null)
           }}
           onContextMenuCapture={(event) => {
+            // Also here: some systems send this after the button is up.
+            liftRichBars()
             // A comment is Ctrl+right-click (Cmd on a Mac) and a plain right-click is Excalidraw's menu, or the other way round by the
             // setting. The menu key and a touch long-press are always the menu. With the setting on, only the canvas and a frame's
             // name comment, so text fields keep their own menu.
@@ -2181,7 +2203,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               // A rich shape is made high enough for its text once no gesture or typing is under way, then drawn.
               const editing = appState.editingTextElement?.id
               const fitted = !locked && sceneLoadStatusRef.current === 'ready' && !isCanvasBusy(appState) ? withRichFitted(followed ?? changedElements) ?? followed : followed
-              const drawn = revealedRef.current ? fitted : shownScene(fitted ?? changedElements, editing) ?? fitted
+              const drawn = revealedRef.current ? fitted : shownScene(fitted ?? changedElements, editing, !barsLiftedRef.current) ?? fitted
               if (drawn) excalidrawAPIRef.current?.updateScene({ elements: drawn, captureUpdate: CaptureUpdateAction.NEVER })
               widenTypedDiamond(changedElements, appState.editingTextElement)
               if (deferredSceneMessagesRef.current.length > 0) void flushDeferredSceneMessages()

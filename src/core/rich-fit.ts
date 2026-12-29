@@ -3,25 +3,31 @@
 import type { ServerElement } from '../types.js';
 import { measureTextWidth } from './render/text-metrics.js';
 import { FONT_NAMES, type Measure, richFit, richLabelOf } from './rich-text.js';
+import { stretches, stretchPatch } from './shape-stretch.js';
 
 export const measureRich: Measure = (text, fontSize, fontFamily) => measureTextWidth(text, `${fontSize}px ${FONT_NAMES[fontFamily] ?? 'Excalifont'}`);
 
-/** Grows or gives back the height of a shape for its rich text, in place; true when the height changed. */
-export function fitRichShape(shape: ServerElement, others: Iterable<ServerElement>): boolean {
-  if (!shape.customData?.richText && !shape.customData?.richFit) return false;
+/**
+ * Grows or gives back the height of a shape for its rich text, in place. When the height changed, returns the shapes its
+ * drawn pieces (a lid, an outline) become, to be stored in their place; null when it did not.
+ */
+export function fitRichShape(shape: ServerElement, others: Iterable<ServerElement>): ServerElement[] | null {
+  if (!shape.customData?.richText && !shape.customData?.richFit) return null;
   let bound: ServerElement | undefined;
   let subtext: ServerElement | undefined;
+  const drawn: ServerElement[] = [];
   for (const e of others) {
-    if (e.isDeleted || e.type !== 'text') continue;
-    if (e.containerId === shape.id) bound = e;
-    else if (e.customData?.subtextOf === shape.id) subtext = e;
+    if (e.isDeleted || e.id === shape.id) continue;
+    if (e.type === 'text' && e.containerId === shape.id) bound = e;
+    else if (e.type === 'text' && e.customData?.subtextOf === shape.id) subtext = e;
+    else if (stretches(e, shape)) drawn.push(e);
   }
-  const sized = { ...shape, width: shape.width ?? 100, height: shape.height ?? 100 };
-  const fit = richFit(sized, richLabelOf(shape, bound), measureRich, subtext);
-  if (!fit) return false;
-  const changed = fit.height !== sized.height;
+  const before = { ...shape, width: shape.width ?? 100, height: shape.height ?? 100 };
+  const fit = richFit(before, richLabelOf(shape, bound), measureRich, subtext);
+  if (!fit) return null;
   Object.assign(shape, { height: fit.height, customData: fit.customData });
-  return changed;
+  if (fit.height === before.height) return null;
+  return drawn.map(e => ({ ...e, ...stretchPatch({ ...e, width: e.width ?? 0, height: e.height ?? 0 }, before, { ...before, height: fit.height }) }));
 }
 
 /** `richText: true|false` is the short way to write `customData.richText`. */

@@ -1,6 +1,7 @@
 import { FONT_NAMES, type Measure, richFit, withoutRichDisplay, withRichDisplay } from '../../../src/core/rich-text'
 import { rejoin } from './diamondText'
-import { stretches, stretched, subtextOf } from './textParts'
+import { stretches, stretchPatch } from '../../../src/core/shape-stretch'
+import { subtextOf } from './textParts'
 import { touch } from './touch'
 import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 
@@ -13,7 +14,7 @@ export const measureRich: Measure = (text, fontSize, fontFamily) => {
 
 /** The scene as the server holds it, without what only draws rich labels. */
 export const storedScene = <T extends ExcalidrawElement>(elements: readonly T[]): T[] => withoutRichDisplay(elements)
-export const shownScene = <T extends ExcalidrawElement>(elements: readonly T[], editing?: string): T[] | null => withRichDisplay(elements, measureRich, editing)
+export const shownScene = <T extends ExcalidrawElement>(elements: readonly T[], editing?: string, bars = true): T[] | null => withRichDisplay(elements, measureRich, editing, bars)
 
 /**
  * The scene with each shape as high as its rich text needs, its drawn pieces and label moved and its arrows kept joined;
@@ -33,7 +34,7 @@ export function withRichFitted(elements: readonly ExcalidrawElement[]): Excalidr
     const grew = grown.height - shape.height
     scene = scene.map((e) => {
       if (e.id === id) return grown
-      if (grew && stretches(e, shape)) return stretched(e, shape, grown)
+      if (grew && stretches(e, shape)) return touch(e, stretchPatch(e, shape, grown) as unknown as Partial<ExcalidrawElement>)
       if (grew && e.id === label?.id && label.verticalAlign !== 'top') return touch(e, { y: e.y + (label.verticalAlign === 'bottom' ? grew : grew / 2) })
       return e
     })

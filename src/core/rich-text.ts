@@ -1,7 +1,7 @@
 // Block-style rich text in a shape: '# ' heading, '- ' or '* ' bullet, '> ' note. An Excalidraw text has one size and
-// colour, so the shape's label keeps the source as typed and is only drawn differently: hidden, with these pieces over it.
+// colour, so the shape's label keeps the source as typed and is only drawn differently: blank, with these pieces over it.
 // Pieces exist in a drawing and on the editor's canvas, never in the stored scene. Shared with the frontend: no Node imports.
-import { lidSize } from './shapes.js';
+import { FIGURE, lidSize } from './shapes.js';
 
 export type Measure = (text: string, fontSize: number, fontFamily: number) => number;
 
@@ -17,6 +17,8 @@ const LINE_HEIGHT = 1.25;
 const PADDING = 5;
 const SUBTEXT_GAP = 4;
 const SHAPES = new Set(['rectangle', 'ellipse', 'diamond']);
+// What a hidden label draws. Not its opacity or colour: the style panel writes those, and its `text` is made from `originalText`.
+const HIDDEN = ' ';
 
 export const isRich = (shape: Element): boolean => SHAPES.has(shape.type) && shape.customData?.richText === true;
 export const isRichPiece = (element: Element): boolean => typeof element.customData?.richPieceOf === 'string';
@@ -78,7 +80,7 @@ const lidOf = (shape: Element): { along: number; down: number } => {
   const kind = shape.customData?.intent?.kind;
   return {
     along: kind === 'queue' ? lidSize('queue', shape.width, shape.height) : 0,
-    down: kind === 'database' ? lidSize('database', shape.width, shape.height) : 0
+    down: kind === 'database' ? lidSize('database', shape.width, shape.height) : kind === 'person' ? Math.min(FIGURE, shape.height) : 0
   };
 };
 const textWidth = (shape: Element): number => Math.max(1, (shape.width - lidOf(shape).along) * shareOf(shape.type) - 2 * PADDING);
@@ -93,7 +95,9 @@ export function richHeight(shape: Element, label: Element, measure: Measure, sub
   if (subtext && label.verticalAlign !== 'bottom') room = Math.max(text, 2 * (text + SUBTEXT_GAP - subtext.below));
   else if (subtext) room = text + subtext.height + SUBTEXT_GAP;
   const inner = (room + 2 * PADDING) / shareOf(shape.type);
-  const lid = shape.customData?.intent?.kind === 'database' ? Math.min(lidSize('database', 0, Infinity), inner / 2) : 0;
+  const kind = shape.customData?.intent?.kind;
+  // A database's lid and a person's figure are above the text.
+  const lid = kind === 'database' ? Math.min(lidSize('database', 0, Infinity), inner / 2) : kind === 'person' ? FIGURE : 0;
   return Math.ceil(inner + lid);
 }
 
@@ -148,7 +152,7 @@ export function richPieces(shape: Element, label: Element, measure: Measure, sub
   const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
   const align = label.textAlign ?? 'center';
   const fontFamily = Number(label.fontFamily ?? 5);
-  const opacity = label.customData?.richHidden ?? label.opacity ?? 100;
+  const opacity = label.opacity ?? 100;
   const pieces: Element[] = [];
 
   const add = (x: number, y: number, w: number, h: number, extra: Element): void => {
@@ -168,7 +172,8 @@ export function richPieces(shape: Element, label: Element, measure: Measure, sub
     if (!text.trim()) return;
     add(x, y, w, text.split('\n').length * size * LINE_HEIGHT, {
       type: 'text', text, originalText: text, fontSize: size, fontFamily, textAlign, verticalAlign: 'top',
-      strokeColor: colour, containerId: null, autoResize: true, lineHeight: LINE_HEIGHT
+      // A container that does not exist: the editor neither snaps to nor picks a text that belongs to another element.
+      strokeColor: colour, containerId: `${label.id}~none`, autoResize: true, lineHeight: LINE_HEIGHT
     });
   };
 
@@ -212,15 +217,20 @@ function richLabels(elements: readonly Element[]): Map<string, { shape: Element;
 }
 
 const hidden = <T extends Element>(label: T): T =>
-  label.opacity === 0 && label.customData?.richHidden !== undefined
+  label.text === HIDDEN && label.customData?.richHidden !== undefined
     ? label
-    : { ...label, opacity: 0, customData: { ...label.customData, richHidden: label.opacity ?? 100 } };
+    : { ...label, text: HIDDEN, customData: { ...label.customData, richHidden: label.text } };
 
+const letters = (text: unknown): string => String(text).replace(/\s/g, '');
+
+/** The label with the text it draws: the wrapped one kept while it was hidden, if it is still the source's. */
 function revealed<T extends Element>(label: T): T {
-  if (label.customData?.richHidden === undefined) return label;
-  const { richHidden, ...rest } = label.customData;
-  // A label given an opacity while hidden (the style panel sets it with its shape's) keeps that one.
-  return { ...label, opacity: label.opacity || richHidden, customData: Object.keys(rest).length ? rest : undefined };
+  const kept = label.customData?.richHidden;
+  if (kept === undefined && !(label.type === 'text' && label.text === HIDDEN && label.originalText)) return label;
+  const { richHidden: _kept, ...rest } = label.customData ?? {};
+  const source = sourceOf({ ...label, text: kept });
+  const text = label.text !== HIDDEN ? label.text : kept !== undefined && letters(kept) === letters(source) ? kept : source;
+  return { ...label, text, customData: Object.keys(rest).length ? rest : undefined };
 }
 
 /** The scene as it is stored: no pieces, every label as it was. Elements that were not touched are the same objects. */
@@ -228,11 +238,17 @@ export function withoutRichDisplay<T extends object>(elements: readonly T[]): T[
   return (elements as readonly Element[]).filter((e) => !isRichPiece(e)).map(revealed) as T[];
 }
 
+// The editor may move or re-measure a piece it was not meant to touch.
+const unchanged = (old: Element, piece: Element): boolean =>
+  !old.isDeleted && old.locked && old.customData.key === piece.customData.key && old.text === piece.text &&
+  ['x', 'y', 'width', 'height'].every((key) => Math.abs(old[key] - piece[key]) < 0.5);
+
 /**
  * The scene as the editor shows it, with rich labels hidden under their pieces; `editing` is the label being typed, which
- * shows its source instead. Null when nothing has to change.
+ * shows its source instead. Without `bars` the notes' lines are left out, for while the editor picks or snaps to
+ * elements. Null when nothing has to change.
  */
-export function withRichDisplay<T extends object>(elements: readonly T[], measure: Measure, editing?: string): T[] | null {
+export function withRichDisplay<T extends object>(elements: readonly T[], measure: Measure, editing?: string, bars = true): T[] | null {
   const all = elements as readonly Element[];
   const rich = new Map([...richLabels(all).values()].map((entry) => [entry.label.id, entry]));
   const drawn = new Map(all.filter(isRichPiece).map((e) => [e.id, e]));
@@ -245,8 +261,9 @@ export function withRichDisplay<T extends object>(elements: readonly T[], measur
     if (!entry) { scene.push(revealed(e)); continue; }
     scene.push(hidden(e));
     for (const piece of richPieces(entry.shape, e, measure, entry.subtext)) {
+      if (!bars && piece.type === 'line') continue;
       const old = drawn.get(piece.id);
-      scene.push(old && !old.isDeleted && old.locked && old.customData.key === piece.customData.key ? old : piece);
+      scene.push(old && unchanged(old, piece) ? old : piece);
     }
   }
   const same = scene.length === all.length && scene.every((e, i) => e === all[i]);

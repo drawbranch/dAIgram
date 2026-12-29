@@ -90,9 +90,9 @@ export async function importScene(options: {
   // Kept on the canvas, what Excalidraw discards would pause an open tab's sync.
   // An arrow that names what it joins gets its points from the canvas, so it stays.
   // A file saved by the editor itself carries the drawn form of a rich label: the stored form is the label as typed.
-  const importElements: ServerElement[] = withoutRichDisplay(withoutUndrawn<any>(Array.isArray(sceneData)
+  const importElements: ServerElement[] = withoutUndrawn<any>(withoutRichDisplay(Array.isArray(sceneData)
     ? sceneData
-    : (sceneData.elements || []), el => !!(el.start || el.end)));
+    : (sceneData.elements || [])), el => !!(el.start || el.end));
 
   if (importElements.length === 0) {
     throw new Error('No elements found in the import data');

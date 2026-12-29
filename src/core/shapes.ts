@@ -28,7 +28,7 @@ export interface ShapeElement { [key: string]: unknown; id?: string; type: strin
 
 const LID = 26;
 const HEAD = 46;
-const FIGURE = 84;
+export const FIGURE = 84;
 // A person is as wide as a person is, whatever the label: a long label widens the box, not the body.
 const BODY_W = 72;
 

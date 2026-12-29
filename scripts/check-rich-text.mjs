@@ -56,7 +56,21 @@ await check('a shape made with richText grows to hold the blocks, and its arrow 
   assert.ok(Math.abs(arrow.y - a.height) < 20, `the arrow starts at ${arrow.y}, the box ends at ${a.height}`);
 });
 
+await check('a shape drawn from several pieces has its outline stretched with the box, and given back', async () => {
+  await reset();
+  const piece = { id: 'db:body', type: 'line', x: 0, y: 10, width: 200, height: 60, points: [[0, 0], [0, 60], [200, 60], [200, 0]], groupIds: ['db:shape'] };
+  await call('/api/elements/batch', 'POST', { elements: [piece, box({ id: 'db', height: 80, groupIds: ['db:shape'], customData: { intent: { kind: 'database' } } })] });
+  await call('/api/elements/db', 'PUT', { richText: true });
+  const grown = (await one('db')).height;
+  assert.ok(grown > 150);
+  assert.ok(Math.abs((await one('db:body')).height - (60 + grown - 80)) < 1, 'only the sides got longer');
+  await call('/api/elements/db', 'PUT', { richText: false });
+  assert.ok(Math.abs((await one('db:body')).height - 60) < 1);
+});
+
 await check('a picture shows the styles without the markers; the file keeps the source and nothing drawn', async () => {
+  await reset();
+  await call('/api/elements/batch', 'POST', { elements: [box({ richText: true }), { id: 'b', type: 'rectangle', x: 0, y: 600, width: 200, height: 60 }, { id: 'ar', type: 'arrow', x: 0, y: 0, start: { id: 'a' }, end: { id: 'b' } }] });
   const picture = await svg();
   const drawn = words(picture);
   for (const word of ['Checkout', '•', 'takes payments', 'owned by team A', 'plain **as typed**']) assert.ok(drawn.includes(word), `${word} in ${drawn}`);
@@ -116,7 +130,7 @@ await check('the layout check weighs the drawn size', async () => {
 await check('a scene saved with the drawn pieces comes back as the source', async () => {
   const elements = [
     { id: 'a', type: 'rectangle', x: 0, y: 0, width: 200, height: 200, customData: { richText: true }, boundElements: [{ type: 'text', id: 't' }] },
-    { id: 't', type: 'text', x: 10, y: 10, width: 100, height: 25, text: SOURCE, originalText: SOURCE, fontSize: 20, containerId: 'a', opacity: 0, customData: { richHidden: 80 } },
+    { id: 't', type: 'text', x: 10, y: 10, width: 100, height: 25, text: ' ', originalText: SOURCE, fontSize: 20, containerId: 'a', opacity: 80, customData: { richHidden: SOURCE } },
     { id: 't~0', type: 'text', x: 10, y: 10, width: 100, height: 25, text: 'Checkout', fontSize: 28, locked: true, customData: { richPieceOf: 't', key: 1 } }
   ];
   await reset();
@@ -124,6 +138,7 @@ await check('a scene saved with the drawn pieces comes back as the source', asyn
   const all = await live();
   assert.deepEqual(all.map(e => e.id).sort(), ['a', 't']);
   assert.equal(all.find(e => e.id === 't').opacity, 80);
+  assert.equal(all.find(e => e.id === 't').text, SOURCE);
   assert.equal(all.find(e => e.id === 't').customData?.richHidden, undefined);
 });
 
