@@ -187,9 +187,9 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
       <div className="dialog" role="dialog" aria-label="Export and share" onClick={(event) => event.stopPropagation()}>
         <div className="dialog-head">
           <div className="dialog-tabs" role="tablist">
-            <button role="tab" aria-selected={tab === 'export'} className={tab === 'export' ? 'btn-primary' : 'btn-secondary'} onClick={() => setTab('export')}>Export image</button>
+            <button role="tab" aria-selected={tab === 'export'} className="btn-secondary" onClick={() => setTab('export')}>Export image</button>
             {panels.map((p) => (
-              <button key={p.href} role="tab" aria-selected={tab === p.href} className={tab === p.href ? 'btn-primary' : 'btn-secondary'} onClick={() => setTab(p.href)}>{p.label}</button>
+              <button key={p.href} role="tab" aria-selected={tab === p.href} className="btn-secondary" onClick={() => setTab(p.href)}>{p.label}</button>
             ))}
           </div>
           <button className="btn-secondary" onClick={onClose} aria-label="Close">×</button>

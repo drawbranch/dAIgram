@@ -32,8 +32,8 @@ export function TutorialHint({ onOpen }: Props): JSX.Element | null {
     <div className="tutorial-hint" role="note" aria-label="Tutorial">
       <strong>New here?</strong>
       <span>The Tutorial canvas shows how everything works.</span>
-      <button type="button" onClick={() => { close(); onOpen() }}>Open the tutorial</button>
-      <button type="button" aria-label="Dismiss" onClick={close}>×</button>
+      <button type="button" className="btn-primary" onClick={() => { close(); onOpen() }}>Open the tutorial</button>
+      <button type="button" className="btn-secondary" aria-label="Dismiss" onClick={close}>×</button>
     </div>
   )
 }

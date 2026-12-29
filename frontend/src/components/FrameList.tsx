@@ -96,7 +96,7 @@ export function FrameList(props: FrameListProps): JSX.Element {
             <div className="canvas-menu" role="menu">
               <button role="menuitem" onClick={() => { props.onStartRename(frame.id); setMenuId(null) }}>Rename</button>
               <button role="menuitem" disabled={!props.canResize(frame.id)} onClick={() => { props.onResize(frame.id); setMenuId(null) }}>Resize to contents</button>
-              <button role="menuitem" onClick={() => { props.onDelete(frame.id); setMenuId(null) }}>Delete frame</button>
+              <button role="menuitem" className="danger" onClick={() => { props.onDelete(frame.id); setMenuId(null) }}>Delete frame</button>
             </div>
           )}
         </li>

@@ -196,7 +196,7 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
           <button onClick={() => void run(async () => open((await duplicateCanvas(canvas.id)).id))}>Duplicate</button>
           <button aria-expanded={movingId === canvas.id} onClick={() => { setMovingId(movingId === canvas.id ? null : canvas.id); setNewFolder(null) }}>Move to folder {movingId === canvas.id ? '▾' : '▸'}</button>
           {movingId === canvas.id && <div className="canvas-folder-choices">{folderChoices(canvas)}</div>}
-          {canvas.id !== 'main' && <button onClick={() => void remove(canvas)}>Delete</button>}
+          {canvas.id !== 'main' && <button className="danger" onClick={() => void remove(canvas)}>Delete</button>}
         </div>
       )}
     </li>

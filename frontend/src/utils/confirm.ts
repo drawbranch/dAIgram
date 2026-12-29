@@ -27,7 +27,7 @@ export function askToConfirm(message: string, action: string | null): Promise<bo
       backdrop.querySelector('.dialog-actions')!.append(made)
       return made
     }
-    const chosen = action === null ? button('OK', 'btn-primary', false) : (button('Cancel', 'btn-secondary', false), button(action, 'btn-primary', true))
+    const chosen = action === null ? button('OK', 'btn-primary', false) : (button('Cancel', 'btn-secondary', false), button(action, 'btn-primary danger', true))
     // The editor's shortcuts must not act on the drawing while this is asked.
     const onKey = (event: KeyboardEvent): void => {
       event.stopImmediatePropagation()

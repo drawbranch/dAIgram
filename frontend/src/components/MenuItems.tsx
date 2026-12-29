@@ -8,6 +8,7 @@ export function MenuItems({ items, close }: { items: MenuItem[]; close: () => vo
         <Fragment key={item.label}>
           {item.heading && <div className="menu-heading" role="presentation">{item.heading}</div>}
           <button
+            className={item.danger ? 'danger' : undefined}
             role={item.checked === undefined ? 'menuitem' : item.radio ? 'menuitemradio' : 'menuitemcheckbox'}
             aria-checked={item.checked}
             disabled={item.disabled}

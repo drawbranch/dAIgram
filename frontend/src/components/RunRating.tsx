@@ -99,7 +99,7 @@ export function RunRating({ run }: { run: RatedRun }): JSX.Element {
               </div>
             : <p>Drawing the pictures…</p>)}
           <p>Send details also gives whoever runs this server your comment and what is ticked.</p>
-          <button className="btn-primary" disabled={state === 'sending' || (withPictures && !pictures)} onClick={() => void send(rating, true)}>Send details</button>
+          <button className="btn-secondary" disabled={state === 'sending' || (withPictures && !pictures)} onClick={() => void send(rating, true)}>Send details</button>
         </>
       )}
       {error && <p className="dialog-error" role="alert">{error}</p>}

@@ -5,6 +5,8 @@ export interface MenuItem {
   label: string
   run: () => void
   disabled?: boolean
+  /** It throws work away. */
+  danger?: boolean
   /** A setting that is on or off: shown ticked when on. */
   checked?: boolean
   /** One of several, of which one is ticked. */

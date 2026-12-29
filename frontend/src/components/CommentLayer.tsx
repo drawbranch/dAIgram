@@ -175,8 +175,8 @@ export function CommentLayer(props: Props): JSX.Element {
             {open.status === 'open'
               ? <button className="btn-secondary" onClick={() => props.onResolve(open.id)}>Resolve</button>
               : <button className="btn-secondary" onClick={() => props.onReopen(open.id)}>Reopen</button>}
-            {open.status === 'open' && <button className="btn-primary" onClick={() => props.onAskAi(open.id)}>Ask AI</button>}
-            <button className="btn-secondary" onClick={() => props.onDelete(open.id)}>Delete</button>
+            {open.status === 'open' && <button className="btn-secondary" onClick={() => props.onAskAi(open.id)}>Ask AI</button>}
+            <button className="btn-secondary danger" onClick={() => props.onDelete(open.id)}>Delete</button>
           </div>
         </Bubble>
       )}
