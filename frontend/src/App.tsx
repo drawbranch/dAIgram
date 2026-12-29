@@ -446,7 +446,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
       // A frame is fitted to the view, once the editor is out of view mode and has its toolbar.
       if (target?.type === 'frame') setTimeout(() => api.scrollToContent(target, { fitToViewport: true, viewportZoomFactor: 0.92, animate: false, canvasOffsets: frameOffsets() }), 100)
       else api.scrollToContent(link, { animate: false })
-    } else if (!openedOnContentRef.current) {
+    } else if (!openedOnContentRef.current && !opts.own) {
       // After the render this load causes: until then the editor is in view mode and has no toolbar.
       setTimeout(() => {
         // Content past the screen or behind the toolbar on first open reads as cut off. Frames keep their own view, unless it would show

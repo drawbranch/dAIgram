@@ -104,3 +104,18 @@ for (const [screen, use] of [['a phone', { viewport: phone, hasTouch: true, isMo
     });
   });
 }
+
+test('a canvas opened empty stays where it was scrolled when its first drawing is saved', async ({ page, request }) => {
+  await openWith(page, request, []);
+  await page.getByRole('radio', { name: 'Rectangle', exact: true }).click({ force: true });
+  await page.mouse.move(300, 300);
+  await page.mouse.down();
+  await page.mouse.move(500, 420, { steps: 5 });
+  await page.mouse.up();
+  await page.mouse.wheel(0, 3000);
+  const ink = [30, 30, 30];
+  await expect.poll(() => paintedBox(page, ink)).toBeNull();
+  await expect.poll(async () => (await (await request.get('/api/elements')).json()).elements.length).toBe(1);
+  await page.waitForTimeout(1000);
+  expect(await paintedBox(page, ink)).toBeNull();
+});
