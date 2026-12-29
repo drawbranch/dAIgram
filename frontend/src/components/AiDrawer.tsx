@@ -12,6 +12,7 @@ import type { OwnModel, Source } from '../utils/aiSettings'
 import { AiConnect } from './AiConnect'
 import { Markdown } from './Markdown'
 import { canvasBaseOf } from '../utils/canvasPath'
+import { cleanFileName } from '../../../src/core/file-name'
 
 interface Item {
   id: number
@@ -27,7 +28,7 @@ interface Item {
 
 // What a later message says of an earlier one's attachment, which the model no longer has.
 const attachmentNote = (item: Item): string => item.picture ? '\n[A picture was attached to this message; it is not shown again.]'
-  : item.file ? `\n[A file "${item.file.slice(0, 100)}" was attached to this message; it is not shown again.]` : ''
+  : item.file ? `\n[A file "${cleanFileName(item.file)}" was attached to this message; it is not shown again.]` : ''
 const PICTURE_MESSAGE = 'Draw this picture as a diagram.'
 const FILE_MESSAGE = 'Draw this file as a diagram.'
 const ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,.pdf,.md,.markdown,.txt,.log,.sql,.json,.yaml,.yml,.toml,.ini,.csv,.tsv,.xml,.html,.css,.svg,.mmd,.puml,.dot,.prisma,.proto,.graphql,.tf,.js,.jsx,.mjs,.cjs,.ts,.tsx,.py,.rb,.go,.rs,.java,.kt,.scala,.swift,.c,.h,.cpp,.hpp,.cs,.php,.sh'
