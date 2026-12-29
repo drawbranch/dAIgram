@@ -34,7 +34,7 @@ In the header a dot shows the connection and the save icon is **Save now**, its 
 
 ## View and edit
 
-**View | Edit** in the header (Alt+R, Excalidraw's own key for view mode) says which mode the page is in; it opens in Edit, except on a touch screen. In View you can pan, zoom, read, comment and chat, and nothing moves. There, and on a view-only link, a click or tap on a shape, a text or a frame's name shows **Copy text** (a shape's label and subtext). Where a click follows an element's link, it does that instead.
+**View | Edit** in the header (Alt+R, Excalidraw's own key for view mode) says which mode the page is in; it opens in Edit, except on a touch screen. In View you can pan, zoom, read, comment and chat, and nothing moves. There, and on a read-only link, a click or tap on a shape, a text or a frame's name shows **Copy text** (a shape's label and subtext). Where a click follows an element's link, it does that instead.
 
 ## On a phone
 

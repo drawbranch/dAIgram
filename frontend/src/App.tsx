@@ -1867,7 +1867,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             {!readOnly && <button className="btn-secondary" onClick={() => setFeedbackOpen(true)}>Feedback</button>}
           </div>
           <div className="controls">
-            {readOnly && <span className="view-only">View only</span>}
+            {readOnly && <span className="read-only">Read-only</span>}
             <ConnectionStatus connected={isConnected} />
 
             {!readOnly && (<>
