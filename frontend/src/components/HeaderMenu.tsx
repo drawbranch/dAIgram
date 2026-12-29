@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { MenuItems } from './MenuItems'
 import type { MenuItem } from '../utils/fileActions'
 import type { NavLink } from '../utils/navLinks'
 
@@ -25,15 +26,7 @@ export function HeaderMenu({ label, items, links }: Props): JSX.Element {
         <>
           <div className="more-backdrop" onClick={close} />
           <div className="more-menu file-menu-list" role="menu">
-            {items.map((item) => (
-              <button
-                key={item.label}
-                role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
-                aria-checked={item.checked}
-                disabled={item.disabled}
-                onClick={() => { close(); item.run() }}
-              >{item.checked ? '✓ ' : ''}{item.label}</button>
-            ))}
+            <MenuItems items={items} close={close} />
             {links.length > 0 && <hr />}
             {links.map((link) => <a key={link.href} role="menuitem" href={link.href}>{link.label}</a>)}
           </div>

@@ -71,6 +71,7 @@ import { FeedbackDialog } from './components/FeedbackDialog'
 import type { MenuItem } from './utils/fileActions'
 import { CanvasPanel } from './components/CanvasPanel'
 import type { Host } from './utils/navLinks'
+import { useUiTheme } from './utils/themes'
 import { CompactBar } from './components/CompactBar'
 import { COMPACT_QUERY, MOUSE_QUERY, TOUCH_QUERY, useMediaQuery } from './utils/useMediaQuery'
 
@@ -273,6 +274,8 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     }
     return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
   })
+
+  const uiTheme = useUiTheme(host?.themes, theme)
 
   // Sync state management
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
@@ -1681,7 +1684,8 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
       { label: 'Hover shows descriptions', run: toggleHoverDescriptions, checked: hoverDescriptions },
       { label: 'Hover shows evidence', run: toggleHoverEvidence, checked: hoverEvidence }
     ]),
-    { label: theme === 'dark' ? 'Light mode' : 'Dark mode', run: toggleTheme }
+    { label: theme === 'dark' ? 'Light mode' : 'Dark mode', run: toggleTheme },
+    ...uiTheme.themes.map(({ id, name }, i) => ({ label: name, run: () => uiTheme.choose(id), checked: uiTheme.chosen === id, radio: true, ...(i === 0 ? { heading: 'Colour theme' } : {}) }))
   ]
   // With the socket refused too, the session is over: nothing of the canvas stays on show for whoever sits down next.
   const lockedOut = signedOut && !isConnected && !readOnly
