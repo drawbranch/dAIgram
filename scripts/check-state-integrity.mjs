@@ -173,6 +173,16 @@ async function checkUnboundLinesKeepTheirSize(callTool) {
   check(one, 'one at a time');
   const { expandElementsForExport } = await import('../dist/core/expand-elements.js');
   check(expandElementsForExport(lines, { deterministic: true }), 'export of lines that never got points');
+
+  const put = async (id, value) => (await request(`/api/elements/${id}`, { method: 'PUT', ...json(value) })).body.element.points;
+  strict.deepEqual(await put('flat', { width: 300 }), [[0, 0], [300, 0]], 'a resize over REST');
+  strict.deepEqual(await put('down', { height: 50 }), [[0, 0], [0, 50]], 'a line given only a height');
+  const resized = await callTool('update_element', { id: 'diag', width: 100 });
+  strict.ok(!resized.isError, JSON.stringify(resized.content));
+  strict.deepEqual((await request('/api/elements/diag')).body.element.points, [[0, 0], [100, 200]], 'a resize through MCP');
+  const path = [[0, 0], [50, 40], [300, 0]];
+  await put('flat', { points: path });
+  strict.deepEqual(await put('flat', { width: 500 }), path, 'a path of its own was replaced');
 }
 
 async function checkReplaceImportIsAtomic(importScene) {

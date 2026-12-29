@@ -676,6 +676,7 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
       .some(key => Object.prototype.hasOwnProperty.call(body, key));
     const retargeted = updatedElement.type === 'arrow' || updatedElement.type === 'line';
     if (retargeted) followEnds(updatedElement, body);
+    if (retargeted && updates.points === undefined && ['width', 'height'].some(key => Object.prototype.hasOwnProperty.call(body, key))) resizePoints(existingElement, updatedElement);
     const reconciled: ServerElement[] = [];
     const reroutedArrows = commitCanvasMutation(canvas, () => {
       canvas.elements.set(id, updatedElement);
@@ -975,6 +976,13 @@ function withPoints(element: ServerElement): ServerElement {
   const { type, points, start, end } = element as { type: string; points?: unknown; start?: unknown; end?: unknown };
   if ((type !== 'arrow' && type !== 'line') || points || start || end) return element;
   return { ...element, points: pointsFromSize(element) } as ServerElement;
+}
+
+// Points still those of the old size follow the new one; a path drawn or joined to something does not.
+function resizePoints(before: ServerElement, after: ServerElement): void {
+  const { points, start, end, startBinding, endBinding } = before as { points?: unknown; start?: unknown; end?: unknown; startBinding?: unknown; endBinding?: unknown };
+  if (start || end || startBinding || endBinding || JSON.stringify(points) !== JSON.stringify(pointsFromSize(before))) return;
+  Object.assign(after, { points: pointsFromSize(after) });
 }
 
 // Helper: resolve arrow bindings in a batch
