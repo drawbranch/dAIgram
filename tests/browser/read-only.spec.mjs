@@ -30,7 +30,7 @@ test('a read-only page views, follows links and live edits, and exports, with no
   const refused = [];
   view.on('response', response => { if (response.status() === 403) refused.push(response.url()); });
   await view.goto('/');
-  await expect(view.getByText('View only')).toBeVisible();
+  await expect(view.getByText('Read-only')).toBeVisible();
   await settled(view, BLUE);
 
   for (const name of ['Save now', 'Chat', /^Comments/, 'Edit', 'Feedback', 'Add frame', '+ New canvas', /^Actions for/]) await expect(view.getByRole('button', { name })).toHaveCount(0);
@@ -88,7 +88,7 @@ test('the narrow layout of a read-only page has no editing controls either', asy
   const context = await viewer(browser, { viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true });
   const view = await context.newPage();
   await view.goto('/');
-  await expect(view.getByText('View only')).toBeVisible();
+  await expect(view.getByText('Read-only')).toBeVisible();
   await settled(view, BLUE);
   for (const name of ['Chat', /^Comments/, 'Edit', 'Done']) await expect(view.getByRole('button', { name })).toHaveCount(0);
   await view.getByRole('button', { name: 'More' }).click();

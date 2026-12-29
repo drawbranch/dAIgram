@@ -4,7 +4,7 @@ export interface Point { x: number; y: number }
 
 const HOLDS_TEXT = new Set(['rectangle', 'ellipse', 'diamond'])
 
-function inside(element: ExcalidrawElement, at: Point): boolean {
+export function inside(element: ExcalidrawElement, at: Point): boolean {
   const [cx, cy] = [element.x + element.width / 2, element.y + element.height / 2]
   // Undo the shape's own rotation, so the test is on an upright shape.
   const [dx, dy] = [at.x - cx, at.y - cy]
@@ -30,7 +30,7 @@ function segmentDistance(at: Point, a: Point, b: Point): number {
 }
 
 // A line is under the point where its stroke is, not where its box is: a diagonal arrow's box covers much of what it crosses.
-const near = (element: ExcalidrawElement, at: Point): boolean => {
+export const near = (element: ExcalidrawElement, at: Point): boolean => {
   if (element.type !== 'arrow' && element.type !== 'line' && element.type !== 'freedraw') return boxNear(element, at)
   const path = (element as { points: ReadonlyArray<readonly [number, number]> }).points.map(([x, y]) => ({ x: element.x + x, y: element.y + y }))
   const reach = REACH + element.strokeWidth / 2
