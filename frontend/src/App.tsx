@@ -200,10 +200,13 @@ interface AppProps {
 let selectOnOpen: string | null = null
 
 // A frame's name sits above it, with the button that opens its panel.
+const NAME_ROW = 32
+// A phone opens locked, and Edit then floats the toolbar over the top of the canvas.
+const PHONE_TOOLBAR = 56
 const frameOffsets = (): { top: number; left: number } => {
   const canvas = document.querySelector('.excalidraw canvas.interactive')?.getBoundingClientRect()
   const panel = document.querySelector('.excalidraw .selected-shape-actions .panelColumn')?.getBoundingClientRect()
-  return { top: toolbarOffsets().top + 32, left: canvas && panel?.width ? Math.round(panel.right - canvas.left) : 0 }
+  return { top: toolbarOffsets().top + NAME_ROW, left: canvas && panel?.width ? Math.round(panel.right - canvas.left) : 0 }
 }
 
 // One instance per canvas (see Root.tsx): its timers and requests in flight belong to the canvas it was made for.
@@ -458,6 +461,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
         const boxes = content.map(onScreen)
         const offScreen = boxes.some((b) => b.left < 0 || b.top < 0 || b.right > width || b.bottom > height)
         const bar = toolbarBox()
+        const barBottom = bar?.bottom ?? (compact && !readOnly ? PHONE_TOOLBAR : 0)
         const covered = !!bar && boxes.some((b) => b.left < bar.right && b.right > bar.left && b.top < bar.bottom && b.bottom > bar.top)
         // A frame paints no more than its edge, so it only counts when there is nothing else.
         const shapes = content.filter((e) => e.type !== 'frame')
@@ -467,8 +471,18 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
         const oneFrame = frames.length === 1 && inside.length > 0 && inside.every((e) => e.frameId === frames[0]!.id)
         if (content.length && (blank || (offScreen && (!frames.length || oneFrame)) || (covered && !frames.length))) {
           // Only covered, not cut off: moved out from under the bar at the same zoom.
-          api.scrollToContent(content, { fitToContent: true, viewportZoomFactor: 0.92, animate: false, canvasOffsets: toolbarOffsets(), ...(offScreen ? {} : { maxZoom: zoom.value }) })
+          api.scrollToContent(content, { fitToContent: true, viewportZoomFactor: 0.92, animate: false, canvasOffsets: frames.length ? { top: barBottom + NAME_ROW } : toolbarOffsets(), ...(offScreen ? {} : { maxZoom: zoom.value }) })
+          return
         }
+        // A view that is kept still moves down far enough for the top frame's name and button to be tapped.
+        const short = frames.map((frame) => {
+          const { left, top, right } = onScreen(frame)
+          const nameEnd = Math.min(right, left + (frame.type === 'frame' && frame.name ? frame.name.length : 5) * 9) + NAME_ROW
+          const limit = !bar || (left < bar.right && nameEnd > bar.left) ? barBottom : 0
+          return top > -NAME_ROW && left < width && right > 0 ? limit + NAME_ROW - top : 0
+        })
+        const down = Math.max(0, ...short)
+        if (down) applySceneUpdateWithoutAutoSync(api, { appState: { scrollY: scrollY + down / zoom.value } as never, captureUpdate: CaptureUpdateAction.NEVER })
       }, 0)
     }
     if (api.getSceneElements().length) openedOnContentRef.current = true

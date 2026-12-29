@@ -83,3 +83,24 @@ test.describe('a phone opening on a canvas where little or nothing is on screen'
     await shownRed(page, request, [{ ...elements[0], width: 1100 }, ...elements.slice(1).map(e => ({ ...e, frameId: 'f' }))]);
   });
 });
+
+for (const [screen, use] of [['a phone', { viewport: phone, hasTouch: true, isMobile: true }], ['a narrow desktop', { viewport: { width: 760, height: 800 } }]]) {
+  test.describe(`the top frame's button on ${screen}`, () => {
+    test.use(use);
+
+    test('can be tapped as the canvas opens, clear of the bars', async ({ page, request }) => {
+      await openWith(page, request, [frame('top', 20, 0), filled('a', 60, 60), frame('low', 20, 400)]);
+      const button = page.getByRole('button', { name: 'Open the panel of top' });
+      const reachable = () => button.evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === node;
+      });
+      await expect.poll(reachable).toBe(true);
+      if (use.isMobile) {
+        await page.getByRole('button', { name: 'Edit', exact: true }).tap();
+        await expect(page.getByRole('radio', { name: 'Rectangle', exact: true })).toBeVisible();
+        expect(await reachable()).toBe(true);
+      }
+    });
+  });
+}

@@ -411,7 +411,8 @@ test('a subtext of a shape in a frame is in that frame', async ({ page, request 
   await page.reload();
   await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
-  await page.mouse.click(480, 252);
+  // The view opens moved down, to show the frame's name.
+  await page.mouse.click(480, 284);
   await setSubtext(page, '{key}');
   const sub = (await live(request)).find(e => e.customData?.subtextOf === 'a');
   expect(sub.frameId).toBe('f');
