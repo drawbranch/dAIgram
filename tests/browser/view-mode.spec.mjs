@@ -166,12 +166,12 @@ test('without the clipboard API the text is still copied', async ({ page }) => {
   expect(await page.evaluate(() => window.realClipboard.readText())).toBe('Orders service\nGo, port 8080');
 });
 
-test('a view-only link copies text and has no mode to switch', async ({ browser }) => {
+test('a read-only link copies text and has no mode to switch', async ({ browser }) => {
   const context = await browser.newContext({ extraHTTPHeaders: { 'x-daigram-read-only': '1' }, permissions: ['clipboard-read', 'clipboard-write'] });
   const view = await context.newPage();
   await view.goto('/');
   const box = await settled(view, BLUE);
-  await expect(view.getByText('View only')).toBeVisible();
+  await expect(view.getByText('Read-only')).toBeVisible();
   await expect(view.getByRole('group', { name: 'Mode' })).toHaveCount(0);
   await view.keyboard.press('Alt+r');
   await expect(rectangle(view)).toHaveCount(0);

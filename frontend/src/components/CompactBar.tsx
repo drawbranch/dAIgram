@@ -42,7 +42,7 @@ export function CompactBar(props: Props): JSX.Element {
       <button className={props.panelOpen ? 'btn-primary' : 'btn-secondary'} onClick={props.onPanel} aria-pressed={props.panelOpen} aria-label="Canvases">☰</button>
       <ConnectionStatus connected={props.connected} short />
       {props.connected && props.syncFailed && <span className="status-problem">Not saved</span>}
-      {props.readOnly ? <span className="view-only">View only</span> : (<>
+      {props.readOnly ? <span className="read-only">Read-only</span> : (<>
       <button className={props.locked ? 'btn-secondary' : 'btn-primary'} onClick={props.onLock} aria-pressed={!props.locked}>{props.locked ? 'Edit' : 'Done'}</button>
       <button className={props.commentsOpen ? 'btn-primary' : 'btn-secondary'} onClick={props.onComments} aria-pressed={props.commentsOpen}>
         Comments{props.openComments > 0 ? ` (${props.openComments})` : ''}

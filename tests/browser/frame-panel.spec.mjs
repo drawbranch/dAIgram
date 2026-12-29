@@ -211,7 +211,7 @@ test('a viewer selects a frame by its name, and is offered nothing that writes',
   await view.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], name: 'Acme board' } }));
   await view.route('**/api/nav?canvas=main', route => { asked++; return route.fulfill({ json: { success: true, frames: [] } }); });
   await view.goto('/');
-  await expect(view.getByText('View only')).toBeVisible();
+  await expect(view.getByText('Read-only')).toBeVisible();
   await expect(nameOf(view, 'fr')).toBeVisible();
   const empty = await inside(view, 'fr');
   await view.mouse.click(empty.x, empty.y);

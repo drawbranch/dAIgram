@@ -171,7 +171,7 @@ const copyFromMiddle = async (page, box) => {
   return page.evaluate(() => navigator.clipboard.readText());
 };
 
-test('View shows the styles without the switch, and Copy text gives the label as typed, on a view-only link too', async ({ page, request, browser }) => {
+test('View shows the styles without the switch, and Copy text gives the label as typed, on a read-only link too', async ({ page, request, browser }) => {
   await request.put('/api/elements/a', { data: { richText: true } });
   await page.waitForTimeout(1200);
   const box = await byId(request, 'a');
@@ -186,7 +186,7 @@ test('View shows the styles without the switch, and Copy text gives the label as
   const context = await browser.newContext({ extraHTTPHeaders: { 'x-daigram-read-only': '1' }, permissions: ['clipboard-read', 'clipboard-write'] });
   const view = await context.newPage();
   await view.goto('/');
-  await expect(view.getByText('View only')).toBeVisible();
+  await expect(view.getByText('Read-only')).toBeVisible();
   await view.waitForTimeout(1500);
   expect(await copyFromMiddle(view, box)).toBe(SOURCE);
   await expect(rich(view)).toHaveCount(0);

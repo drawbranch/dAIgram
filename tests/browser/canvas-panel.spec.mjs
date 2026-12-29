@@ -501,7 +501,7 @@ test('a viewer whose link stops working is told so, not that they are signed out
   });
   const socket = await socketControl(page);
   await page.goto('/');
-  await expect(page.getByText('View only')).toBeVisible();
+  await expect(page.getByText('Read-only')).toBeVisible();
   await expect(page.getByRole('img', { name: 'Connected' })).toBeVisible();
   revoked = true;
   socket.refused = true;
