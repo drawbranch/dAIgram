@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ConnectionStatus } from './HeaderStatus'
 import { MenuItems } from './MenuItems'
 import type { NavLink } from '../utils/navLinks'
 import type { MenuItem } from '../utils/fileActions'
@@ -14,6 +15,7 @@ interface Props {
   syncing: boolean
   canSync: boolean
   syncFailed: boolean
+  unsaved: boolean
   menuItems: MenuItem[]
   /** The host's own section, which goes first. */
   hostLinks: NavLink[]
@@ -38,7 +40,8 @@ export function CompactBar(props: Props): JSX.Element {
   return (
     <div className="compact-bar">
       <button className={props.panelOpen ? 'btn-primary' : 'btn-secondary'} onClick={props.onPanel} aria-pressed={props.panelOpen} aria-label="Canvases">☰</button>
-      <span className={`status-dot ${props.connected ? 'status-connected' : 'status-disconnected'}`} role="img" aria-label={props.connected ? 'Connected' : 'Disconnected'} />
+      <ConnectionStatus connected={props.connected} short />
+      {props.connected && props.syncFailed && <span className="status-problem">Not saved</span>}
       {props.readOnly ? <span className="view-only">View only</span> : (<>
       <button className={props.locked ? 'btn-secondary' : 'btn-primary'} onClick={props.onLock} aria-pressed={!props.locked}>{props.locked ? 'Edit' : 'Done'}</button>
       <button className={props.commentsOpen ? 'btn-primary' : 'btn-secondary'} onClick={props.onComments} aria-pressed={props.commentsOpen}>
@@ -47,7 +50,7 @@ export function CompactBar(props: Props): JSX.Element {
       <button className={props.aiOpen ? 'btn-primary' : 'btn-secondary'} onClick={props.onAi} aria-pressed={props.aiOpen}>Chat</button>
       </>)}
       <button className="btn-secondary" onClick={() => setMoreOpen((open) => !open)} aria-expanded={moreOpen} aria-haspopup="menu" aria-label={props.syncFailed ? 'More (not saved)' : 'More'}>
-        ⋯{props.syncFailed && <span className="unsaved-mark" />}
+        ⋯{(props.syncFailed || props.unsaved) && <span className={`unsaved-mark${props.syncFailed ? '' : ' pending'}`} />}
       </button>
       {moreOpen && (
         <>

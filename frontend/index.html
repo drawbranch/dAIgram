@@ -43,7 +43,7 @@
         
         .controls {
             display: flex;
-            gap: 10px;
+            gap: 8px;
             flex-wrap: wrap;
         }
         
@@ -88,13 +88,30 @@
         :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel) .btn-secondary { background-color: var(--ui-button, #6c757d); color: var(--ui-button-ink, white); }
         :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel) .btn-secondary:hover { background-color: var(--ui-button, #545b62); }
 
+        /* Fallbacks only, so a host's --ui-button and --ui-accent still draw these. */
+        .header, .compact-bar { --quiet-hover: rgba(127, 127, 127, 0.14); --quiet-press: rgba(127, 127, 127, 0.26); --quiet-on: rgba(0, 123, 255, 0.15); --quiet-on-ink: #0056b3; }
+        .app[data-theme="dark"] :is(.header, .compact-bar) { --quiet-on: rgba(77, 171, 247, 0.24); --quiet-on-ink: #a5d8ff; }
+        :where(.header, .compact-bar) button { white-space: nowrap; }
+        :where(.header, .compact-bar) .btn-secondary { background-color: var(--ui-button, transparent); color: var(--ui-button-ink, inherit); }
+        :where(.header, .compact-bar) .btn-secondary:hover { background-color: var(--ui-button, var(--quiet-hover)); }
+        :where(.header, .compact-bar) .btn-secondary:disabled { background-color: var(--ui-button, transparent); }
+        :where(.header, .compact-bar) .btn-secondary:active:enabled { background-color: var(--ui-button, var(--quiet-press)); }
+        :where(.header, .compact-bar) .btn-primary { background-color: var(--ui-accent, var(--quiet-on)); color: var(--ui-accent-ink, var(--quiet-on-ink)); }
+        :where(.header, .compact-bar) .btn-primary:hover { background-color: var(--ui-accent, var(--quiet-on)); }
+        :where(.header, .compact-bar) .btn-primary:active { background-color: var(--ui-accent, var(--quiet-press)); }
+        :where(.header, .compact-bar) button:focus-visible { outline: 2px solid var(--ui-accent, #007bff); outline-offset: 2px; }
+
         .status {
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 6px;
+            padding: 0 4px;
             font-size: 14px;
         }
         
+        .status-problem { font-size: 13px; font-weight: 600; white-space: nowrap; color: #c92a2a; }
+        .app[data-theme="dark"] .status-problem { color: #ff8787; }
+
         .status-dot {
             width: 8px;
             height: 8px;
@@ -167,8 +184,8 @@
         .app[data-theme="dark"] .canvas-input { background: var(--ui-card, #2b2b33); color: var(--ui-ink, #e3e3e8); }
 
         .header-left h1 { font-size: 20px; }
-        .host-section { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding-right: 14px; border-right: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da); }
-        .header-left { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+        .host-section { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-right: 6px; padding-right: 14px; border-right: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da); }
+        .header-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .nav-links { display: flex; gap: 12px; font-size: 14px; font-family: var(--ui-font, inherit); }
         .nav-links a { color: var(--ui-link, #007bff); text-decoration: none; padding: var(--ui-link-padding, 0); background: var(--ui-link-background, none); border: var(--ui-link-border, 0 none); border-radius: var(--ui-radius, 4px); box-shadow: var(--ui-link-shadow, none); }
         .nav-links a:hover { text-decoration: underline; }
@@ -201,26 +218,26 @@
             opacity: 0.55;
         }
         
-        /* Sync Controls Styles */
         .sync-controls {
             display: flex;
-            align-items: center;
-            gap: 10px;
+            gap: 6px;
         }
-
-        .btn-loading {
-            position: relative;
-        }
+        .sync-controls > .sync-error, .sync-state { display: flex; align-items: center; }
+        .sync-state { font-size: 13px; opacity: 0.65; }
+        .save-button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 36px; padding: 7px 0; }
+        .save-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+        .save-button .unsaved-mark { position: absolute; top: 3px; right: 3px; }
+        .unsaved-mark { width: 8px; height: 8px; border-radius: 50%; background: #e03131; }
+        .unsaved-mark.pending { background: #f08c00; }
 
         .spinner {
             display: inline-block;
             width: 12px;
             height: 12px;
-            border: 2px solid #ffffff40;
-            border-top: 2px solid #ffffff;
+            border: 2px solid rgba(127, 127, 127, 0.35);
+            border-top: 2px solid currentColor;
             border-radius: 50%;
             animation: spin 1s linear infinite;
-            margin-right: 5px;
         }
 
         @keyframes spin {
@@ -228,21 +245,8 @@
             100% { transform: rotate(360deg); }
         }
 
-        .sync-status {
-            font-size: 12px;
-            min-width: 100px;
-        }
-
         .sync-success {
-            color: #4caf50;
-        }
-
-        .sync-error {
-            color: #f44336;
-        }
-
-        .sync-time {
-            color: #666;
+            color: #2f9e44;
         }
 
         .app[data-theme="dark"] {
@@ -257,10 +261,6 @@
 
         .app[data-theme="dark"] .header h1 {
             color: var(--ui-ink, #e3e3e8);
-        }
-
-        .app[data-theme="dark"] .sync-time {
-            color: #9a9aa5;
         }
 
         .comment-layer {
@@ -703,7 +703,7 @@
         html[data-ui-theme] .app .frame-name-input { border-color: var(--ui-active); background: var(--ui-card); color: var(--ui-ink); }
         html[data-ui-theme] .app .load-bar { background: color-mix(in srgb, var(--ui-active) 15%, transparent); }
         html[data-ui-theme] .app .load-bar::after { background: var(--ui-active); }
-        html[data-ui-theme] .app :is(.sync-time, .dialog-body legend, .dialog-hint, .dialog-preview, .evidence-commit, .evidence-symbol) { color: var(--ui-muted); }
+        html[data-ui-theme] .app :is(.dialog-body legend, .dialog-hint, .dialog-preview, .evidence-commit, .evidence-symbol) { color: var(--ui-muted); }
         html[data-ui-theme] .app :is(.sync-success, .dialog-note) { color: var(--ui-good); }
         html[data-ui-theme] .app :is(.sync-error, .dialog-error, .canvas-error) { color: var(--ui-bad); }
         html[data-ui-theme] .app .dialog-panel { background: var(--ui-surface-colour); }
@@ -713,8 +713,12 @@
         /* Narrow screens (keep in step with COMPACT_QUERY in utils/useMediaQuery.ts). */
         .compact-bar { position: relative; display: flex; align-items: center; gap: 6px; flex: none; padding: max(6px, env(safe-area-inset-top)) 8px 6px; background: var(--ui-surface, #fff); color: var(--ui-ink, inherit); box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
         .compact-bar button { padding: 8px 10px; }
-        .compact-bar .unsaved-mark { display: inline-block; width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; background: #e03131; }
-        .compact-bar .status-dot { flex: none; margin: 0 2px; }
+        /* With words beside the dot, a narrow phone has to keep More on screen. */
+        .compact-bar:has(.status-problem) { gap: 4px; }
+        .compact-bar:has(.status-problem) button { padding: 8px 6px; }
+        .compact-bar .status-problem { font-size: 12px; line-height: 1.1; white-space: normal; }
+        .compact-bar .unsaved-mark { display: inline-block; margin-left: 4px; }
+        .compact-bar .status { padding: 0 2px; }
         .more-backdrop { position: fixed; inset: 0; z-index: 30; }
         .more-menu { position: absolute; top: 100%; right: 8px; z-index: 31; display: flex; flex-direction: column; max-height: calc(100dvh - 70px); overflow-y: auto; min-width: 180px; padding: 6px; border: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da); border-radius: var(--ui-radius-panel, 10px); background: var(--ui-surface, #fff); box-shadow: var(--ui-shadow, 0 6px 20px rgba(0,0,0,0.22)); }
         .more-menu button, .more-menu a { display: block; padding: 12px; border-radius: 6px; background: none; color: var(--ui-ink, #1b1b1f); text-align: left; text-decoration: none; font-size: 15px; }

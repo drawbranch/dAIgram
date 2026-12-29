@@ -32,6 +32,8 @@ Comments sit beside the scene: not in exports, snapshots or undo, and Clear Canv
 
 ## On a phone
 
+In the header a dot shows the connection and the save icon is **Save now**, its tooltip telling when it last saved; an orange mark means changes not yet saved, and a failed save or a lost connection is also written out.
+
 Below 700 px wide the header is one slim row (☰ canvases, connection dot, Edit, Comments, Chat, ⋯ for Save now, Clear canvas and site links). The canvases panel slides over the canvas, and Chat and Comments rise from the bottom and leave the top of the canvas in view. On a touch screen the canvas starts **locked**: you can pan, zoom, read, comment and chat, and a stray touch cannot move a shape, and tapping does not select one. **Edit** unlocks the drawing tools and **Done** locks it again; the choice is kept while you switch canvases. Touch devices are locked in either orientation (a phone turned sideways gets the wide header with the same Edit/Done button), and Clear Canvas is off while locked.
 
 ## Embedding in a host
