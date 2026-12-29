@@ -226,6 +226,17 @@ try {
     assert.equal(JSON.stringify((await find('pin')).points), drawn, 'a shape that did not move redraws nothing');
   });
 
+  await check('moving a whole diagram takes the waypoints of an arrow joined by start and end', async () => {
+    await seed([box('w1', 9000, 0), box('w2', 9400, 0),
+      { id: 'way', type: 'arrow', x: 9060, y: 60, start: { id: 'w1' }, end: { id: 'w2' }, points: [[0, 0], [0, 140], [400, 140], [400, 0]] }]);
+    const path = async () => { const a = await find('way'); return a.points.map(([x, y]) => [Math.round(a.x + x), Math.round(a.y + y)]); };
+    const before = await path();
+    await tool('move_elements', { ids: ['w1', 'w2', 'way'], dx: 2000, dy: 1000 });
+    assert.deepEqual(await path(), before.map(([x, y]) => [x + 2000, y + 1000]));
+    await tool('move_elements', { ids: ['w1', 'w2'], dx: -2000, dy: -1000 });
+    assert.deepEqual(await path(), before, 'the arrow goes with its shapes even unnamed');
+  });
+
   await check('query_elements pages and narrows what it returns; without options it is the plain list', async () => {
     const total = (await scene()).length;
     const page = await tool('query_elements', { limit: 3, offset: 1, fields: ['type', 'x'] });

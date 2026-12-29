@@ -135,6 +135,9 @@ export function extractSceneJsonFromObsidianMd(md: string): string {
   throw new Error('No Drawing block found — not an .excalidraw.md file?');
 }
 
+// The plugin indents the scene, which can make it several times the size a scene may be.
+const MAX_DRAWING_BYTES = MAX_SCENE_BYTES * 6;
+
 // lz-string decompressFromBase64 (pieroxy/lz-string, MIT), inlined to keep
 // the package dependency-free.
 const keyStrBase64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
@@ -162,7 +165,7 @@ function _decompress(
   let outputBytes = 0;
   const push = (chunk: string): void => {
     outputBytes += Buffer.byteLength(chunk);
-    if (outputBytes > MAX_SCENE_BYTES) throw new Error('Decompressed Drawing block exceeds the 10 MiB import limit');
+    if (outputBytes > MAX_DRAWING_BYTES) throw new Error('Decompressed Drawing block exceeds the 60 MiB import limit');
     result.push(chunk);
   };
   const data = { val: getNextValue(0), position: resetValue, index: 1 };
