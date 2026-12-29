@@ -131,7 +131,7 @@ test.describe('a phone turned sideways', () => {
     const rectangle = page.getByRole('radio', { name: 'Rectangle', exact: true });
     await expect(rectangle).toHaveCount(0);
     await page.getByRole('button', { name: 'Edit', exact: true }).tap();
-    await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(rectangle).toBeVisible();
   });
 });
