@@ -29,7 +29,7 @@ Results are JSON on stdout — except `describe` (plain text) and raw-content ou
 | Create elements (batch) | `add elements.json` or `echo '[...]' \| add` or `add --one '{...}'` |
 | Multi-op patch in one call | `apply patch.json` — `{"create":[...],"update":[{"id":"a","set":{...}}],"delete":[...]}` |
 | Read one / query many | `get <id>`, `query [--type t] [--bbox x0,y0,x1,y1] [--filter k=v] [--filter-json '{...}']` |
-| Update / delete | `update <id> --set '{...}'`, `delete <id> [...]` |
+| Update / delete | `update <id> --set '{...}'`, `delete <id> [...]`; `"richText": true` on a shape draws `# `, `- ` and `> ` lines of its label as a heading, bullets and a grey note |
 | Read the current selection | `selection` (selected element IDs and count) |
 | Understand the scene | `describe` (plain-text summary: ids, positions, labels, connections) |
 | See the scene | `screenshot [--out f.png]` (PNG without `--out` → temp file path in JSON; SVG without `--out` → raw SVG) |

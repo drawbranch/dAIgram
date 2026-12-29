@@ -46,6 +46,7 @@ import { touch } from './utils/touch'
 import { TutorialHint } from './components/TutorialHint'
 import { watermarkBox, watermarkSvg } from '../../src/core/watermark'
 import { watermarkPng } from './utils/watermarkPng'
+import { shownScene, storedScene, withRichFitted } from './utils/richText'
 import { actionTarget, groupTargetOf, subtextOf, textBackgroundFill, withSubtext, withSubtextsFollowing, withTextBackground, withTextBackgroundsFollowing } from './utils/textParts'
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
 import { withParticipantsRestored } from './utils/participants'
@@ -397,7 +398,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     }
   }
 
-  const hasUnsaved = (api: ExcalidrawImperativeAPI): boolean => ledgerRef.current.changes(api.getSceneElements() as never) !== null
+  const hasUnsaved = (api: ExcalidrawImperativeAPI): boolean => ledgerRef.current.changes(storedScene(api.getSceneElements()) as never) !== null
 
   const openedOnContentRef = useRef(false)
   const applyServerScene = (
@@ -412,7 +413,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     // Prepare everything before replacing the visible scene. restoreElements()
     // can silently filter elements, so both conversion and API readback need checks.
     let prepared: ExcalidrawElement[] = []
-    const merge = ledgerRef.current.merge(previous as never, remote, {
+    const merge = ledgerRef.current.merge(storedScene(previous) as never, remote, {
       own: opts.own,
       sent: opts.own ? undefined : flightRef.current?.sent,
       prepare: (elements) => (prepared = prepareServerScene(elements.map((e) => cleanElementForExcalidraw(e as never)), opts)) as never
@@ -423,10 +424,11 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
         rememberServerFiles(files)
       }
       if (merge.scene) {
-        applySceneUpdateWithoutAutoSync(api, { elements: merge.scene as never, captureUpdate: CaptureUpdateAction.NEVER })
+        const next = merge.scene as unknown as ExcalidrawElement[]
+        applySceneUpdateWithoutAutoSync(api, { elements: (shownScene(next, api.getAppState().editingTextElement?.id) ?? next) as never, captureUpdate: CaptureUpdateAction.NEVER })
         assertScenePreserved(prepared, api.getSceneElements())
       }
-      merge.commit(api.getSceneElements() as never)
+      merge.commit(storedScene(api.getSceneElements()) as never)
     } catch (error) {
       applySceneUpdateWithoutAutoSync(api, { elements: previous, captureUpdate: CaptureUpdateAction.NEVER })
       throw error
@@ -500,11 +502,12 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   }, [])
 
   const remeasure = (api: ExcalidrawImperativeAPI): void => {
-    const current = api.getSceneElements()
+    const current = storedScene(api.getSceneElements())
     const prepared = prepareServerScene(current, { refreshDimensions: true })
     const relaid = ledgerRef.current.relaying(current as never)
-    applySceneUpdateWithoutAutoSync(api, { elements: withDeleted(prepared as never, api.getSceneElementsIncludingDeleted() as never) as never, captureUpdate: CaptureUpdateAction.NEVER })
-    relaid(api.getSceneElements() as never)
+    const whole = withDeleted(prepared as never, storedScene(api.getSceneElementsIncludingDeleted()) as never) as unknown as ExcalidrawElement[]
+    applySceneUpdateWithoutAutoSync(api, { elements: (shownScene(whole, api.getAppState().editingTextElement?.id) ?? whole) as never, captureUpdate: CaptureUpdateAction.NEVER })
+    relaid(storedScene(api.getSceneElements()) as never)
     if (hasUnsaved(api)) setTimeout(() => scheduleAutoSyncRef.current(), 0)
   }
 
@@ -773,7 +776,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     const { zoom } = api.getAppState()
     const point = toScene(clientX, clientY, box)
     setOpenCommentId(null)
-    setCommentDraft({ point, anchorElementId: elementAt(api.getSceneElements(), point, 8 / zoom.value) })
+    setCommentDraft({ point, anchorElementId: elementAt(storedScene(api.getSceneElements()), point, 8 / zoom.value) })
   }
 
   const focusComment = (id: string | null): void => {
@@ -798,6 +801,19 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
 
   // The press on a locked canvas that may yet be a click; another finger ends it, as it starts a pinch.
   const pressRef = useRef<AbortController | null>(null)
+  // What is copied out of the page takes the labels as they are stored, not hidden under their pieces.
+  const revealedRef = useRef(false)
+  const revealRichSource = (): void => {
+    const api = excalidrawAPIRef.current
+    if (!api || !Object.keys(api.getAppState().selectedElementIds).length || !api.getSceneElements().some((e) => e.customData?.richHidden !== undefined)) return
+    revealedRef.current = true
+    applySceneUpdateWithoutAutoSync(api, { elements: storedScene(api.getSceneElementsIncludingDeleted()), captureUpdate: CaptureUpdateAction.NEVER })
+    setTimeout(() => {
+      revealedRef.current = false
+      const shown = shownScene(api.getSceneElementsIncludingDeleted())
+      if (shown) applySceneUpdateWithoutAutoSync(api, { elements: shown, captureUpdate: CaptureUpdateAction.NEVER })
+    })
+  }
   // Set by a paste for the insert that follows it, which is the next onDuplicate.
   const pastedRef = useRef<readonly ExcalidrawElement[] | null>(null)
   // The diamond whose label is being typed.
@@ -815,7 +831,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     // Eventually: it goes into the same undo step as the text, so that one undo never stops at the sliver.
     if (widened) api.updateScene({ elements: widened, captureUpdate: CaptureUpdateAction.EVENTUALLY })
   }
-  const sceneElements = excalidrawAPI?.getSceneElements() ?? []
+  const sceneElements = storedScene(excalidrawAPI?.getSceneElements() ?? [])
   const frames = listFrames(sceneElements)
   const viewState = excalidrawAPI?.getAppState()
   const actionTargetElement = sceneLoadStatus === 'ready' && viewState ? actionTarget(sceneElements, viewState.selectedElementIds) : undefined
@@ -1285,9 +1301,13 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               if (embedScene && data.format !== 'png') throw new Error('embedScene is only supported for PNG exports')
               const allElements = excalidrawAPI.getSceneElements()
               const wanted = opts.elementIds ? new Set(opts.elementIds) : null
-              const elements = wanted
-                ? allElements.filter(el => wanted.has(el.id) || (el.type === 'text' && (el as any).containerId && wanted.has((el as any).containerId)))
+              // A label and the pieces that draw a rich one go with their shape.
+              const labels = new Set(allElements.filter(el => wanted && el.type === 'text' && (el as any).containerId && wanted.has((el as any).containerId)).map(el => el.id))
+              const chosen = wanted
+                ? allElements.filter(el => wanted.has(el.id) || labels.has(el.id) || labels.has(el.customData?.richPieceOf))
                 : allElements
+              // A picture leaves out the hidden labels; a scene embedded in it keeps them, as that is where the source is.
+              const elements = embedScene ? chosen : chosen.filter(el => el.customData?.richHidden === undefined)
               const exportingFrame = opts.frameId
                 ? (allElements.find(el => el.id === opts.frameId && (el.type === 'frame' || el.type === 'magicframe')) as any) ?? null
                 : null
@@ -1560,7 +1580,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
 
     try {
       // 1. What changed since the server last agreed. A save asked for by hand is sent even when nothing did.
-      const activeElements = api.getSceneElements()
+      const activeElements = storedScene(api.getSceneElements())
       const changes = ledgerRef.current.changes(activeElements as never, !silent)
       if (!changes) return
       console.log(`Syncing ${changes.upserts.length} changed and ${changes.deletes.length} deleted elements to backend`)
@@ -1984,7 +2004,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             // A double-click inside a shape writes the shape's own text, even where the shape is see-through: Excalidraw would
             // put a loose text over it. A shape in a group keeps the group's way, above.
             if (api && target instanceof HTMLCanvasElement && target.classList.contains('interactive') && !api.getAppState().editingTextElement) {
-              const container = containerAt(api.getSceneElements(), toScene(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect()))
+              const container = containerAt(storedScene(api.getSceneElements()), toScene(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect()))
               if (container && container.groupIds.length === 0) {
                 event.preventDefault()
                 event.stopPropagation()
@@ -1999,6 +2019,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             }, 0)
           }}
           onClickCapture={(event) => {
+            if (event.target instanceof Element && event.target.closest('.context-menu :is([data-testid="copy"], [data-testid="cut"], [data-testid="copyAsPng"], [data-testid="copyAsSvg"], [data-testid="addToLibrary"])')) revealRichSource()
             if (event.target instanceof Element && event.target.closest('.context-menu [data-testid="objectsSnapMode"], .context-menu [data-testid="gridMode"]')) snapAsked()
             if (event.target instanceof Element && event.target.closest('.selected-shape-actions button[aria-label="Delete"]') && deleteSelectedFramesRef.current()) {
               event.preventDefault()
@@ -2027,14 +2048,15 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
                   // A click that followed a link has done its work.
                   if (glideEndRef.current) return
                   const point = toScene(up.clientX, up.clientY, box)
-                  const id = named ?? textAt(api.getSceneElements(), point)
+                  // Stored, not shown: a rich label's drawn pieces would pass for loose texts.
+                  const id = named ?? textAt(storedScene(api.getSceneElements()), point)
                   if (id) setCopyAt({ id, point, view: viewKey() })
                 }, 0)
               }, { capture: true, signal: press.signal })
               window.addEventListener('pointercancel', () => press.abort(), { capture: true, signal: press.signal })
             }
             if (api && event.button === 0 && (event.ctrlKey || event.metaKey)) {
-              const link = linkAt(api.getSceneElements(), toScene(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect()))
+              const link = linkAt(storedScene(api.getSceneElements()), toScene(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect()))
               if (followLink(link)) {
                 event.preventDefault()
                 event.stopPropagation()
@@ -2046,7 +2068,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             const onCanvas = event.target instanceof Element && event.target.matches('canvas.interactive')
             if (api && onCanvas && event.button === 0 && event.altKey && !event.ctrlKey && !event.metaKey) {
               const { clientX, clientY } = event
-              const found = evidenceAt(api.getSceneElements(), toScene(clientX, clientY, event.currentTarget.getBoundingClientRect()), 6 / api.getAppState().zoom.value)
+              const found = evidenceAt(storedScene(api.getSceneElements()), toScene(clientX, clientY, event.currentTarget.getBoundingClientRect()), 6 / api.getAppState().zoom.value)
               const url = found ? evidenceUrl(evidenceTemplate, found) : null
               if (url) {
                 const press = new AbortController()
@@ -2076,13 +2098,16 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             // After Excalidraw has applied a resize: a stretched participant keeps its title box and only its lifeline grows.
             setTimeout(() => {
               const api = excalidrawAPIRef.current
-              const restored = api ? withParticipantsRestored(api.getSceneElements()) : null
+              const restored = api ? withParticipantsRestored(storedScene(api.getSceneElements())) : null
               if (api && restored) api.updateScene({ elements: restored, captureUpdate: CaptureUpdateAction.IMMEDIATELY })
             }, 30)
           }}
+          onCopyCapture={revealRichSource}
+          onCutCapture={revealRichSource}
           onKeyDownCapture={(event) => {
             userInteractedRef.current = true
             const mod = event.ctrlKey || event.metaKey
+            if (event.shiftKey && event.altKey && event.code === 'KeyC') revealRichSource()
             if ((event.altKey && !mod && event.code === 'KeyS') || (mod && event.code === 'Quote')) snapAsked()
           }}
           // A file can be dropped, or pasted, on a page that has had no click or key.
@@ -2153,7 +2178,11 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               // A text background is fitted to its text.
               const backed = withTextBackgroundsFollowing(subtexted ?? changedElements) ?? subtexted
               const followed = withShapeLabelsPlaced(backed ?? changedElements, appState.editingTextElement?.id) ?? backed
-              if (followed) excalidrawAPIRef.current?.updateScene({ elements: followed, captureUpdate: CaptureUpdateAction.NEVER })
+              // A rich shape is made high enough for its text once no gesture or typing is under way, then drawn.
+              const editing = appState.editingTextElement?.id
+              const fitted = !locked && sceneLoadStatusRef.current === 'ready' && !isCanvasBusy(appState) ? withRichFitted(followed ?? changedElements) ?? followed : followed
+              const drawn = revealedRef.current ? fitted : shownScene(fitted ?? changedElements, editing) ?? fitted
+              if (drawn) excalidrawAPIRef.current?.updateScene({ elements: drawn, captureUpdate: CaptureUpdateAction.NEVER })
               widenTypedDiamond(changedElements, appState.editingTextElement)
               if (deferredSceneMessagesRef.current.length > 0) void flushDeferredSceneMessages()
               // Excalidraw calls onChange after every re-render, so redraw only when something the overlays depend on
@@ -2218,6 +2247,12 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               locked={locked}
               inPanel={!!panelSlot}
               subtext={isText || !single || isLinear(single) ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
+              rich={single && ['rectangle', 'ellipse', 'diamond'].includes(single.type) ? single.customData?.richText === true : undefined}
+              onRich={(on) => {
+                const { richText: _was, ...rest } = actionable.customData ?? {}
+                const flagged = sceneElements.map((e) => (e.id === actionable.id ? touch(e, { customData: on ? { ...rest, richText: true } : rest }) : e))
+                change(withRichFitted(flagged) ?? flagged)
+              }}
               background={isText ? textBackgroundFill(sceneElements, actionable) ?? null : undefined}
               canvasFill={viewState.viewBackgroundColor}
               described={!!descriptionOf(actionable)}

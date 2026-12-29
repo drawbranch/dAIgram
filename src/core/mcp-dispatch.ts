@@ -46,6 +46,7 @@ import { wrapSceneAsObsidianMd } from './obsidian-md.js';
 import { describeScene } from './describe.js';
 import { compactElement, pageOf } from './compact.js';
 import { checkLayout } from './layout-check.js';
+import { measureRich } from './rich-fit.js';
 import { diffAgainstCanvas, drawDiagram, extractFromCanvas, importMermaid } from './diagram-ops.js';
 import { updateDiagram } from './diagram-update-ops.js';
 import { createContainer } from './container-ops.js';
@@ -102,6 +103,7 @@ const ElementSchema = z.object({
   roundness: z.object({ type: z.number(), value: z.number().optional() }).nullable().optional(),
   fillStyle: z.string().optional(),
   elbowed: z.boolean().optional(),
+  richText: z.boolean().optional(),
   startElementId: z.string().optional(),
   endElementId: z.string().optional(),
   endArrowhead: z.string().optional(),
@@ -645,7 +647,7 @@ export async function callExcalidrawTool(
         const { frame } = z.object({ frame: z.string().optional() }).parse(args ?? {});
         const all = await getElements();
         const scope = frame === undefined ? undefined : (await frameScope(frame)).frame;
-        return json(checkLayout(scope ? all.filter(e => e.id === scope.id || e.frameId === scope.id) : all));
+        return json(checkLayout(scope ? all.filter(e => e.id === scope.id || e.frameId === scope.id) : all, measureRich));
       }
       case 'layout_diagram':
         return json(await drawDiagram(args));

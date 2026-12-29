@@ -9,6 +9,7 @@ import { addFrame, frameScope, growFrame } from './frame-ops.js';
 import type { FrameGrowth } from './frame-ops.js';
 import { listFrames, overlappingFrames } from './frames.js';
 import { arrowEnds, fittedSize } from './layout-check.js';
+import { measureRich } from './rich-fit.js';
 
 /** What the canvas holds after a write, read back from the server: a write that reports success but changed nothing shows here. */
 export async function sceneSummary(): Promise<{ elements: number }> {
@@ -137,7 +138,7 @@ export async function fitToText(ids: readonly string[]): Promise<{ fitted: Array
   for (const id of ids) {
     const shape = all.find(e => e.id === id);
     if (!shape) throw new Error(`Element ${id} not found`);
-    const size = LABELLED.has(shape.type) ? fittedSize(shape, bound.get(id)) : null;
+    const size = LABELLED.has(shape.type) ? fittedSize(shape, bound.get(id), measureRich) : null;
     if (!size) continue;
     const updated = await updateElementStrict({ id, ...size });
     fitted.push({ id, from: { width: shape.width ?? 0, height: shape.height ?? 0 }, to: size });

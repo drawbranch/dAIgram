@@ -1,5 +1,6 @@
 import { serializeAsJSON } from '@excalidraw/excalidraw'
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
+import { storedScene } from './richText'
 
 export interface MenuItem {
   label: string
@@ -25,7 +26,7 @@ export const download = (blob: Blob, name: string): void => {
 
 /** The whole scene, or one frame or some elements of it, with what belongs to them. */
 export function sceneFile(api: ExcalidrawImperativeAPI, only?: readonly string[]): Blob {
-  let elements = api.getSceneElements()
+  let elements = storedScene(api.getSceneElements())
   if (only) {
     const chosen = new Set(only)
     for (const e of elements) if (e.frameId && chosen.has(e.frameId)) chosen.add(e.id)

@@ -16,6 +16,8 @@ interface Props {
   inPanel: boolean
   /** A shape can carry a subtext (its text, empty for none); a text can have a background. The other is undefined. */
   subtext?: string
+  /** Whether a shape's label is drawn as block-style rich text; undefined for what cannot have it. */
+  rich?: boolean
   /** A text background's colour, null for a text with none. */
   background?: string | null
   /** The canvas's own colour, the first choice of background. */
@@ -29,6 +31,7 @@ interface Props {
   onSetLink: (link: string | null) => void
   onSubtext: (text: string) => void
   onBackground: (on: boolean, fill?: string) => void
+  onRich: (on: boolean) => void
 }
 
 /** A smaller line of text under a shape's label: typed here, and set when Enter is pressed or the field is left; empty takes it away. */
@@ -49,7 +52,7 @@ function SubtextField({ value, onCommit }: { value: string; onCommit: (text: str
   )
 }
 
-export function ElementActions({ id, link, frames, locked, inPanel, subtext, background, canvasFill, described, linkable, host, onDescribe, onSetLink, onSubtext, onBackground }: Props): JSX.Element {
+export function ElementActions({ id, link, frames, locked, inPanel, subtext, rich, background, canvasFill, described, linkable, host, onDescribe, onSetLink, onSubtext, onBackground, onRich }: Props): JSX.Element {
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState(link ?? '')
   const [problem, setProblem] = useState('')
@@ -84,9 +87,14 @@ export function ElementActions({ id, link, frames, locked, inPanel, subtext, bac
       )}
     </>
   )
-  const hasText = !locked && (subtext !== undefined || background !== undefined)
+  const hasText = !locked && (subtext !== undefined || rich !== undefined || background !== undefined)
   const textRow = hasText && (
     <>
+      {rich !== undefined && (
+        <label className="element-toggle" title="Start a line with # for a heading, - or * for a bullet, > for a small grey note">
+          <input type="checkbox" checked={rich} onChange={(event) => onRich(event.target.checked)} /> Rich text
+        </label>
+      )}
       {subtext !== undefined && <SubtextField key={id} value={subtext} onCommit={onSubtext} />}
       {background !== undefined && (
         <label className="element-toggle" title="Fill a box behind the text, so it can be read over anything">

@@ -30,6 +30,12 @@ A shape, an arrow or a line can carry a **description**, plain text for what doe
 
 A node or an arrow can carry `evidence`, where it came from and how sure that is: `parsed` (a parser found it), `cited` (a file, its lines and a quote of them) or `inferred` (nothing to check); `daigram evidence check` looks the cited quotes up in the files, from the directory it runs in (`--root <dir>` for another); `POST /api/evidence/check` does the same with files the caller sends (`{"files": {"src/pay.ts": "…"}, "frame"?}`, 10 MB at most). In the page, an element with evidence has a small `</>` badge, which opens a card with the file, lines and quote. With `DAIGRAM_EVIDENCE_URL` set (with `{file}`, `{start}`, `{end}`, `{commit}`, for example `vscode://file//path/to/repo/{file}:{start}`) the card also has an **Open source** button, and Alt/Option+click on a shape or an arrow opens the source directly.
 
+## Rich text
+
+**Rich text** under **Text** in the format panel (off by default) draws one shape's label as blocks. A line that starts with `# ` is a heading, `- ` or `* ` a bullet and `> ` a small grey note with a line at its left; the marker counts only with the space after it, and nothing inside a line is styled. Editing shows the text as typed; the styles return when you finish, and the shape grows to hold them. From the API, CLI or MCP it is `richText: true` on a rectangle, ellipse or diamond.
+
+The stored label and the `.excalidraw` file keep the text with its markers, so plain Excalidraw and Obsidian show exactly that, unstyled. Pictures from daigram show the styles. In the browser, Copy as PNG or SVG of a selection shows the text as typed; Excalidraw's "only selected" export leaves the label out.
+
 ## Link, subtext and text background
 
 Selecting an element adds sections to the end of the format panel at the left: **Link** with **Copy link to this** and **Set link** (a URL or a frame), and **Text** with a **Subtext** field (a smaller, muted line under a shape's label, so `Apollo` can carry `{key}`; it follows the shape and is its own text, which you can also move or edit on the canvas) or, for a text, **Text background** (a snug box behind it, so it stays readable over arrows and shapes; in the canvas colour unless you pick another).

@@ -73,6 +73,7 @@ In the browser, click the badge on **API** to read its description and the `</>`
 
 ## Features
 
+- **Rich text in a box**, switched on per shape: headings, bullets and small notes, while the label stays plain text.
 - **Layout from a description:** flowcharts and architecture with groups, sequence, ER and UML class diagrams, state machines, mind maps, swimlanes, Gantt charts and tables. Mermaid imports too.
 - **Change without redrawing:** add, rename or remove parts while the rest stays put, and compare with an earlier version in colour.
 - **Built-in AI chat** with your own model, including turning a picture of a diagram into an editable one.

@@ -1,5 +1,6 @@
 import type { ServerElement } from '../types.js';
 import { bindingProblems } from './binding-integrity.js';
+import { isRich, layoutRich, type Measure, richLabelOf } from './rich-text.js';
 
 export type IssueKind = 'text-overflow' | 'overlap' | 'arrow-crosses-shape' | 'label-crossed' | 'cramped' | 'oversized' | 'outside-frame' | 'unattached-arrow' | 'detached-arrow' | 'buried-arrow-end' | 'broken-binding' | 'crossing-arrows';
 
@@ -98,6 +99,8 @@ function wrapAt(paragraph: string, length: number): string[] {
   return lines;
 }
 
+const estimateWidth: Measure = (text, fontSize) => text.length * fontSize * CHAR_EM;
+
 function wrappedNeeds(text: string, fontSize: number, width: number): { w: number; h: number } {
   const perLine = Math.max(1, Math.floor(width / (fontSize * CHAR_EM)));
   const lines = text.split('\n').flatMap(paragraph => wrapAt(paragraph, perLine));
@@ -183,7 +186,12 @@ const roomOf = (shape: ServerElement, measured = false): { w: number; h: number 
 };
 
 /** The size a shape's label needs, without padding; null when it has no label. */
-export function labelNeeds(shape: ServerElement, bound?: ServerElement): { w: number; h: number; measured?: boolean } | null {
+export function labelNeeds(shape: ServerElement, bound?: ServerElement, measure: Measure = estimateWidth): { w: number; h: number; measured?: boolean } | null {
+  const rich = isRich(shape) ? richLabelOf(shape, bound) : undefined;
+  if (rich) {
+    const { runs, height } = layoutRich(String(rich.originalText), Number(rich.fontSize), Number(rich.fontFamily), roomOf(shape, true).w, measure);
+    return { w: Math.max(...runs.map(run => run.width)), h: height, measured: true };
+  }
   // A label is a bound text element once the browser has saved it, and `label: { text }` (or `text`) on the shape before.
   const text = String(bound?.text ?? (shape as { label?: { text?: string } }).label?.text ?? shape.text ?? '').trim();
   if (!text || shape.type === 'image') return null;
@@ -198,8 +206,8 @@ export function labelNeeds(shape: ServerElement, bound?: ServerElement): { w: nu
 }
 
 /** The size a shape must grow to so its label fits, or null when it already does (shapes only grow). */
-export function fittedSize(shape: ServerElement, bound?: ServerElement): { width: number; height: number } | null {
-  const needs = labelNeeds(shape, bound);
+export function fittedSize(shape: ServerElement, bound?: ServerElement, measure?: Measure): { width: number; height: number } | null {
+  const needs = labelNeeds(shape, bound, measure);
   if (!needs) return null;
   const share = INSCRIBED[shape.type] ?? 1;
   const grown = (w: number, h: number, measured = false): { width: number; height: number } => ({
@@ -208,7 +216,8 @@ export function fittedSize(shape: ServerElement, bound?: ServerElement): { width
   });
   const size = grown(needs.w, needs.h, needs.measured);
   if (size.width <= (shape.width ?? 0) + 2 && size.height <= (shape.height ?? 0) + 2) return null;
-  if (shape.type !== 'diamond') return size;
+  // A rich label is wrapped to the shape as it is drawn, so it only needs the height.
+  if (shape.type !== 'diamond' || isRich(shape)) return size;
   // A measured label stays as it is until a browser wraps it again, so the shape must hold it that way too.
   return widenedDiamond(shape, bound, (w, h) => {
     const wrapped = grown(w, h);
@@ -238,7 +247,7 @@ const onTimeline = (e?: ServerElement): boolean => ['task', 'milestone'].include
 const isLane = (e: ServerElement): boolean => !!(e.customData?.intent as { lane?: string } | undefined)?.lane;
 
 /** Looks for what makes a diagram hard to read, without drawing it: a pure function of the elements. */
-export function checkLayout(all: readonly ServerElement[]): LayoutReport {
+export function checkLayout(all: readonly ServerElement[], measure?: Measure): LayoutReport {
   const elements = all.filter(e => !e.isDeleted);
   const byId = new Map(elements.map(e => [e.id, e]));
   const issues: LayoutIssue[] = [];
@@ -254,7 +263,7 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
   // 1. A label that does not fit its shape.
   for (const s of shapes) {
     const box = boxOf(s);
-    const needs = labelNeeds(s, boundText.get(s.id));
+    const needs = labelNeeds(s, boundText.get(s.id), measure);
     if (!needs) continue;
     const { w: roomW, h: roomH } = roomOf(s, needs.measured);
     // What a diamond or an ellipse can show of a label is its inscribed part, so that is what is weighed against the label.

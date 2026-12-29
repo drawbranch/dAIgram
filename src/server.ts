@@ -49,6 +49,7 @@ import { writePidFile, removePidFile } from './core/pidfile.js';
 import { isReadOnly, readOnlyAllows, shownFiles, liveElements, viewerMessages } from './core/read-only.js';
 import { applySceneChanges } from './core/scene-merge.js';
 import { convertTextToLabel, normalizePoints } from './core/normalize.js';
+import { fitRichShape, withRichFlag } from './core/rich-fit.js';
 import { pointsFromSize } from './core/expand-elements.js';
 import { renderScene, RenderError, MAX_SCALE, maxDimension } from './core/render/index.js';
 import { cleanWatermark, WATERMARK_MAX_LENGTH } from './core/watermark.js';
@@ -388,6 +389,7 @@ const CreateElementSchema = z.object({
     textAlign: z.enum(['left', 'center', 'right']).optional()
   }).optional(),
   fontSize: z.number().optional(),
+  richText: z.boolean().optional(),
   fontFamily: z.union([z.string(), z.number()]).optional(),
   // Bound-text back-pointer — without it, zod strips containerId on import
   // and re-imported bound labels detach from their containers
@@ -451,6 +453,7 @@ const UpdateElementSchema = z.object({
   opacity: z.number().optional(),
   text: z.string().optional(),
   originalText: z.string().optional(),
+  richText: z.boolean().optional(),
   label: z.object({
     text: z.string(),
     strokeColor: z.string().optional(),
@@ -553,15 +556,16 @@ app.post('/api/elements', (req: Request, res: Response) => {
 
     // Prioritize passed ID (for MCP sync), otherwise generate new ID
     const id = params.id || generateId();
-    const element = withPoints(withLabelFont(convertTextToLabel({
+    const element = withRichFlag(withPoints(withLabelFont(convertTextToLabel({
       id,
       ...params,
       fontFamily: normalizeFontFamily(params.fontFamily),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       version: 1
-    })));
+    }))));
     checkNew([element], canvas.elements);
+    fitRichShape(element, canvas.elements.values());
 
     // Resolve arrow bindings against existing elements
     if (element.type === 'arrow' || element.type === 'line') {
@@ -619,7 +623,7 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
     // Only a text element draws `text`: on anything else it is the label.
     const relabel = updates.text !== undefined && updates.label === undefined && (updates.type ?? existingElement.type) !== EXCALIDRAW_ELEMENT_TYPES.TEXT;
 
-    const updatedElement = withLabelFont({
+    let updatedElement = withLabelFont({
       ...existingElement,
       ...updates,
       ...(relabel ? { text: undefined, label: { ...existingElement.label, text: updates.text! } } : {}),
@@ -628,13 +632,16 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
       version: (existingElement.version || 0) + 1
     });
 
-    // Replaced whole, except what the diagram is read by: `intent`, `evidence` and `description` change only when named, and null removes one.
+    // Replaced whole, except what the diagram is read by and what the shape is drawn by: `intent`, `evidence`, `description`,
+    // `richText` and `richFit` change only when named, and null removes one.
     if (updates.customData) {
-      const { intent, evidence, description } = existingElement.customData ?? {};
-      const next: Record<string, unknown> = { intent, evidence, description, ...(updates.customData as Record<string, unknown>) };
-      for (const key of ['intent', 'evidence', 'description']) if (next[key] == null) delete next[key];
+      const { intent, evidence, description, richText, richFit } = existingElement.customData ?? {};
+      const next: Record<string, unknown> = { intent, evidence, description, richText, richFit, ...(updates.customData as Record<string, unknown>) };
+      for (const key of ['intent', 'evidence', 'description', 'richText', 'richFit']) if (next[key] == null) delete next[key];
       updatedElement.customData = next;
     }
+
+    updatedElement = withRichFlag(updatedElement as ServerElement & { richText?: boolean });
 
     // Keep Excalidraw text source in sync when clients update text via REST.
     // If originalText lags behind text, rendered wrapping/position can drift.
@@ -670,9 +677,15 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
       }
     }
 
+    // A rich shape grows for its label, whether it is the shape that changed or the label itself.
+    const grewForText = fitRichShape(updatedElement, canvas.elements.values());
+    const container = updatedElement.type === 'text' && updatedElement.containerId ? canvas.elements.get(updatedElement.containerId) : undefined;
+    const fittedContainer = container ? { ...container, updatedAt: updatedElement.updatedAt, version: (container.version || 0) + 1 } : undefined;
+    const containerGrew = !!fittedContainer && fitRichShape(fittedContainer, [...canvas.elements.values()].filter(e => e.id !== id).concat(updatedElement));
+
     // Moving/resizing a shape must drag its bound arrows along. Keep the
     // element update and every in-place arrow reroute in one durable mutation.
-    const geometryChanged = ['x', 'y', 'width', 'height']
+    const geometryChanged = grewForText || ['x', 'y', 'width', 'height']
       .some(key => Object.prototype.hasOwnProperty.call(body, key));
     const retargeted = updatedElement.type === 'arrow' || updatedElement.type === 'line';
     if (retargeted) followEnds(updatedElement, body);
@@ -696,9 +709,12 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
           reconciled.push(e);
         }
       }
-      return geometryChanged && updatedElement.type !== 'arrow' && updatedElement.type !== 'line'
+      const rerouted = geometryChanged && updatedElement.type !== 'arrow' && updatedElement.type !== 'line'
         ? rerouteBoundArrows(canvas, existingElement, updatedElement)
         : [];
+      if (!containerGrew) return rerouted;
+      canvas.elements.set(container!.id, fittedContainer!);
+      return [...rerouted, fittedContainer!, ...rerouteBoundArrows(canvas, container!, fittedContainer!)];
     });
 
     // Publish only after the complete mutation has been checkpointed.
@@ -1124,20 +1140,23 @@ app.post('/api/elements/batch', (req: Request, res: Response) => {
       const params = CreateElementSchema.parse(elementData);
       // Prioritize passed ID (for MCP sync), otherwise generate new ID
       const id = params.id || generateId();
-      const element = withPoints(withLabelFont(convertTextToLabel({
+      const element = withRichFlag(withPoints(withLabelFont(convertTextToLabel({
         id,
         ...params,
         fontFamily: normalizeFontFamily(params.fontFamily),
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         version: 1
-      })));
+      }))));
 
       createdElements.push(element);
     });
 
     // A replacement or an import carries a scene as it was, which may hold what a new element may not.
-    if (!replace && overwrite !== true) checkNew(createdElements, canvas.elements);
+    if (!replace && overwrite !== true) {
+      checkNew(createdElements, canvas.elements);
+      createdElements.forEach(el => fitRichShape(el, createdElements));
+    }
 
     // Fully prepare the batch before mutating storage. Replacement imports do
     // not resolve bindings against elements that are about to be discarded.
