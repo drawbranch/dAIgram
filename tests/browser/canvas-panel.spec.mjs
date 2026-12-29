@@ -310,7 +310,7 @@ test('the main canvas is opened at its own address, and works there', async ({ p
     await toggle(page).click();
     await panel(page).getByRole('button', { name: 'Main', exact: true }).click();
     await expect(page).toHaveURL(/\/c\/main$/);
-    await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+    await expect(page.getByRole('img', { name: 'Connected' })).toBeVisible();
     expect(await syncIds(page, request, 'main')).toContain('on-main');
   } finally {
     await remove(request, other.id);
@@ -450,7 +450,7 @@ test('a page whose session ended says so and links to the host\'s sign-in', asyn
   await page.route('**/api/mode', route => (ended ? route.fulfill({ status: 401, json: { success: false } }) : route.continue()));
   const socket = await socketControl(page);
   await page.goto('/');
-  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Connected' })).toBeVisible();
   ended = true;
   socket.refused = true;
   await socket.open.close({ code: 4000 });
@@ -502,7 +502,7 @@ test('a viewer whose link stops working is told so, not that they are signed out
   const socket = await socketControl(page);
   await page.goto('/');
   await expect(page.getByText('View only')).toBeVisible();
-  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Connected' })).toBeVisible();
   revoked = true;
   socket.refused = true;
   const before = socket.attempts;

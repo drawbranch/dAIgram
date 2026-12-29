@@ -8,7 +8,7 @@ async function openWith(page, request, elements) {
   const response = await request.post('/api/elements/sync', { data: { elements } });
   expect(response.ok()).toBeTruthy();
   await page.goto('/');
-  await expect(page.getByText('Connected')).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Connected' })).toBeVisible();
 }
 
 test.describe('a canvas opened with content past the screen', () => {

@@ -127,7 +127,7 @@ test.describe('a phone turned sideways', () => {
 
   test('stays locked and can still be unlocked from the wide header', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+    await expect(page.getByRole('img', { name: 'Connected' })).toBeVisible();
     const rectangle = page.getByRole('radio', { name: 'Rectangle', exact: true });
     await expect(rectangle).toHaveCount(0);
     await page.getByRole('button', { name: 'Edit', exact: true }).tap();
