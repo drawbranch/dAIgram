@@ -83,7 +83,7 @@
         :is(.btn-primary, .btn-secondary):active:not(:disabled) { filter: brightness(0.88); }
         /* The buttons at the head of a panel are bare until pointed at. */
         :where(.ai-head, .dialog-head) .btn-secondary { --quiet-rest: transparent; }
-        :where(.canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel, .element-actions, .tutorial-hint, .more-menu) .btn-secondary:is([aria-pressed="true"], [aria-expanded="true"], [aria-selected="true"]) { background-color: var(--ui-selected, var(--quiet-on)); color: var(--ui-button-ink, var(--quiet-on-ink)); }
+        :where(.canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel, .element-actions, .tutorial-hint, .more-menu) .btn-secondary.btn-secondary:is([aria-pressed="true"], [aria-expanded="true"], [aria-selected="true"]) { background-color: var(--ui-selected, var(--quiet-on)); color: var(--ui-ink, var(--quiet-on-ink)); }
 
         /* The header rests bare; a button that is on is tinted. */
         :where(.header) button { white-space: nowrap; }
@@ -100,7 +100,9 @@
         .app .frame-row.active button:focus-visible { outline-color: currentColor; }
         .app button.danger.danger { color: var(--ui-bad, #c92a2a); }
         .app[data-theme="dark"] button.danger.danger { color: var(--ui-bad, #ff8787); }
-        .app button.btn-primary.danger.danger { background-color: var(--ui-bad, #c92a2a); color: var(--ui-surface-colour, #fff); }
+        /* Red text is not readable on every host's button colour. */
+        .app button.btn-secondary.danger.danger { background-color: var(--ui-card, var(--quiet-rest)); }
+        .app button.btn-primary.danger.danger { background-color: var(--ui-bad, #c92a2a); color: var(--ui-bad-ink, #fff); }
         
         .status {
             display: flex;
@@ -702,8 +704,8 @@
         .menu-heading { margin-top: 4px; padding: 8px 12px 2px; border-top: 1px solid var(--ui-line, #ced4da); font-size: 12px; font-weight: 600; opacity: 0.65; }
 
         /* A chosen colour theme (utils/themes.ts) sets the variables; these reach what has a colour of its own. */
-        html[data-ui-theme] .app { --ui-good: #24692f; --ui-bad: #b00f2c; background-color: var(--ui-surface-colour); color: var(--ui-ink); }
-        html[data-ui-theme] .app[data-theme="dark"] { --ui-good: #8fe0a0; --ui-bad: #ff9aa8; }
+        html[data-ui-theme] .app { --ui-good: #24692f; --ui-bad: #b00f2c; --ui-bad-ink: #fff; background-color: var(--ui-surface-colour); color: var(--ui-ink); }
+        html[data-ui-theme] .app[data-theme="dark"] { --ui-good: #8fe0a0; --ui-bad: #ff9aa8; --ui-bad-ink: #1b1b1f; }
         html[data-ui-theme] .app :is(.element-actions:not(.in-panel), .tutorial-hint, .link-back) { background: var(--ui-card); color: var(--ui-ink); }
         html[data-ui-theme] .app :is(.element-actions:not(.in-panel), .tutorial-hint, .table-controls) .btn-primary { background: var(--ui-accent); color: var(--ui-accent-ink); }
         html[data-ui-theme] .app :is(.element-actions:not(.in-panel), .tutorial-hint, .table-controls) .btn-secondary { background: var(--ui-button); color: var(--ui-button-ink); }
