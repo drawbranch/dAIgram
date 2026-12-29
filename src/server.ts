@@ -48,7 +48,8 @@ import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
 import { writePidFile, removePidFile } from './core/pidfile.js';
 import { isReadOnly, readOnlyAllows, shownFiles, liveElements, viewerMessages } from './core/read-only.js';
 import { applySceneChanges } from './core/scene-merge.js';
-import { convertTextToLabel } from './core/normalize.js';
+import { convertTextToLabel, normalizePoints } from './core/normalize.js';
+import { pointsFromSize } from './core/expand-elements.js';
 import { renderScene, RenderError, MAX_SCALE, maxDimension } from './core/render/index.js';
 import { cleanWatermark, WATERMARK_MAX_LENGTH } from './core/watermark.js';
 import { assertDataUrls, ImageSourceError } from './core/image-sources.js';
@@ -552,14 +553,14 @@ app.post('/api/elements', (req: Request, res: Response) => {
 
     // Prioritize passed ID (for MCP sync), otherwise generate new ID
     const id = params.id || generateId();
-    const element = withLabelFont(convertTextToLabel({
+    const element = withPoints(withLabelFont(convertTextToLabel({
       id,
       ...params,
       fontFamily: normalizeFontFamily(params.fontFamily),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       version: 1
-    }));
+    })));
     checkNew([element], canvas.elements);
 
     // Resolve arrow bindings against existing elements
@@ -684,6 +685,8 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
         const [startId, endId] = arrowEnds(updatedElement);
         if (startId) (updatedElement as any).start ??= { id: startId };
         if (endId) (updatedElement as any).end ??= { id: endId };
+        // The corners of an elbow route are the router's, not waypoints to keep once the arrow changes.
+        if ((existingElement as any).elbowed && updates.points === undefined && (startId || endId)) delete (updatedElement as any).points;
         resolveArrowBindings(canvas, [updatedElement]);
       }
       if (retargeted) {
@@ -967,6 +970,13 @@ function withLabelFont(element: ServerElement): ServerElement {
   };
 }
 
+// An arrow or line given no points and joined to nothing is drawn by its width and height.
+function withPoints(element: ServerElement): ServerElement {
+  const { type, points, start, end } = element as { type: string; points?: unknown; start?: unknown; end?: unknown };
+  if ((type !== 'arrow' && type !== 'line') || points || start || end) return element;
+  return { ...element, points: pointsFromSize(element) } as ServerElement;
+}
+
 // Helper: resolve arrow bindings in a batch
 function resolveArrowBindings(canvas: Canvas, batchElements: ServerElement[], includeExisting = true): void {
   const elementMap = new Map<string, ServerElement>();
@@ -991,37 +1001,47 @@ function resolveArrowBindings(canvas: Canvas, batchElements: ServerElement[], in
     const endEl = endRef ? elementMap.get(endRef.id) : undefined;
 
     // An elbow arrow between two shapes runs at right angles round whatever else is in the way.
-    if ((el as any).elbowed === true && startEl && endEl && routeArrowAround(el, startEl, endEl, elementMap.values())) { routed.push(el); continue; }
+    const elbowed = (el as any).elbowed === true;
+    if (elbowed && startEl && endEl && routeArrowAround(el, startEl, endEl, elementMap.values())) { routed.push(el); continue; }
+
+    // Points between the first and last are the caller's waypoints and stay put; only the ends are anchored again.
+    const given = !elbowed && Array.isArray(el.points) && el.points.length > 2
+      ? normalizePoints(el.points as [number, number][]).map(([px, py]) => ({ x: el.x + px, y: el.y + py }))
+      : null;
+    const waypoints = given?.slice(1, -1) ?? [];
 
     // Calculate arrow path from edge to edge
     const startCenter = startEl
       ? { x: startEl.x + (startEl.width || 0) / 2, y: startEl.y + (startEl.height || 0) / 2 }
-      : { x: el.x, y: el.y };
+      : given?.[0] ?? { x: el.x, y: el.y };
     const endCenter = endEl
       ? { x: endEl.x + (endEl.width || 0) / 2, y: endEl.y + (endEl.height || 0) / 2 }
-      : { x: el.x + 100, y: el.y };
+      : given?.at(-1) ?? { x: el.x + 100, y: el.y };
 
     const GAP = 8;
     const startPt = startEl
-      ? computeEdgePoint(startEl, endCenter.x, endCenter.y)
+      ? computeEdgePoint(startEl, (waypoints[0] ?? endCenter).x, (waypoints[0] ?? endCenter).y)
       : startCenter;
     const endPt = endEl
-      ? computeEdgePoint(endEl, startCenter.x, startCenter.y)
+      ? computeEdgePoint(endEl, (waypoints.at(-1) ?? startCenter).x, (waypoints.at(-1) ?? startCenter).y)
       : endCenter;
 
     // Apply gap: move start point slightly away from source, end point slightly away from target
-    const startDx = endPt.x - startPt.x;
-    const startDy = endPt.y - startPt.y;
+    const startAim = waypoints[0] ?? endPt;
+    const endAim = waypoints.at(-1) ?? startPt;
+    const startDx = startAim.x - startPt.x;
+    const startDy = startAim.y - startPt.y;
     const startDist = Math.sqrt(startDx * startDx + startDy * startDy) || 1;
-    const endDx = startPt.x - endPt.x;
-    const endDy = startPt.y - endPt.y;
+    const endDx = endAim.x - endPt.x;
+    const endDy = endAim.y - endPt.y;
     const endDist = Math.sqrt(endDx * endDx + endDy * endDy) || 1;
 
-    const finalStart = {
+    // An unbound end of a path with waypoints stays exactly where it was put.
+    const finalStart = given && !startEl ? startPt : {
       x: startPt.x + (startDx / startDist) * GAP,
       y: startPt.y + (startDy / startDist) * GAP
     };
-    const finalEnd = {
+    const finalEnd = given && !endEl ? endPt : {
       x: endPt.x + (endDx / endDist) * GAP,
       y: endPt.y + (endDy / endDist) * GAP
     };
@@ -1029,7 +1049,12 @@ function resolveArrowBindings(canvas: Canvas, batchElements: ServerElement[], in
     // Set arrow position and points
     el.x = finalStart.x;
     el.y = finalStart.y;
-    el.points = [[0, 0], [finalEnd.x - finalStart.x, finalEnd.y - finalStart.y]];
+    const points = [finalStart, ...waypoints, finalEnd].map((p): [number, number] => [p.x - finalStart.x, p.y - finalStart.y]);
+    el.points = points;
+    if (given) {
+      const span = (axis: 0 | 1): number => Math.max(...points.map(p => p[axis])) - Math.min(...points.map(p => p[axis]));
+      Object.assign(el, { width: span(0), height: span(1) });
+    }
 
     // Do NOT delete `start` and `end` here.
     // Excalidraw's frontend `convertToExcalidrawElements` method looks for these exact properties
@@ -1091,14 +1116,14 @@ app.post('/api/elements/batch', (req: Request, res: Response) => {
       const params = CreateElementSchema.parse(elementData);
       // Prioritize passed ID (for MCP sync), otherwise generate new ID
       const id = params.id || generateId();
-      const element = withLabelFont(convertTextToLabel({
+      const element = withPoints(withLabelFont(convertTextToLabel({
         id,
         ...params,
         fontFamily: normalizeFontFamily(params.fontFamily),
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         version: 1
-      }));
+      })));
 
       createdElements.push(element);
     });

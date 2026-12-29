@@ -118,6 +118,63 @@ async function checkRestTextIsTheLabel() {
   assert(renamed.body.element.label.text === 'Renamed' && renamed.body.element.label.textAlign === 'left' && !renamed.body.element.text, 'updating a shape\'s text did not relabel it');
 }
 
+// Ported from mcp_excalidraw (4104b33): points between the ends are the caller's.
+async function checkBoundArrowsKeepWaypoints() {
+  await request('/api/elements/clear', { method: 'DELETE' });
+  const box = { type: 'rectangle', y: 0, width: 100, height: 60 };
+  const way = [[0, 0], [0, 140], [400, 140], [400, 0]];
+  const joined = { type: 'arrow', x: 50, y: 60, start: { id: 'a' }, end: { id: 'b' }, points: way };
+  await request('/api/elements/batch', { method: 'POST', ...json({ elements: [
+    { ...box, id: 'a', x: 0 }, { ...box, id: 'b', x: 400 },
+    { ...joined, id: 'way' },
+    { ...joined, id: 'plain', points: [[0, 0], [100, 0]] },
+    { ...joined, id: 'elbow', points: [[0, 0], [100, 0]], elbowed: true },
+    { ...joined, id: 'loose', end: undefined },
+  ] }) });
+  const get = async (id) => (await request(`/api/elements/${id}`)).body.element;
+  const bends = (a) => JSON.stringify(a.points.slice(1, -1).map(([x, y]) => [Math.round(a.x + x), Math.round(a.y + y)]));
+  const kept = JSON.stringify([[50, 200], [450, 200]]);
+
+  const made = await get('way');
+  strict.equal(bends(made), kept);
+  strict.deepEqual([Math.round(made.x), Math.round(made.y)], [50, 68], 'the start should leave the side facing the first waypoint');
+  strict.equal((await get('plain')).points.length, 2);
+  const loose = await get('loose');
+  strict.deepEqual([loose.x + loose.points.at(-1)[0], loose.y + loose.points.at(-1)[1]], [450, 60], 'an unbound end moved');
+
+  await request('/api/elements/b', { method: 'PUT', ...json({ y: 40 }) });
+  strict.equal(bends(await get('way')), kept, 'moving a shape moved the waypoints');
+
+  await request('/api/elements/b', { method: 'PUT', ...json({ x: 400, y: 300 }) });
+  strict.ok((await get('elbow')).points.length > 2, 'expected a route with corners');
+  await request('/api/elements/elbow', { method: 'PUT', ...json({ elbowed: false }) });
+  strict.equal((await get('elbow')).points.length, 2, 'the corners of a route were kept as waypoints');
+}
+
+// Ported from mcp_excalidraw (62ced4f).
+async function checkUnboundLinesKeepTheirSize(callTool) {
+  await request('/api/elements/clear', { method: 'DELETE' });
+  const lines = [
+    { id: 'down', type: 'arrow', x: 100, y: 100, height: 200 },
+    { id: 'diag', type: 'arrow', x: 200, y: 100, width: 300, height: 200 },
+    { id: 'flat', type: 'line', x: 100, y: 350, width: 400, height: 0 },
+  ];
+  const expected = { down: [[0, 0], [0, 200]], diag: [[0, 0], [300, 200]], flat: [[0, 0], [400, 0]] };
+  const check = (list, how) => strict.deepEqual(Object.fromEntries(list.filter(e => e.id in expected).map(e => [e.id, e.points])), expected, how);
+
+  const result = await callTool('batch_create_elements', { elements: lines });
+  strict.ok(!result.isError, JSON.stringify(result.content));
+  check((await request('/api/elements')).body.elements, 'through MCP');
+  await request('/api/elements/clear', { method: 'DELETE' });
+  check((await request('/api/elements/batch', { method: 'POST', ...json({ elements: lines }) })).body.elements, 'batch');
+  await request('/api/elements/clear', { method: 'DELETE' });
+  const one = [];
+  for (const line of lines) one.push((await request('/api/elements', { method: 'POST', ...json(line) })).body.element);
+  check(one, 'one at a time');
+  const { expandElementsForExport } = await import('../dist/core/expand-elements.js');
+  check(expandElementsForExport(lines, { deterministic: true }), 'export of lines that never got points');
+}
+
 async function checkReplaceImportIsAtomic(importScene) {
   await request('/api/elements/clear', { method: 'DELETE' });
   await request('/api/elements', {
@@ -406,6 +463,8 @@ try {
     ['REST text on a shape is its label', checkRestTextIsTheLabel],
     ['MCP queries preserve filter value types', () => checkMcpTypedFilters(callExcalidrawTool)],
     ['replace imports are atomic', () => checkReplaceImportIsAtomic(importScene)],
+    ['bound arrows keep the waypoints they were given', checkBoundArrowsKeepWaypoints],
+    ['unbound lines and arrows keep their width and height', () => checkUnboundLinesKeepTheirSize(callExcalidrawTool)],
     ['sync input is validated before use', checkSyncValidatesBeforeUse],
     ['clear and replace keep the last 3 safety copies', checkClearKeepsSafetyCopies],
     ['an editor\'s changes are merged element by element', checkSyncMergesChanges],

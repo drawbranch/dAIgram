@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { generateId, ServerElement, normalizeFontFamily } from '../types.js';
 import { ALLOWED_EXPORT_DIR } from './config.js';
+import { pointsFromSize } from './expand-elements.js';
 
 // File types MCP tools may read or write (see sanitizeFilePath)
 export const SCENE_FILE_EXTENSIONS = ['.excalidraw', '.json', '.md'] as const;
@@ -113,6 +114,8 @@ export function prepareElement(elementData: ElementInput): ServerElement {
   // For bound arrows without explicit points, set a default
   if ((startElementId || endElementId) && !elementProps.points) {
     (element as any).points = [[0, 0], [100, 0]];
+  } else if ((element.type === 'arrow' || element.type === 'line') && !elementProps.points) {
+    (element as any).points = pointsFromSize(element);
   }
 
   // Convert text to label format for Excalidraw
