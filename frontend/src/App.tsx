@@ -12,6 +12,8 @@ import {
 } from '@excalidraw/excalidraw'
 import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 import { containerAt } from './utils/containerAt'
+import { textAt, textOf } from './utils/textAt'
+import { CopyTextButton } from './components/CopyTextButton'
 import type { ExcalidrawImperativeAPI, LibraryItems } from '@excalidraw/excalidraw/types'
 import type {
   LibraryPersistedData,
@@ -74,7 +76,7 @@ import type { Host } from './utils/navLinks'
 import { useUiTheme } from './utils/themes'
 import { ConnectionStatus, SaveControl } from './components/HeaderStatus'
 import { CompactBar } from './components/CompactBar'
-import { COMPACT_QUERY, MOUSE_QUERY, TOUCH_QUERY, useMediaQuery } from './utils/useMediaQuery'
+import { COMPACT_QUERY, MOUSE_QUERY, useMediaQuery } from './utils/useMediaQuery'
 
 const LIBRARY_STORAGE_KEY = 'daigram-library'
 const SHAPES_ADDED_KEY = 'daigram-library-shapes'
@@ -213,6 +215,8 @@ const frameOffsets = (): { top: number; left: number } => {
 function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, takeElementLink, onSwitch }: AppProps): JSX.Element {
   const locked = userLocked || readOnly
   const [describing, setDescribing] = useState<Describing | null>(null)
+  // Where 'Copy text' was brought up, and the view then: a pan or a zoom puts it away.
+  const [copyAt, setCopyAt] = useState<{ id: string; point: Point; view: string } | null>(null)
   const canvasBase = canvasBaseOf(canvasId)
   const [evidenceTemplate, setEvidenceTemplate] = useState<string | null>(null)
   useEffect(() => {
@@ -225,7 +229,6 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     return () => { current = false }
   }, [canvasBase])
   const compact = useMediaQuery(COMPACT_QUERY)
-  const touchDevice = useMediaQuery(TOUCH_QUERY)
   const hasMouse = useMediaQuery(MOUSE_QUERY)
   const [excalidrawAPI, setExcalidrawAPI] = useState<ExcalidrawAPIRefValue | null>(null)
   // Ref so WS message handlers (captured in stale closures) always see the latest API instance
@@ -793,6 +796,8 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     return state ? { x: (point.x + state.scrollX) * state.zoom.value, y: (point.y + state.scrollY) * state.zoom.value } : point
   }
 
+  // The press on a locked canvas that may yet be a click; another finger ends it, as it starts a pinch.
+  const pressRef = useRef<AbortController | null>(null)
   // Set by a paste for the insert that follows it, which is the next onDuplicate.
   const pastedRef = useRef<readonly ExcalidrawElement[] | null>(null)
   // The diamond whose label is being typed.
@@ -833,7 +838,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     ? sceneElements.filter((e) => viewState.selectedElementIds[e.id] && e.type !== 'frame' && !e.frameId)
     : []
 
-  trackViewRef.current = comments.length > 0 || commentDraft !== null || frames.length > 0 || sceneElements.some((e) => evidenceOf(e) || descriptionOf(e))
+  trackViewRef.current = copyAt !== null || comments.length > 0 || commentDraft !== null || frames.length > 0 || sceneElements.some((e) => evidenceOf(e) || descriptionOf(e))
   anchoredIdsRef.current = new Set(comments.flatMap((c) => (c.anchorElementId ? [c.anchorElementId] : [])))
 
   const updateFrames = (change: (all: readonly ExcalidrawElement[]) => ExcalidrawElement[]): void => {
@@ -878,6 +883,41 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   const selectOnly = (id: string | null): void => {
     excalidrawAPIRef.current?.updateScene({ appState: { selectedElementIds: id ? { [id]: true } : {}, selectedGroupIds: {}, editingGroupId: null }, captureUpdate: CaptureUpdateAction.NEVER })
   }
+
+  const viewKey = (): string => {
+    const { scrollX, scrollY, zoom } = excalidrawAPIRef.current!.getAppState()
+    return [scrollX, scrollY, zoom.value].join('|')
+  }
+  if (copyAt && (!locked || !excalidrawAPI || viewKey() !== copyAt.view)) setCopyAt(null)
+
+  const switchMode = (view: boolean): void => {
+    if (readOnly || view === locked) return
+    if (view) {
+      // A line still being drawn would hang unfinished and unsaved. Enter ends it, as in installArrowAutoFinalize.
+      if (excalidrawAPIRef.current?.getAppState().multiElement) {
+        document.querySelector('.excalidraw canvas.interactive')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      }
+      // A selection would leave its panel over a canvas that nothing else can select on.
+      selectOnly(null)
+      setRenamingFrameId(null)
+    }
+    onLockedChange(view)
+  }
+  const switchModeRef = useRef(switchMode)
+  switchModeRef.current = switchMode
+  // Excalidraw's own key for view mode, which it leaves alone while the page says which mode it is in.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.code !== 'KeyR' || event.repeat) return
+      const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))
+      if (typing || document.querySelector('.dialog-backdrop, [role="alertdialog"], .excalidraw .Dialog')) return
+      event.preventDefault()
+      event.stopPropagation()
+      switchModeRef.current(!locked)
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [locked])
 
   // The views a link left are kept, so Back (or Alt+Left) returns to them one by one.
   const [trail, setTrail] = useState<View[]>([])
@@ -1797,7 +1837,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
           hostLinks={headerLinks}
           navLinks={fileLinks}
           onPanel={toggleCanvasPanel}
-          onLock={() => onLockedChange(!locked)}
+          onLock={() => switchMode(!locked)}
           onComments={toggleComments}
           onAi={toggleAi}
           onSync={() => void syncToBackend()}
@@ -1839,9 +1879,11 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               onSave={() => void syncToBackend()}
             />
 
-            {(touchDevice || locked) && (
-              <button className={locked ? 'btn-secondary' : 'btn-primary'} onClick={() => onLockedChange(!locked)} aria-pressed={!locked}>{locked ? 'Edit' : 'Done'}</button>
-            )}
+            <span className="mode-switch" role="group" aria-label="Mode">
+              {([['View', true, 'Pan, read, comment and chat: nothing moves (Alt+R)'], ['Edit', false, 'Draw and change the canvas (Alt+R)']] as const).map(([name, view, title]) => (
+                <button key={name} className={locked === view ? 'btn-primary' : 'btn-secondary'} onClick={() => switchMode(view)} aria-pressed={locked === view} title={title}>{name}</button>
+              ))}
+            </span>
 
             <button
               className={commentsPanelOpen ? 'btn-primary' : 'btn-secondary'}
@@ -1912,6 +1954,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             onList={listed}
             onSwitch={(id, frameId) => { selectOnOpen = frameId ?? null; void switchCanvas(id, frameId) }}
             frames={{
+              readOnly: locked,
               frames,
               activeId: activeFrame,
               openComments: openCommentsByFrame,
@@ -1966,16 +2009,27 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             userInteractedRef.current = true
             const api = excalidrawAPIRef.current
             // In view mode Excalidraw selects nothing itself: a click (not a pan) on a frame's name selects it, and one elsewhere lets it go.
-            if (api && locked && event.button === 0 && event.target instanceof Element && event.target.matches('canvas.interactive')) {
+            pressRef.current?.abort()
+            setCopyAt(null)
+            if (api && locked && sceneLoadStatus === 'ready' && event.isPrimary && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey && event.target instanceof Element && event.target.matches('canvas.interactive')) {
               const { clientX, clientY, pointerId } = event
+              const box = event.currentTarget.getBoundingClientRect()
               const press = new AbortController()
+              pressRef.current = press
               window.addEventListener('pointerup', (up) => {
                 if (up.pointerId !== pointerId) return
                 press.abort()
                 if (Math.hypot(up.clientX - clientX, up.clientY - clientY) >= 5) return
                 const named = frameNameAt(frames, up.clientX, up.clientY)
-                // After the editor's own handling of the release, which would undo it.
-                if (named || selectedFrame) setTimeout(() => selectOnly(named), 0)
+                // After the editor's own handling of the release, which would undo the selection, and has followed any link.
+                setTimeout(() => {
+                  if (named || selectedFrame) selectOnly(named)
+                  // A click that followed a link has done its work.
+                  if (glideEndRef.current) return
+                  const point = toScene(up.clientX, up.clientY, box)
+                  const id = named ?? textAt(api.getSceneElements(), point)
+                  if (id) setCopyAt({ id, point, view: viewKey() })
+                }, 0)
               }, { capture: true, signal: press.signal })
               window.addEventListener('pointercancel', () => press.abort(), { capture: true, signal: press.signal })
             }
@@ -2235,6 +2289,9 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
           canResize={!!selectedFrame && !!contentsBox(selectedFrame.id)}
         />
         {hostAnswers.dialog}
+        {copyAt && textOf(sceneElements, copyAt.id) && (
+          <CopyTextButton key={`${copyAt.id}:${copyAt.point.x}:${copyAt.point.y}`} at={sceneToLayer(copyAt.point)} text={textOf(sceneElements, copyAt.id)} onDone={() => setCopyAt(null)} />
+        )}
         {!readOnly && <CommentLayer
           comments={comments}
           anchors={comments.length > 0 ? new Map(excalidrawAPI?.getSceneElements().map((e) => [e.id, { x: e.x, y: e.y, width: e.width, height: e.height }]) ?? []) : NO_ANCHORS}
