@@ -6,6 +6,7 @@ const toWire = (message: Message) => ({
   content: message.content.map((block: Block) =>
     block.type === 'text' ? { type: 'text', text: block.text }
     : block.type === 'image' ? { type: 'image', source: { type: 'base64', media_type: block.mediaType, data: block.data } }
+    : block.type === 'document' ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: block.data }, title: block.name }
     : block.type === 'tool_use' ? { type: 'tool_use', id: block.id, name: block.name, input: block.input }
     : { type: 'tool_result', tool_use_id: block.toolUseId, content: block.content, is_error: block.isError ?? false })
 });

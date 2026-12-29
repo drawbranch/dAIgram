@@ -7,11 +7,15 @@ const toWire = (system: string, messages: Message[]) => [
     if (message.role === 'user') {
       const results = message.content.filter(b => b.type === 'tool_result');
       const text = message.content.filter(b => b.type === 'text').map(b => (b as { text: string }).text).join('\n');
-      // Content parts only when there is a picture: some servers accept nothing but a string.
-      const pictures = message.content.flatMap(b => (b.type === 'image' ? [{ type: 'image_url', image_url: { url: `data:${b.mediaType};base64,${b.data}` } }] : []));
+      // Content parts only when there is a picture or a PDF: some servers accept nothing but a string.
+      const attached = message.content.flatMap((b): object[] =>
+        b.type === 'image' ? [{ type: 'image_url', image_url: { url: `data:${b.mediaType};base64,${b.data}` } }]
+        // The name's ending is how the API tells what the file is.
+        : b.type === 'document' ? [{ type: 'file', file: { filename: /\.pdf$/i.test(b.name) ? b.name : `${b.name}.pdf`, file_data: `data:application/pdf;base64,${b.data}` } }]
+        : []);
       return [
         ...results.map(b => ({ role: 'tool', tool_call_id: (b as any).toolUseId, content: (b as any).content })),
-        ...(pictures.length ? [{ role: 'user', content: [...pictures, { type: 'text', text }] }] : text ? [{ role: 'user', content: text }] : [])
+        ...(attached.length ? [{ role: 'user', content: [...attached, { type: 'text', text }] }] : text ? [{ role: 'user', content: text }] : [])
       ];
     }
     const calls = message.content.filter(b => b.type === 'tool_use') as Array<{ id: string; name: string; input: unknown }>;

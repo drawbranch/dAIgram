@@ -664,13 +664,13 @@ test('an attached picture is scaled down, sent once and not kept', async ({ page
   const thumbnail = page.getByRole('img', { name: 'Attached picture' });
   await page.locator('.ai-composer input[type=file]').setInputFiles({ name: 'd.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') });
   await expect(thumbnail).toBeVisible();
-  await page.getByRole('button', { name: 'Remove picture' }).click();
+  await page.getByRole('button', { name: 'Remove attachment' }).click();
   await expect(thumbnail).toBeHidden();
   await expect(send(page)).toBeDisabled();
 
   await give(page, 'drop', data);
   await expect(thumbnail).toBeVisible();
-  await page.getByRole('button', { name: 'Remove picture' }).click();
+  await page.getByRole('button', { name: 'Remove attachment' }).click();
   await give(page, 'paste', data);
   await expect(thumbnail).toBeVisible();
   await send(page).click();
@@ -696,18 +696,77 @@ test('an attached picture is scaled down, sent once and not kept', async ({ page
   expect(ai.runs[1].history[0].text).toContain('A picture was attached');
 });
 
-test('a file that is not a picture is refused, and a run that does not start keeps the picture', async ({ page, request }) => {
+test('a file that cannot be taken is refused, and a run that does not start keeps the picture', async ({ page, request }) => {
   await mockAi(page);
   await page.route('**/api/ai/runs', route => route.fulfill({ status: 409, json: { error: 'A run is already in progress' } }));
   await open(page, request);
   await chat(page).click();
   const input = page.locator('.ai-composer input[type=file]');
-  await input.setInputFiles({ name: 'a.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') });
-  await expect(page.getByRole('log')).toContainText('Attach a PNG, JPEG, WebP or GIF picture.');
+  await input.setInputFiles({ name: 'a.bmp', mimeType: 'image/bmp', buffer: Buffer.from('BM') });
+  await expect(page.getByRole('log')).toContainText('Attach a picture (PNG, JPEG, WebP or GIF), a PDF or a text file.');
   await input.setInputFiles({ name: 'd.png', mimeType: 'image/png', buffer: Buffer.from(await bigPicture(page), 'base64') });
   await send(page).click();
   await expect(page.getByRole('log')).toContainText('A run is already in progress');
   await expect(page.getByRole('img', { name: 'Attached picture' })).toBeVisible();
+});
+
+test('a text file is shown, sent as it is with its message only, and only its name is kept', async ({ page, request }) => {
+  const ai = await mockAi(page, { events: [{ type: 'text', text: 'Drawn.' }, { type: 'done', steps: 1, stopped: false }] });
+  await open(page, request);
+  await chat(page).click();
+  const input = page.locator('.ai-composer input[type=file]');
+  const chip = page.locator('.ai-file');
+  const spec = { name: 'orders.ts', mimeType: 'video/mp2t', buffer: Buffer.from('interface Order { secretColumn: string }') };
+  await input.setInputFiles(spec);
+  await expect(chip).toHaveText('orders.ts');
+  await page.getByRole('button', { name: 'Remove attachment' }).click();
+  await expect(chip).toBeHidden();
+  await expect(send(page)).toBeDisabled();
+  await input.setInputFiles(spec);
+  await send(page).click();
+  await expect(page.getByRole('log')).toContainText('with orders.ts');
+  await expect(chip).toBeHidden();
+  expect(ai.runs[0].message).toBe('Draw this file as a diagram.');
+  expect(ai.runs[0].picture).toBeUndefined();
+  expect(ai.runs[0].file).toEqual({ name: 'orders.ts', data: spec.buffer.toString('base64') });
+  await expect.poll(() => page.evaluate(() => JSON.stringify({ ...localStorage }))).toContain('Drawn.');
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain('secretColumn');
+
+  await message(page).fill('again');
+  await send(page).click();
+  await expect.poll(() => ai.runs.length).toBe(2);
+  expect(ai.runs[1].file).toBeUndefined();
+  expect(ai.runs[1].history[0].text).toContain('A file "orders.ts" was attached');
+});
+
+test('a PDF and a text file can be dropped or pasted, and binaries and oversized files are refused', async ({ page, request }) => {
+  await mockAi(page);
+  await open(page, request);
+  await chat(page).click();
+  const give = (type, name, mime, content, text) => page.evaluate(([type, name, mime, content, text]) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([content], name, { type: mime }));
+    if (text) transfer.setData('text/plain', text);
+    const target = document.querySelector('.ai-composer textarea');
+    target.dispatchEvent(type === 'paste' ? new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }) : new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+  }, [type, name, mime, content, text]);
+  const chip = page.locator('.ai-file');
+  await expect(message(page)).toBeEnabled();
+  await give('drop', 'design.pdf', 'application/pdf', '%PDF-1.7 pages');
+  await expect(chip).toHaveText('design.pdf');
+  await give('paste', 'Makefile', '', 'all:\n\tmake', 'Makefile');
+  await expect(chip).toHaveText('Makefile');
+
+  const input = page.locator('.ai-composer input[type=file]');
+  const log = page.getByRole('log');
+  await input.setInputFiles({ name: 'a.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from([0x50, 0x4b, 3, 4, 20, 0, 6, 0]) });
+  await expect(log).toContainText('Save Word, Excel and other documents as PDF first.');
+  await input.setInputFiles({ name: 'long.txt', mimeType: 'text/plain', buffer: Buffer.from('a'.repeat(100_001)) });
+  await expect(log).toContainText('at most 100,000 characters');
+  await input.setInputFiles({ name: 'big.pdf', mimeType: 'application/pdf', buffer: Buffer.concat([Buffer.from('%PDF-'), Buffer.alloc(5 * 1024 * 1024)]) });
+  await expect(log).toContainText('That PDF is over 5 MB.');
+  // A refused file leaves the one already chosen.
+  await expect(chip).toHaveText('Makefile');
 });
 
 test('pasting text that carries a picture of itself, as spreadsheet cells do, pastes the text', async ({ page, request, context }) => {

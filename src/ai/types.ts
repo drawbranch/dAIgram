@@ -8,9 +8,16 @@ export interface Picture {
   data: string;
 }
 
+export type Attachment =
+  | { kind: 'text'; name: string; text: string }
+  // data: base64
+  | { kind: 'pdf'; name: string; data: string };
+
 export type Block =
   | { type: 'text'; text: string }
   | ({ type: 'image' } & Picture)
+  // A PDF, given to the model as it is.
+  | { type: 'document'; name: string; data: string }
   | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
   | { type: 'tool_result'; toolUseId: string; content: string; isError?: boolean };
 
