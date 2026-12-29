@@ -87,3 +87,14 @@ test('without themes from a host there is no choice of one', async ({ page }) =>
   await expect(page.getByRole('menuitemradio')).toHaveCount(0);
   await expect(page.getByText('Colour theme')).toHaveCount(0);
 });
+
+test('an accent or button offered without its ink gets white text', async ({ page }) => {
+  const bare = { accent: '#0b6e99', button: '#334455' };
+  await offer(page, [{ id: 'bare', name: 'Bare', light: bare, dark: bare }]);
+  await page.context().addCookies([{ name: 'daigram-ui-theme', value: 'bare.light', url: test.info().project.use.baseURL }]);
+  await page.goto('/');
+  const file = page.getByRole('button', { name: 'File', exact: true });
+  await expect(file).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await file.click();
+  await expect(file).toHaveCSS('color', 'rgb(255, 255, 255)');
+});

@@ -91,7 +91,7 @@
         /* Fallbacks only, so a host's --ui-button and --ui-accent still draw these. */
         .header, .compact-bar { --quiet-hover: rgba(127, 127, 127, 0.14); --quiet-press: rgba(127, 127, 127, 0.26); --quiet-on: rgba(0, 123, 255, 0.15); --quiet-on-ink: #0056b3; }
         .app[data-theme="dark"] :is(.header, .compact-bar) { --quiet-on: rgba(77, 171, 247, 0.24); --quiet-on-ink: #a5d8ff; }
-        :where(.header, .compact-bar) button { white-space: nowrap; }
+        :where(.header) button { white-space: nowrap; }
         :where(.header, .compact-bar) .btn-secondary { background-color: var(--ui-button, transparent); color: var(--ui-button-ink, inherit); }
         :where(.header, .compact-bar) .btn-secondary:hover { background-color: var(--ui-button, var(--quiet-hover)); }
         :where(.header, .compact-bar) .btn-secondary:disabled { background-color: var(--ui-button, transparent); }

@@ -135,3 +135,15 @@ test.describe('a phone turned sideways', () => {
     await expect(rectangle).toBeVisible();
   });
 });
+
+test('More stays on a 320 px screen with a two-digit comment count', async ({ page, request }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const made = [];
+  for (let i = 0; i < 12; i++) made.push((await (await request.post('/api/comments', { data: { text: `note ${i}`, x: 100, y: 100 } })).json()).comment.id);
+  await page.goto('/');
+  await ready(page);
+  await expect(page.getByRole('button', { name: 'Comments (12)' })).toBeVisible();
+  const more = await page.getByRole('button', { name: 'More', exact: true }).boundingBox();
+  expect(more.x + more.width).toBeLessThanOrEqual(320);
+  for (const id of made) await request.delete(`/api/comments/${id}`);
+});
