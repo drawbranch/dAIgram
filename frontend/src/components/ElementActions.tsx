@@ -67,7 +67,7 @@ export function ElementActions({ id, link, frames, locked, inPanel, subtext, bac
   const linkRow = (
     <>
       <CopyLinkButton id={id} />
-      {!locked && (linkable || link) && <button className={editing ? 'btn-primary' : 'btn-secondary'} onClick={() => setEditing((open) => !open)} aria-expanded={editing} title="Make this element jump somewhere on Ctrl or Cmd and a click">{link ? 'Change link' : 'Set link'}</button>}
+      {!locked && (linkable || link) && <button className="btn-secondary" onClick={() => setEditing((open) => !open)} aria-expanded={editing} title="Make this element jump somewhere on Ctrl or Cmd and a click">{link ? 'Change link' : 'Set link'}</button>}
       {editing && (
         <form className="element-link-form" onSubmit={(event) => { event.preventDefault(); save() }}>
           <input value={value} onChange={(event) => { setValue(event.target.value); setProblem('') }} placeholder="Paste a link" aria-label="Link" autoFocus />
@@ -77,8 +77,8 @@ export function ElementActions({ id, link, frames, locked, inPanel, subtext, bac
           </select>
           {problem && <span className="dialog-error" role="alert">{problem}</span>}
           <span className="element-link-buttons">
-            <button type="submit" className="btn-primary">Save</button>
-            {link && <button type="button" className="btn-secondary" onClick={() => { onSetLink(null); setEditing(false) }}>Remove</button>}
+            <button type="submit" className="btn-secondary">Save</button>
+            {link && <button type="button" className="btn-secondary danger" onClick={() => { onSetLink(null); setEditing(false) }}>Remove</button>}
           </span>
         </form>
       )}

@@ -1733,7 +1733,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     { label: 'Export & share…', run: () => { setExportFrame(null); setExportOpen(true) }, disabled: !sceneReady },
     { label: 'Find on canvas', run: () => excalidrawAPI && showSearch(excalidrawAPI), disabled: !sceneReady },
     { label: 'Help', run: () => excalidrawAPI && showHelp(excalidrawAPI), disabled: !sceneReady },
-    ...(readOnly ? [] : [{ label: 'Clear canvas', run: () => void clearCanvas(), disabled: !sceneReady || locked }])
+    ...(readOnly ? [] : [{ label: 'Clear canvas', danger: true, run: () => void clearCanvas(), disabled: !sceneReady || locked }])
   ]
   const settingsItems: MenuItem[] = [
     { label: 'Focus on the current frame', run: toggleDim, checked: dimFrames, disabled: frames.length === 0 },

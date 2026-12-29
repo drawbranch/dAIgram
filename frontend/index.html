@@ -65,32 +65,27 @@
         /* "revert" is the browser's own button font, so nothing changes without --ui-font. */
         :where(.header, .compact-bar, .canvas-panel, .ai-drawer) button, :where(.evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel) :is(.btn-primary, .btn-secondary), :where(.dialog-head) strong, .more-menu a { font-family: var(--ui-font, revert); }
 
-        .btn-primary {
-            background-color: #007bff;
-            color: white;
-        }
-        
-        .btn-primary:hover {
-            background-color: #0056b3;
-        }
-        
-        .btn-secondary {
-            background-color: #6c757d;
-            color: white;
-        }
-        
-        .btn-secondary:hover {
-            background-color: #545b62;
-        }
-        
+        /* One filled button for a panel's main action, the rest quiet. Fallbacks only, so a host's --ui-button, --ui-accent and --ui-selected still draw them. */
+        .app { --quiet-rest: rgba(127, 127, 127, 0.13); --quiet-hover: rgba(127, 127, 127, 0.22); --quiet-press: rgba(127, 127, 127, 0.34); --quiet-on: rgba(0, 123, 255, 0.15); --quiet-on-ink: #0056b3; }
+        .app[data-theme="dark"] { --quiet-on: rgba(77, 171, 247, 0.24); --quiet-on-ink: #a5d8ff; }
+        .btn-primary { background-color: #007bff; color: white; }
+        .btn-primary:hover { background-color: #0056b3; }
+        .btn-secondary { background-color: var(--quiet-rest); color: inherit; }
+        .btn-secondary:hover:not(:disabled) { background-color: var(--quiet-hover); }
+        .btn-secondary:active:not(:disabled) { background-color: var(--quiet-press); }
         :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel) .btn-primary { background-color: var(--ui-accent, #007bff); color: var(--ui-accent-ink, white); }
         :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel) .btn-primary:hover { background-color: var(--ui-accent, #0056b3); }
-        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel) .btn-secondary { background-color: var(--ui-button, #6c757d); color: var(--ui-button-ink, white); }
-        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel) .btn-secondary:hover { background-color: var(--ui-button, #545b62); }
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel) .btn-secondary { background-color: var(--ui-button, var(--quiet-rest)); color: var(--ui-button-ink, inherit); }
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel) .btn-secondary:hover:not(:disabled) { background-color: var(--ui-button, var(--quiet-hover)); }
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel) .btn-secondary:active:not(:disabled) { background-color: var(--ui-button, var(--quiet-press)); }
+        /* A filter shows hover and press whatever colour a host or a theme gives. */
+        .btn-primary:hover:not(:disabled) { filter: brightness(0.94); }
+        :is(.btn-primary, .btn-secondary):active:not(:disabled) { filter: brightness(0.88); }
+        /* The buttons at the head of a panel are bare until pointed at. */
+        :where(.ai-head, .dialog-head) .btn-secondary { --quiet-rest: transparent; }
+        :where(.canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel, .element-actions, .tutorial-hint, .more-menu) .btn-secondary:is([aria-pressed="true"], [aria-expanded="true"], [aria-selected="true"]) { background-color: var(--ui-selected, var(--quiet-on)); color: var(--ui-button-ink, var(--quiet-on-ink)); }
 
-        /* Fallbacks only, so a host's --ui-button and --ui-accent still draw these. */
-        .header, .compact-bar { --quiet-hover: rgba(127, 127, 127, 0.14); --quiet-press: rgba(127, 127, 127, 0.26); --quiet-on: rgba(0, 123, 255, 0.15); --quiet-on-ink: #0056b3; }
-        .app[data-theme="dark"] :is(.header, .compact-bar) { --quiet-on: rgba(77, 171, 247, 0.24); --quiet-on-ink: #a5d8ff; }
+        /* The header rests bare; a button that is on is tinted. */
         :where(.header) button { white-space: nowrap; }
         :where(.header, .compact-bar) .btn-secondary { background-color: var(--ui-button, transparent); color: var(--ui-button-ink, inherit); }
         :where(.header, .compact-bar) .btn-secondary:hover { background-color: var(--ui-button, var(--quiet-hover)); }
@@ -99,8 +94,14 @@
         :where(.header, .compact-bar) .btn-primary { background-color: var(--ui-accent, var(--quiet-on)); color: var(--ui-accent-ink, var(--quiet-on-ink)); }
         :where(.header, .compact-bar) .btn-primary:hover { background-color: var(--ui-accent, var(--quiet-on)); }
         :where(.header, .compact-bar) .btn-primary:active { background-color: var(--ui-accent, var(--quiet-press)); }
-        :where(.header, .compact-bar) button:focus-visible { outline: 2px solid var(--ui-accent, #007bff); outline-offset: 2px; }
-
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble, .dialog, .frame-panel, .element-actions, .tutorial-hint, .more-menu) :is(button, a):focus-visible { outline: 2px solid var(--ui-accent, #007bff); outline-offset: 2px; }
+        /* Rows fill boxes that clip, so their ring is drawn inside. */
+        .app :is(.canvas-row, .canvas-menu, .canvas-folder, .frame-row, .more-menu, .canvas-panel-head) :is(button, a):focus-visible, .app :is(.canvas-folder, .comment-item):focus-visible { outline: 2px solid var(--ui-accent, #007bff); outline-offset: -2px; }
+        .app .frame-row.active button:focus-visible { outline-color: currentColor; }
+        .app button.danger.danger { color: var(--ui-bad, #c92a2a); }
+        .app[data-theme="dark"] button.danger.danger { color: var(--ui-bad, #ff8787); }
+        .app button.btn-primary.danger.danger { background-color: var(--ui-bad, #c92a2a); color: var(--ui-surface-colour, #fff); }
+        
         .status {
             display: flex;
             align-items: center;
@@ -171,7 +172,8 @@
         :is(.canvas-list, .frame-list) button { font-family: var(--ui-text-font, var(--ui-font, revert)); }
         .canvas-menu { display: flex; flex-direction: column; margin: 2px 0 4px 8px; border: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da); border-radius: var(--ui-radius, 6px); background: var(--ui-card, #fff); overflow: hidden; }
         .canvas-menu button { background: none; border: 0; color: inherit; text-align: left; padding: 6px 10px; font-size: 13px; cursor: pointer; }
-        .canvas-menu button:hover, .canvas-folder:hover, .canvas-name:hover, .canvas-more:hover { background: rgba(0, 0, 0, 0.06); }
+        :is(.canvas-menu button, .canvas-folder, .canvas-name, .canvas-more):hover { background: var(--quiet-hover); }
+        :is(.canvas-menu button, .canvas-folder, .canvas-name, .canvas-more):active { background: var(--quiet-press); }
         .canvas-folder { display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: 0; color: inherit; text-align: left; padding: 6px 2px; cursor: pointer; font-size: 13px; font-weight: 600; }
         .canvas-folder span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .canvas-folder svg { flex: none; }
@@ -514,6 +516,7 @@
         }
 
         .comment-item:hover { background: var(--ui-selected, #e9ecef); }
+        .comment-item:active { filter: brightness(0.94); }
         .comment-item.resolved { opacity: 0.6; }
         .comment-item-number { flex: none; font-weight: 700; }
         .comment-item-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -577,9 +580,6 @@
         .element-actions.in-panel { position: static; width: auto; padding: 0; background: none; box-shadow: none; gap: 8px; }
         .element-actions.in-panel h3:not(:first-child) { margin-top: 10px; }
         .element-actions.in-panel button, .element-actions.in-panel input, .element-actions.in-panel select { padding: 6px 8px; font-size: 13px; border-radius: 6px; }
-        .element-actions.in-panel .btn-secondary { background: var(--button-gray-1, #f1f3f5); color: var(--text-primary-color, #1b1b1f); border: 0; }
-        .element-actions.in-panel .btn-secondary:hover { background: var(--button-gray-2, #e9ecef); }
-        .element-actions.in-panel .btn-secondary:disabled { opacity: 0.45; cursor: default; }
         .element-actions.in-panel .btn-primary { background: var(--ui-accent, var(--color-primary, #6965db)); color: var(--ui-accent-ink, #fff); border: 0; }
         .dialog-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.4); }
         .dialog { display: flex; flex-direction: column; width: min(560px, 100%); max-height: min(720px, 100%); border: var(--ui-line-width, 0px) solid var(--ui-line, transparent); border-radius: var(--ui-radius-panel, 12px); background: var(--ui-surface, #fff); color: var(--ui-ink, #1b1b1f); box-shadow: var(--ui-shadow, 0 12px 40px rgba(0,0,0,0.3)); overflow: hidden; }
@@ -616,7 +616,9 @@
         .app[data-theme="dark"] .dialog-field input, .app[data-theme="dark"] .dialog-field textarea, .app[data-theme="dark"] .dialog-body select { background: var(--ui-card, #1f1f25); color: var(--ui-ink, #e3e3e8); border-color: var(--ui-line, #4a4a55); }
         .app[data-theme="dark"] .dialog-body select:disabled { color: #83838f; }
         .table-controls { position: absolute; z-index: 4; display: flex; gap: 4px; transform: translate(-50%, 8px); pointer-events: auto; }
-        .table-controls button { width: 28px; height: 28px; padding: 0; line-height: 1; font-size: 18px; }
+        .table-controls button { width: 28px; height: 28px; padding: 0; line-height: 1; font-size: 18px; border: 1px solid #ced4da; }
+        .table-controls .btn-secondary, .table-controls .btn-secondary:hover:not(:disabled), .table-controls .btn-secondary:active:not(:disabled) { background: #fff; color: #343a40; }
+        .app[data-theme="dark"] .table-controls button { background: #2b2b33; color: #e3e3e8; border-color: #4a4a55; }
         .frame-dim-layer {
             position: absolute;
             inset: 0;
@@ -657,6 +659,8 @@
 
         .frame-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0; }
         .frame-add { padding: 5px 10px; font-size: 13px; background: transparent; color: inherit; border: 1px dashed #adb5bd; border-radius: 6px; cursor: pointer; }
+        .frame-add:hover { background: var(--quiet-hover); }
+        .frame-add:active { background: var(--quiet-press); }
 
         .frame-name-input {
             box-sizing: border-box;
@@ -727,6 +731,8 @@
         .more-menu { position: absolute; top: 100%; right: 8px; z-index: 31; display: flex; flex-direction: column; max-height: calc(100dvh - 70px); overflow-y: auto; min-width: 180px; padding: 6px; border: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da); border-radius: var(--ui-radius-panel, 10px); background: var(--ui-surface, #fff); box-shadow: var(--ui-shadow, 0 6px 20px rgba(0,0,0,0.22)); }
         .more-menu button, .more-menu a { display: block; padding: 12px; border-radius: 6px; background: none; color: var(--ui-ink, #1b1b1f); text-align: left; text-decoration: none; font-size: 15px; }
         .more-menu button:disabled { opacity: 0.45; }
+        .more-menu button:hover:not(:disabled), .more-menu a:hover { background: var(--quiet-hover); }
+        .more-menu button:active:not(:disabled), .more-menu a:active { background: var(--quiet-press); }
         .more-menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid #ced4da; }
         .app[data-theme="dark"] .more-menu hr { border-top-color: #4a4a55; }
         .file-menu { position: relative; }

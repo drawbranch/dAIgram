@@ -75,7 +75,7 @@ export function AiConnect({ status, source, own, mcpUrl, onSource, onOwn, onDone
       {mineSelected && own && !editing && (
         <div className="ai-connect-row">
           <button className="btn-secondary" onClick={() => setEditing(true)}>Change key</button>
-          <button className="btn-secondary" onClick={() => { onOwn(null); pick(PRESETS[0]!.id); setApiKey(''); setModel(''); setWantMine(false); if (source === 'mine') onSource('server') }}>Remove key</button>
+          <button className="btn-secondary danger" onClick={() => { onOwn(null); pick(PRESETS[0]!.id); setApiKey(''); setModel(''); setWantMine(false); if (source === 'mine') onSource('server') }}>Remove key</button>
         </div>
       )}
 
@@ -98,7 +98,7 @@ export function AiConnect({ status, source, own, mcpUrl, onSource, onOwn, onDone
             <input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} autoComplete="off" />
           </label>
           {!complete && (model || apiKey) && <small>Use plain letters, digits and symbols, with no spaces or line breaks.</small>}
-          <button className="btn-primary" disabled={!complete}>Use this key</button>
+          <button className="btn-secondary" disabled={!complete}>Use this key</button>
         </form>
       )}
 
