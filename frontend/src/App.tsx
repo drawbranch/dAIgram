@@ -72,6 +72,7 @@ import type { MenuItem } from './utils/fileActions'
 import { CanvasPanel } from './components/CanvasPanel'
 import type { Host } from './utils/navLinks'
 import { useUiTheme } from './utils/themes'
+import { ConnectionStatus, SaveControl } from './components/HeaderStatus'
 import { CompactBar } from './components/CompactBar'
 import { COMPACT_QUERY, MOUSE_QUERY, TOUCH_QUERY, useMediaQuery } from './utils/useMediaQuery'
 
@@ -199,10 +200,13 @@ interface AppProps {
 let selectOnOpen: string | null = null
 
 // A frame's name sits above it, with the button that opens its panel.
+const NAME_ROW = 32
+// A phone opens locked, and Edit then floats the toolbar over the top of the canvas.
+const PHONE_TOOLBAR = 56
 const frameOffsets = (): { top: number; left: number } => {
   const canvas = document.querySelector('.excalidraw canvas.interactive')?.getBoundingClientRect()
   const panel = document.querySelector('.excalidraw .selected-shape-actions .panelColumn')?.getBoundingClientRect()
-  return { top: toolbarOffsets().top + 32, left: canvas && panel?.width ? Math.round(panel.right - canvas.left) : 0 }
+  return { top: toolbarOffsets().top + NAME_ROW, left: canvas && panel?.width ? Math.round(panel.right - canvas.left) : 0 }
 }
 
 // One instance per canvas (see Root.tsx): its timers and requests in flight belong to the canvas it was made for.
@@ -284,6 +288,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   const [canvasName, setCanvasName] = useState('')
   const [runsDone, setRunsDone] = useState(0)
   const [lastSyncTime, setLastSyncTime] = useState<Date | null>(null)
+  const [unsaved, setUnsaved] = useState(false)
   const autoSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const scheduleAutoSyncRef = useRef<() => void>(() => {})
   const syncInFlightRef = useRef<boolean>(false)
@@ -428,7 +433,10 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     // The caller cancelled the pending sync and this update's own onChange is suppressed.
     if (hasUnsaved(api)) setTimeout(() => scheduleAutoSyncRef.current(), 0)
     // After a failed save the server's news can leave nothing to send, and no save would then clear the mark.
-    else setSyncStatus((status) => (status === 'error' ? 'idle' : status))
+    else {
+      setUnsaved(false)
+      setSyncStatus((status) => (status === 'error' ? 'idle' : status))
+    }
     const link = takeElementLink()
     if (link) {
       // Put the link back so the address bar still shows it
@@ -438,7 +446,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
       // A frame is fitted to the view, once the editor is out of view mode and has its toolbar.
       if (target?.type === 'frame') setTimeout(() => api.scrollToContent(target, { fitToViewport: true, viewportZoomFactor: 0.92, animate: false, canvasOffsets: frameOffsets() }), 100)
       else api.scrollToContent(link, { animate: false })
-    } else if (!openedOnContentRef.current) {
+    } else if (!openedOnContentRef.current && !opts.own) {
       // After the render this load causes: until then the editor is in view mode and has no toolbar.
       setTimeout(() => {
         // Content past the screen or behind the toolbar on first open reads as cut off. Frames keep their own view, unless it would show
@@ -453,6 +461,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
         const boxes = content.map(onScreen)
         const offScreen = boxes.some((b) => b.left < 0 || b.top < 0 || b.right > width || b.bottom > height)
         const bar = toolbarBox()
+        const barBottom = bar?.bottom ?? (compact && !readOnly ? PHONE_TOOLBAR : 0)
         const covered = !!bar && boxes.some((b) => b.left < bar.right && b.right > bar.left && b.top < bar.bottom && b.bottom > bar.top)
         // A frame paints no more than its edge, so it only counts when there is nothing else.
         const shapes = content.filter((e) => e.type !== 'frame')
@@ -462,8 +471,18 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
         const oneFrame = frames.length === 1 && inside.length > 0 && inside.every((e) => e.frameId === frames[0]!.id)
         if (content.length && (blank || (offScreen && (!frames.length || oneFrame)) || (covered && !frames.length))) {
           // Only covered, not cut off: moved out from under the bar at the same zoom.
-          api.scrollToContent(content, { fitToContent: true, viewportZoomFactor: 0.92, animate: false, canvasOffsets: toolbarOffsets(), ...(offScreen ? {} : { maxZoom: zoom.value }) })
+          api.scrollToContent(content, { fitToContent: true, viewportZoomFactor: 0.92, animate: false, canvasOffsets: frames.length ? { top: barBottom + NAME_ROW } : toolbarOffsets(), ...(offScreen ? {} : { maxZoom: zoom.value }) })
+          return
         }
+        // A view that is kept still moves down far enough for the top frame's name and button to be tapped.
+        const short = frames.map((frame) => {
+          const { left, top, right } = onScreen(frame)
+          const nameEnd = Math.min(right, left + (frame.type === 'frame' && frame.name ? frame.name.length : 5) * 9) + NAME_ROW
+          const limit = !bar || (left < bar.right && nameEnd > bar.left) ? barBottom : 0
+          return top > -NAME_ROW && left < width && right > 0 ? limit + NAME_ROW - top : 0
+        })
+        const down = Math.max(0, ...short)
+        if (down) applySceneUpdateWithoutAutoSync(api, { appState: { scrollY: scrollY + down / zoom.value } as never, captureUpdate: CaptureUpdateAction.NEVER })
       }, 0)
     }
     if (api.getSceneElements().length) openedOnContentRef.current = true
@@ -1577,6 +1596,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     } finally {
       flightRef.current = null
       syncInFlightRef.current = false
+      setUnsaved(hasUnsaved(api))
       // Edits made while it was on its way. A failed save waits for the next change instead of repeating itself.
       if (saved) setTimeout(() => scheduleAutoSyncRef.current(), 0)
     }
@@ -1592,7 +1612,9 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     if (suppressAutoSyncCountRef.current > 0 || canvasBusy()) {
       return
     }
-    if (!hasUnsaved(excalidrawAPI)) {
+    const dirty = hasUnsaved(excalidrawAPI)
+    setUnsaved(dirty)
+    if (!dirty) {
       return
     }
     if (autoSyncTimerRef.current) {
@@ -1770,6 +1792,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
           syncing={syncStatus === 'syncing'}
           canSync={syncStatus !== 'syncing' && sceneReady}
           syncFailed={syncStatus === 'error'}
+          unsaved={unsaved}
           menuItems={[...fileItems, ...settingsItems, ...(readOnly ? [] : [{ label: 'Feedback…', run: () => setFeedbackOpen(true) }])]}
           hostLinks={headerLinks}
           navLinks={fileLinks}
@@ -1805,38 +1828,16 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
           </div>
           <div className="controls">
             {readOnly && <span className="view-only">View only</span>}
-            <div className="status">
-              <div className={`status-dot ${isConnected ? 'status-connected' : 'status-disconnected'}`}></div>
-              <span>{isConnected ? 'Connected' : 'Disconnected'}</span>
-            </div>
+            <ConnectionStatus connected={isConnected} />
 
             {!readOnly && (<>
-            {/* Sync Controls */}
-            <div className="sync-controls">
-              <button
-                className={`btn-primary ${syncStatus === 'syncing' ? 'btn-loading' : ''}`}
-                onClick={() => void syncToBackend()}
-                disabled={syncStatus === 'syncing' || !excalidrawAPI || !isConnected || sceneLoadStatus !== 'ready'}
-              >
-                {syncStatus === 'syncing' && <span className="spinner"></span>}
-                {syncStatus === 'syncing' ? 'Saving...' : 'Save now'}
-              </button>
-
-              {/* Sync Status */}
-              <div className="sync-status">
-                {syncStatus === 'success' && (
-                  <span className="sync-success">✅ Saved</span>
-                )}
-                {syncStatus === 'error' && (
-                  <span className="sync-error">❌ Not saved</span>
-                )}
-                {lastSyncTime && syncStatus === 'idle' && (
-                  <span className="sync-time">
-                    Saved {formatSyncTime(lastSyncTime)}
-                  </span>
-                )}
-              </div>
-            </div>
+            <SaveControl
+              status={syncStatus}
+              unsaved={unsaved}
+              savedAt={formatSyncTime(lastSyncTime)}
+              disabled={syncStatus === 'syncing' || !excalidrawAPI || !isConnected || sceneLoadStatus !== 'ready'}
+              onSave={() => void syncToBackend()}
+            />
 
             {(touchDevice || locked) && (
               <button className={locked ? 'btn-secondary' : 'btn-primary'} onClick={() => onLockedChange(!locked)} aria-pressed={!locked}>{locked ? 'Edit' : 'Done'}</button>

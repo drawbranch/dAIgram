@@ -104,11 +104,12 @@ export async function moveElements(ids: readonly string[], dx: number, dy: numbe
   const all = await getElements();
   const named = withCompanions(all, ids);
   const going = new Set(named.map(e => e.id));
-  // The server follows a joined arrow when its shapes move. One a browser saved whose two shapes both go is moved whole, after
-  // them, so that its bends go too; it goes even if it was not named, and so does its label. Its size, points and pins are
-  // sent as they were, because the server changed them while following each shape.
-  type Joins = ServerElement & { startBinding?: { elementId?: string } | null; endBinding?: { elementId?: string } | null; start?: unknown; end?: unknown; points?: unknown; fixedSegments?: unknown };
-  const whole = (all as Joins[]).filter(e => e.type === 'arrow' && !e.start && !e.end && [e.startBinding, e.endBinding].every(b => b?.elementId && going.has(b.elementId)));
+  // A joined arrow whose two shapes both go is moved whole, after them, with its bends; an elbow one with `start`/`end` is
+  // left to routing. Size, points and pins are sent as they were: the server changed them while following each shape.
+  type Joins = ServerElement & { startBinding?: { elementId?: string } | null; endBinding?: { elementId?: string } | null; start?: { id?: string }; end?: { id?: string }; elbowed?: boolean; points?: unknown; fixedSegments?: unknown };
+  const goes = (id: string | undefined): boolean => !!id && going.has(id);
+  const whole = (all as Joins[]).filter(e => (e.type === 'arrow' || e.type === 'line') && !(e.elbowed && (e.start || e.end))
+    && arrowEnds(e).every(goes));
   const unnamed = new Set(whole.filter(a => !going.has(a.id)).map(a => a.id));
   const labels = all.filter(e => e.type === 'text' && e.containerId && unnamed.has(e.containerId) && !going.has(e.id));
   const moved: string[] = [];

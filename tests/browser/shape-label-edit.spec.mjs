@@ -21,7 +21,7 @@ async function open(page, request) {
   await request.delete('/api/elements/clear');
   await draw(request);
   await page.goto('/');
-  await expect(page.getByText('Connected')).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Connected' })).toBeVisible();
 }
 
 const painted = async (page, color) => {
@@ -63,7 +63,7 @@ test.describe('double-clicking inside a see-through shape', () => {
       { id: 'oval', type: 'ellipse', x: 750, y: 300, width: 240, height: 160, backgroundColor: 'transparent', strokeColor: '#2f9e44' }
     ] } })).ok()).toBeTruthy();
     await page.goto('/');
-    await expect(page.getByText('Connected')).toBeVisible();
+    await expect(page.getByRole('img', { name: 'Connected' })).toBeVisible();
     const scene = async () => (await (await request.get('/api/elements')).json()).elements.filter(e => !e.isDeleted);
     for (const [id, stroke, typed] of [['plain', [25, 113, 194], 'Inside'], ['oval', [47, 158, 68], 'Round']]) {
       const box = await painted(page, stroke);
@@ -86,7 +86,7 @@ test.describe('double-clicking inside a see-through shape', () => {
       { id: 'loose', type: 'text', x: 420, y: 400, text: 'A loose note', fontSize: 20 }
     ] } })).ok()).toBeTruthy();
     await page.goto('/');
-    await expect(page.getByText('Connected')).toBeVisible();
+    await expect(page.getByRole('img', { name: 'Connected' })).toBeVisible();
     const box = await painted(page, [25, 113, 194]);
     await expect.poll(async () => (await (await request.get('/api/elements')).json()).elements.some(e => e.id === 'loose')).toBe(true);
     await page.mouse.dblclick(box.left + 70 + 40, box.top + 100 + 12);
@@ -100,7 +100,7 @@ test.describe('double-clicking inside a see-through shape', () => {
       { id: 'cross', type: 'arrow', x: 300, y: 250, width: 600, height: 400, points: [[0, 0], [600, 400]], strokeColor: '#e03131' }
     ] } })).ok()).toBeTruthy();
     await page.goto('/');
-    await expect(page.getByText('Connected')).toBeVisible();
+    await expect(page.getByRole('img', { name: 'Connected' })).toBeVisible();
     const box = await painted(page, [25, 113, 194]);
     // Top right of the rectangle: well off the diagonal, though inside the arrow's box.
     await page.mouse.dblclick(box.right - 60, box.top + 50);

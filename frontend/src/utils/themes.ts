@@ -42,8 +42,8 @@ function declarations(chosen: Palette): string {
     // A host's stylesheet may lay a picture over the themed surfaces with --ui-texture.
     ['--ui-surface', surface && `${surface} var(--ui-texture, )`],
     ['--ui-surface-colour', surface], ['--ui-card', card], ['--ui-ink', ink], ['--ui-muted', muted], ['--ui-line', line],
-    ['--ui-accent', accent], ['--ui-accent-ink', accentInk], ['--ui-active', accent], ['--ui-selected', selected],
-    ['--ui-button', button ?? card], ['--ui-button-ink', ink], ['--ui-link', accent],
+    ['--ui-accent', accent], ['--ui-accent-ink', accentInk ?? (accent && '#fff')], ['--ui-active', accent], ['--ui-selected', selected],
+    ['--ui-button', button ?? card], ['--ui-button-ink', ink ?? (button && '#fff')], ['--ui-link', accent],
     ['--island-bg-color', card], ['--popup-bg-color', card], ['--sidebar-bg-color', card], ['--popup-secondary-bg-color', surface],
     ['--color-surface-lowest', card], ['--color-surface-low', surface], ['--color-surface-mid', surface], ['--color-surface-high', button],
     ['--color-surface-primary-container', selected], ['--color-on-primary-container', ink],

@@ -14,6 +14,7 @@
 // re-saves stay block-reference-compatible.
 
 import { canonicalizeKeys } from './expand-elements.js';
+import { MAX_SCENE_BYTES } from './png-scene.js';
 
 const ID_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 // Obsidian block ids are alphanumeric-and-dash only — an id containing "_"
@@ -134,6 +135,9 @@ export function extractSceneJsonFromObsidianMd(md: string): string {
   throw new Error('No Drawing block found — not an .excalidraw.md file?');
 }
 
+// The plugin indents the scene, which can make it several times the size a scene may be.
+const MAX_DRAWING_BYTES = MAX_SCENE_BYTES * 6;
+
 // lz-string decompressFromBase64 (pieroxy/lz-string, MIT), inlined to keep
 // the package dependency-free.
 const keyStrBase64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
@@ -157,6 +161,13 @@ function _decompress(
   let w: string;
   let c: number;
   const result: string[] = [];
+  // Counted as it is built: a small block can expand without bound.
+  let outputBytes = 0;
+  const push = (chunk: string): void => {
+    outputBytes += Buffer.byteLength(chunk);
+    if (outputBytes > MAX_DRAWING_BYTES) throw new Error('Decompressed Drawing block exceeds the 60 MiB import limit');
+    result.push(chunk);
+  };
   const data = { val: getNextValue(0), position: resetValue, index: 1 };
 
   const readBits = (n: number): number => {
@@ -191,7 +202,7 @@ function _decompress(
   }
   dictionary[3] = first;
   w = first;
-  result.push(first);
+  push(first);
   while (true) {
     if (data.index > length) return '';
     switch ((c = readBits(numBits))) {
@@ -219,7 +230,7 @@ function _decompress(
     } else {
       return null;
     }
-    result.push(entry);
+    push(entry);
     dictionary[dictSize++] = w + entry.charAt(0);
     enlargeIn--;
     w = entry;

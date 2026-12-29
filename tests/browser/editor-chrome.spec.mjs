@@ -87,3 +87,20 @@ test('a failed auto-save stops saying so once the server’s news leaves nothing
   expect((await request.delete('/api/elements/clear')).ok()).toBeTruthy();
   await expect(page.getByText('Not saved')).toHaveCount(0);
 });
+
+test('the save button tells what is unsaved, saved and failed', async ({ page, request }) => {
+  await open(page, request, [box('b', 300, 300, 100)]);
+  const save = page.getByRole('button', { name: 'Save now', exact: true });
+  await expect(save).toHaveAttribute('title', 'Save now');
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/elements/sync', async route => { await held; await route.fulfill({ status: 500, json: { success: false, error: 'disk full' } }); });
+  await page.mouse.click(400, 402);
+  await page.keyboard.press('ArrowRight');
+  await expect(save).toHaveAccessibleDescription('Unsaved changes');
+  release();
+  await expect(save).toHaveAccessibleDescription('Not saved');
+  await page.unroute('**/api/elements/sync');
+  await save.click();
+  await expect(save).toHaveAttribute('title', /^Save now \(Saved /);
+});
