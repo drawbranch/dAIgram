@@ -73,11 +73,14 @@ test('the preview and the download have an edit auto-sync has not sent yet, and 
   await expect(selection).toBeVisible();
   await dialog.getByRole('radio', { name: 'The whole canvas' }).check();
   const whole = dialog.getByRole('img', { name: 'Preview of the whole canvas' });
+  // Told by its shape, not its width: a preview is capped in size.
   const width = () => whole.evaluate(image => image.naturalWidth).catch(() => 0);
+  const wideness = () => whole.evaluate(image => image.naturalWidth / image.naturalHeight).catch(() => 0);
   await expect.poll(width).toBeGreaterThan(300);
-  const before = await width();
+  const before = await wideness();
   await request.post('/api/elements/batch', { data: { elements: [{ id: 'far', type: 'rectangle', x: 3000, y: 100, width: 100, height: 100 }] } });
-  await expect.poll(width).toBeGreaterThan(before + 1000);
+  await expect.poll(wideness).toBeGreaterThan(before * 2);
+  expect(await width()).toBeLessThanOrEqual(1000);
   await request.post('/api/elements/sync', { data: { elements: [] } });
 });
 

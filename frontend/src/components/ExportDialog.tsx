@@ -140,8 +140,8 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
   const stem = slug(canvasName) || 'drawing'
   const filename = zipped ? `${stem}-frames.zip` : `${stem}${scope === 'frame' && frame ? `-${slug(frame.name)}` : ''}${embedded ? '.excalidraw' : ''}.${format}`
 
-  // Drawn as the file will be, but at 1x and without the scene. Never by the browser tab, which would reload the canvas in every open page.
-  const preview = (body: Record<string, unknown>): Record<string, unknown> => ({ ...body, scale: 1, embedScene: false, renderer: 'node', watermark: settledWatermark ?? undefined })
+  // Drawn as the file will be, but small enough for its box (a big canvas is slow to draw at full size) and without the scene. Never by the browser tab, which would reload the canvas in every open page.
+  const preview = (body: Record<string, unknown>): Record<string, unknown> => ({ ...body, scale: 1, maxSize: 1000, embedScene: false, renderer: 'node', watermark: settledWatermark ?? undefined })
   const shots: Shot[] = zipped
     ? frames.map((f) => ({ name: f.name, body: preview({ ...request(), frameId: f.id }) }))
     : [{ name: scope === 'frame' && frame ? frame.name : scope === 'selection' ? 'the selection' : 'the whole canvas', body: preview(request()) }]

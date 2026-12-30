@@ -9,6 +9,7 @@ import { describeComments } from '../core/comment-ops.js';
 import { LOOK_TOOL } from './types.js';
 import type { ToolOutcome, ToolSpec } from './types.js';
 import type { CanvasReach } from './canvas-reach.js';
+import { withoutUndrawn } from '../core/scene-input.js';
 
 // Canvas work only. Nothing here reaches a shell, a file, the network or a whole-canvas wipe.
 const ALLOWED = [
@@ -123,7 +124,8 @@ function listCanvases(reach: CanvasReach, filter: unknown): { text: string; isEr
 
 // frame: the only one to be seen (a scoped run), else the one asked for.
 async function takePicture(frame: string | undefined, scoped: boolean): Promise<ToolOutcome> {
-  const elements = await getElements();
+  // Only what would be drawn: asking the renderer for a deleted element by id fails the whole picture.
+  const elements = withoutUndrawn((await getElements()).filter(e => !e.isDeleted));
   let only: { elementIds?: string[]; frameId?: string } = {};
   if (frame) {
     const { frame: found } = await frameScope(frame);
