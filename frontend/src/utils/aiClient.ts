@@ -28,6 +28,12 @@ export interface Picture {
   data: string
 }
 
+export interface FileUpload {
+  name: string
+  // base64
+  data: string
+}
+
 export async function fetchAiStatus(base: string): Promise<AiStatus> {
   const response = await fetch(`${base}/api/ai/status`)
   if (!response.ok) throw new Error(`The AI status request failed (${response.status})`)
@@ -42,11 +48,11 @@ export interface StartedRun {
 }
 
 // The server's own message (busy, bad frame, not configured) is what the user needs to see.
-export async function startRun(base: string, own: OwnModel | null, message: string, frame: string | undefined, history: Turn[], picture?: Picture): Promise<StartedRun> {
+export async function startRun(base: string, own: OwnModel | null, message: string, frame: string | undefined, history: Turn[], attached: { picture?: Picture; file?: FileUpload } = {}): Promise<StartedRun> {
   const response = await fetch(`${base}/api/ai/runs`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...ownHeaders(own) },
-    body: JSON.stringify({ message, ...(frame ? { frame } : {}), history, ...(picture ? { picture } : {}) })
+    body: JSON.stringify({ message, ...(frame ? { frame } : {}), history, ...attached })
   })
   const body = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(body.error ?? `The run could not start (${response.status})`)

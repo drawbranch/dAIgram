@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { fetchAiStatus, startRun, steerRun, stopRun, streamRun } from '../utils/aiClient'
 import { dropHandedMessage, handedMessage } from '../utils/chatHandoff'
-import type { AiEvent, AiStatus, Picture, StartedRun, Turn } from '../utils/aiClient'
+import type { AiEvent, AiStatus, StartedRun, Turn } from '../utils/aiClient'
 import { RunRating } from './RunRating'
 import type { RatedRun } from './RunRating'
 import type { SceneCopy } from '../utils/scenePicture'
-import { readPicture } from '../utils/picture'
+import { readAttachment } from '../utils/picture'
+import type { Attached } from '../utils/picture'
 import { loadOwn, loadSource, saveOwn, saveSource } from '../utils/aiSettings'
 import type { OwnModel, Source } from '../utils/aiSettings'
 import { AiConnect } from './AiConnect'
 import { Markdown } from './Markdown'
 import { canvasBaseOf } from '../utils/canvasPath'
+import { cleanFileName } from '../../../src/core/file-name'
 
 interface Item {
   id: number
@@ -18,13 +20,18 @@ interface Item {
   text: string
   // Only that there was one: the picture itself goes with its message and is kept nowhere.
   picture?: boolean
+  // The attached file's name; its content is kept nowhere either.
+  file?: string
   // Added while a run was under way.
   steer?: boolean
 }
 
-// What a later message says of an earlier one's picture, which the model no longer has.
-const PICTURE_NOTE = '\n[A picture was attached to this message; it is not shown again.]'
+// What a later message says of an earlier one's attachment, which the model no longer has.
+const attachmentNote = (item: Item): string => item.picture ? '\n[A picture was attached to this message; it is not shown again.]'
+  : item.file ? `\n[A file "${cleanFileName(item.file)}" was attached to this message; it is not shown again.]` : ''
 const PICTURE_MESSAGE = 'Draw this picture as a diagram.'
+const FILE_MESSAGE = 'Draw this file as a diagram.'
+const ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,.pdf,.md,.markdown,.txt,.log,.sql,.json,.yaml,.yml,.toml,.ini,.csv,.tsv,.xml,.html,.css,.svg,.mmd,.puml,.dot,.prisma,.proto,.graphql,.tf,.js,.jsx,.mjs,.cjs,.ts,.tsx,.py,.rb,.go,.rs,.java,.kt,.scala,.swift,.c,.h,.cpp,.hpp,.cs,.php,.sh'
 
 interface Props {
   onRunEnd: () => void
@@ -71,7 +78,8 @@ function toTurns(items: readonly Item[]): Turn[] {
   let asked: string | null = null
   for (const item of items) {
     if (item.kind === 'user') {
-      const said = item.picture ? `${item.text.slice(0, MAX_TURN_CHARS - PICTURE_NOTE.length)}${PICTURE_NOTE}` : item.text
+      const note = attachmentNote(item)
+      const said = note ? `${item.text.slice(0, MAX_TURN_CHARS - note.length)}${note}` : item.text
       // A message added before any reply is part of the same question.
       asked = item.steer && asked !== null ? `${asked}\n${said}` : said
     }
@@ -121,7 +129,7 @@ export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, request, scene
   const [input, setInput] = useState(handed ?? '')
   const [running, setRunning] = useState(() => liveRuns.has(canvasId))
   const [onlyFrame, setOnlyFrame] = useState(true)
-  const [picture, setPicture] = useState<Picture | null>(null)
+  const [attachment, setAttachment] = useState<Attached | null>(null)
   // Added to the run and not yet given to the model.
   const [waiting, setWaiting] = useState<string[]>([])
   const [preparing, setPreparing] = useState(false)
@@ -250,21 +258,21 @@ export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, request, scene
 
   const send = async (override?: string): Promise<void> => {
     const message = (override ?? input).trim()
-    const attached = override === undefined ? picture : null
+    const attached = override === undefined ? attachment : null
     if ((!message && !attached) || running || (override === undefined && preparing)) return
-    const said = message || PICTURE_MESSAGE
+    const said = message || (attached && 'file' in attached ? FILE_MESSAGE : PICTURE_MESSAGE)
     const history = toTurns(items)
-    if (override === undefined) { setInput(''); setPicture(null); forgetHanded() }
-    const asked: Item = { id: nextId.current++, kind: 'user', text: said, ...(attached ? { picture: true } : {}) }
+    if (override === undefined) { setInput(''); setAttachment(null); forgetHanded() }
+    const asked: Item = { id: nextId.current++, kind: 'user', text: said, ...(attached ? 'picture' in attached ? { picture: true } : { file: attached.file.name } : {}) }
     setItems((all) => [...all, asked])
     saveChat(canvasId, [...items, asked])
     const frame = override === undefined && onlyFrame && activeFrame ? activeFrame.id : undefined
     const sent = { request: said, model: (useOwn ? own?.model : status?.model) ?? '', frame, before: scene(frame) }
     turn.current += 1
     setRated(null)
-    const run: LiveRun = { base, started: startRun(base, useOwn ? own : null, said, frame, history, attached ?? undefined) }
-    // A run that never started has not used the picture.
-    if (attached) run.started.catch(() => setPicture((later) => later ?? attached))
+    const run: LiveRun = { base, started: startRun(base, useOwn ? own : null, said, frame, history, attached ?? {}) }
+    // A run that never started has not used the attachment.
+    if (attached) run.started.catch(() => setAttachment((later) => later ?? attached))
     liveRuns.set(canvasId, run)
     await follow(run, sent)
   }
@@ -295,12 +303,12 @@ export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, request, scene
   const attach = (file: File): void => {
     const turn = ++chosen.current
     setPreparing(true)
-    readPicture(file)
-      .then((read) => { if (turn === chosen.current) setPicture(read) })
+    readAttachment(file)
+      .then((read) => { if (turn === chosen.current) setAttachment(read) })
       .catch((error: Error) => { if (turn === chosen.current) add('error', error.message) })
       .finally(() => { if (turn === chosen.current) setPreparing(false) })
   }
-  const unattach = (): void => { chosen.current += 1; setPicture(null); setPreparing(false) }
+  const unattach = (): void => { chosen.current += 1; setAttachment(null); setPreparing(false) }
 
   // Pasted or dropped anywhere on the drawer. A dropped file must be caught even when refused, or the browser opens it.
   const take = (event: { preventDefault: () => void }, files: FileList): void => {
@@ -335,7 +343,8 @@ export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, request, scene
   return (
     <aside className="ai-drawer" aria-label="AI chat" hidden={!open}
       // Text that carries a picture of itself, such as spreadsheet cells, is pasted as text.
-      onPaste={(event) => { if (!event.clipboardData.getData('text/plain')) take(event, event.clipboardData.files) }}
+      // A file copied in a file manager may bring its own name as the text.
+      onPaste={(event) => { const text = event.clipboardData.getData('text/plain'); if (!text || text === event.clipboardData.files[0]?.name) take(event, event.clipboardData.files) }}
       onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }}
       onDrop={(event) => take(event, event.dataTransfer.files)}>
       <div className="ai-head">
@@ -352,7 +361,7 @@ export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, request, scene
 
       <div className="ai-log" ref={log} role="log" aria-live="polite">
         {items.length === 0 && ready && <p className="ai-empty">Ask for a change to the canvas. It reads the canvas each time, so earlier shapes need no explaining.</p>}
-        {items.map((item) => <div key={item.id} className={`ai-item ai-${item.kind}`}>{item.kind === 'assistant' ? <Markdown text={item.text} /> : item.text}{item.picture && <small className="ai-pictured">with a picture</small>}</div>)}
+        {items.map((item) => <div key={item.id} className={`ai-item ai-${item.kind}`}>{item.kind === 'assistant' ? <Markdown text={item.text} /> : item.text}{(item.picture || item.file) && <small className="ai-pictured">with {item.file ?? 'a picture'}</small>}</div>)}
         {waiting.map((text, i) => <div key={i} className="ai-item ai-user ai-waiting">{text}<small>read at the next step</small></div>)}
         {rated && !running && <RunRating key={rated.id} run={rated} />}
       </div>
@@ -365,28 +374,30 @@ export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, request, scene
             <input type="checkbox" checked={onlyFrame} onChange={(event) => setOnlyFrame(event.target.checked)} /> Only change “{activeFrame.name}”
           </label>
         )}
-        {picture && (
-          <div className="ai-picture">
-            <img src={`data:${picture.mediaType};base64,${picture.data}`} alt="Attached picture" />
-            <button className="btn-secondary" onClick={unattach} aria-label="Remove picture">×</button>
+        {attachment && (
+          <div className="ai-attachment">
+            {'picture' in attachment
+              ? <img src={`data:${attachment.picture.mediaType};base64,${attachment.picture.data}`} alt="Attached picture" />
+              : <span className="ai-file" title={attachment.file.name}>{attachment.file.name}</span>}
+            <button className="btn-secondary" onClick={unattach} aria-label="Remove attachment">×</button>
           </div>
         )}
         <textarea
           aria-label="Message"
           value={input}
           maxLength={MAX_TURN_CHARS}
-          placeholder={running ? 'Add to what it is doing' : picture ? PICTURE_MESSAGE : 'Draw, change or tidy something'}
+          placeholder={running ? 'Add to what it is doing' : attachment ? 'picture' in attachment ? PICTURE_MESSAGE : FILE_MESSAGE : 'Draw, change or tidy something'}
           disabled={!ready}
           onChange={(event) => { setInput(event.target.value); forgetHanded() }}
           onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void (running ? steer() : send()) } }}
         />
         <div className="ai-send">
-          <button className="btn-secondary" onClick={() => picker.current?.click()} disabled={!ready} title="Attach a picture of a diagram (or paste or drop one here)">{preparing ? 'Reading…' : 'Picture'}</button>
-          <input ref={picker} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) attach(file) }} />
+          <button className="btn-secondary" onClick={() => picker.current?.click()} disabled={!ready} title="Attach a picture, PDF or text file (or paste or drop one here)">{preparing ? 'Reading…' : 'Attach'}</button>
+          <input ref={picker} type="file" accept={ACCEPT} hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) attach(file) }} />
           {running && <button className="btn-secondary" onClick={stop}>Stop</button>}
           {running
             ? <button className="btn-primary" onClick={() => void steer()} disabled={!input.trim()}>Send</button>
-            : <button className="btn-primary" onClick={() => void send()} disabled={!ready || busyElsewhere || preparing || (!input.trim() && !picture)}>Send</button>}
+            : <button className="btn-primary" onClick={() => void send()} disabled={!ready || busyElsewhere || preparing || (!input.trim() && !attachment)}>Send</button>}
         </div>
       </div>
     </aside>

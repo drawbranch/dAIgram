@@ -1,4 +1,5 @@
-import type { AiProvider, Block, Message, Picture, RunEvent, SecretResolver, ToolSpec } from './types.js';
+import { fileText } from './attachment.js';
+import type { AiProvider, Attachment, Block, Message, Picture, RunEvent, SecretResolver, ToolSpec } from './types.js';
 
 // A tool result goes back to the model whole; a describe of a large canvas must not exhaust its context.
 const MAX_RESULT_CHARS = 20000;
@@ -38,6 +39,8 @@ export interface RunOptions {
   history?: Message[];
   // Sent with this message only, never carried into a later one.
   picture?: Picture;
+  // Likewise.
+  file?: Attachment;
   inbox?: Inbox;
   // One line per step, tool and outcome, never the prompt or the reply: for the server log.
   log?: (line: string) => void;
@@ -53,10 +56,13 @@ async function runTool(call: Extract<Block, { type: 'tool_use' }> & { invalid?: 
   catch (error) { return { text: (error as Error).message, isError: true }; }
 }
 
-// Servers word a refused picture differently ("does not support image input", "unknown variant `image_url`"), with no code to go by.
+// Servers word a refused picture or PDF differently ("does not support image input", "unknown variant `image_url`"), with no code to go by.
 // The model's name is left out of the match (a 404 "model llama-vision not found" says nothing about the picture).
-const refusedPicture = (message: string, model: string): boolean =>
-  / answered (?!401|403|408|429)4\d\d\b/.test(message) && /image|vision|multi-?modal/i.test(message.replace(new RegExp(`(?<![a-z0-9])${model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`, 'gi'), ''));
+const refused = (message: string, model: string, about: RegExp): boolean =>
+  / answered (?!401|403|408|429)4\d\d\b/.test(message) && about.test(message.replace(new RegExp(`(?<![a-z0-9])${model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`, 'gi'), ''));
+const refusedPicture = (message: string, model: string): boolean => refused(message, model, /image|vision|multi-?modal/i);
+
+const unreadablePdf = (message: string, model: string): boolean => refused(message, model, /\bfiles?\b|file_data|pdf|document|content.?(part|type)|message format/i);
 
 // Messages the run ends without having read are reported, not dropped.
 function* unread(inbox: Inbox | undefined): Generator<RunEvent> {
@@ -69,7 +75,12 @@ export async function* runConversation(userMessage: string, options: RunOptions)
   const seen = new Map<string, string>();
   try {
     const key = await options.resolver.resolve(provider.id);
-    const attached: Block[] = options.picture ? [{ type: 'image', ...options.picture }] : [];
+    const { file } = options;
+    const attached: Block[] = [
+      ...(options.picture ? [{ type: 'image' as const, ...options.picture }] : []),
+      ...(file?.kind === 'pdf' ? [{ type: 'document' as const, name: file.name, data: file.data }] : []),
+      ...(file?.kind === 'text' ? [{ type: 'text' as const, text: fileText(file.name, file.text) }] : [])
+    ];
     const messages: Message[] = [...(options.history ?? []), { role: 'user', content: [...attached, { type: 'text', text: userMessage }] }];
 
     while (steps < options.maxSteps && !signal?.aborted) {
@@ -132,9 +143,12 @@ export async function* runConversation(userMessage: string, options: RunOptions)
     if (signal?.aborted) yield { type: 'done', steps, stopped: true };
     else {
       const { message } = error as Error;
-      // Past the first step the model has already taken the picture.
-      const blind = options.picture && steps === 1 && refusedPicture(message, model);
-      yield { type: 'error', message: blind ? `The model did not accept the picture; it may not be able to see images. Choose a model with vision, or describe the diagram in words. (${message})` : message };
+      // Past the first step the model has already taken the attachment.
+      const why = steps !== 1 ? undefined
+        : options.picture && refusedPicture(message, model) ? 'The model did not accept the picture; it may not be able to see images. Choose a model with vision, or describe the diagram in words.'
+        : options.file?.kind === 'pdf' && unreadablePdf(message, model) ? 'The model did not accept the PDF; it may not read PDFs, or this one is encrypted, damaged or too long. Choose another model, or attach the text or pictures of the pages.'
+        : undefined;
+      yield { type: 'error', message: why ? `${why} (${message})` : message };
     }
   }
 }

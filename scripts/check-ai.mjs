@@ -143,6 +143,38 @@ await check('each provider sends a picture in its own format, on every step, and
   assert.doesNotMatch(failed.at(-1).message, /see images/);
 });
 
+await check('each provider sends a PDF natively and a text file as text, and a refused PDF is explained', async () => {
+  const options = (provider, file) => ({ provider, model: 'm', system: 's', tools: [], callTool: async () => ({ text: 'ok', isError: false }), resolver: { resolve: async () => KEY }, maxSteps: 3, maxOutputTokens: 100, file });
+  const all = async gen => { const out = []; for await (const e of gen) out.push(e); return out; };
+  const pdf = { kind: 'pdf', name: 'spec.pdf', data: 'JVBERi0=' };
+  const notes = { kind: 'text', name: 'notes.md', text: 'Orders have Items' };
+  for (const [kind, make, expected] of [
+    ['openai', url => openaiCompatible(url), { type: 'file', file: { filename: 'spec.pdf', file_data: 'data:application/pdf;base64,JVBERi0=' } }],
+    ['anthropic', url => anthropic(url), { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERi0=' }, title: 'spec.pdf' }]
+  ]) {
+    const mock = await mockModel(kind, n => (n === 1 ? { tool: { name: 't', input: {} } } : { text: 'done' }));
+    await all(run('go', options(make(mock.url), pdf)));
+    assert.equal(mock.seen.length, 2);
+    for (const { body } of mock.seen) assert.deepEqual(body.messages.find(m => m.role === 'user').content, [expected, { type: 'text', text: 'go' }], kind);
+    await all(run('go', options(make(mock.url), notes)));
+    mock.close();
+    assert.match(JSON.stringify(mock.seen.at(-1).body.messages), /notes\.md.*Orders have Items.*go/, kind);
+    assert.doesNotMatch(JSON.stringify(mock.seen.at(-1).body.messages), /"(file|document)"/);
+  }
+  for (const error of ["Invalid value: 'file'. Supported values are: 'text'.", 'messages.0.content.0.pdf.source.base64.data: The PDF specified was not valid', 'invalid message format']) {
+    const mock = await mockModel('openai', () => ({ status: 400, body: JSON.stringify({ error: { message: error } }) }));
+    const refused = await all(run('go', options(openaiCompatible(mock.url), pdf)));
+    const plain = await all(run('go', options(openaiCompatible(mock.url), notes)));
+    mock.close();
+    assert.match(refused.at(-1).message, /may not read PDFs.*400/s, error);
+    assert.doesNotMatch(plain.at(-1).message, /PDFs/);
+  }
+  const busy = await mockModel('openai', () => ({ status: 429, body: 'too many documents' }));
+  const limited = await all(run('go', options(openaiCompatible(busy.url), pdf)));
+  busy.close();
+  assert.doesNotMatch(limited.at(-1).message, /may not read/);
+});
+
 await check('without configuration the command says what to set', async () => {
   const out = await cli(['ai', 'ask', 'hi'], {});
   assert.equal(out.code, 1);

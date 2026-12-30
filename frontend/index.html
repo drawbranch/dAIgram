@@ -485,8 +485,9 @@
         .ai-scope { font-size: 12px; }
         .ai-send { display: flex; gap: 6px; }
         .ai-send > :last-child { flex: 1; }
-        .ai-picture { display: flex; align-items: flex-start; gap: 6px; }
-        .ai-picture img { max-width: 160px; max-height: 90px; border: 1px solid #ced4da; border-radius: 6px; }
+        .ai-attachment { display: flex; align-items: flex-start; gap: 6px; }
+        .ai-file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: center; font-size: 13px; padding: 4px 8px; border: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da); border-radius: var(--ui-radius, 6px); }
+        .ai-attachment img { max-width: 160px; max-height: 90px; border: 1px solid #ced4da; border-radius: 6px; }
         .ai-pictured { display: block; opacity: 0.6; }
         .ai-waiting { opacity: 0.6; }
         .ai-waiting small { display: block; }
@@ -692,6 +693,7 @@
         .app[data-theme="dark"] .ai-connect-form input, .app[data-theme="dark"] .ai-connect-form select { background: var(--ui-card, #1f1f25); border-color: #4a4a55; color: inherit; }
         .app[data-theme="dark"] .ai-error { background: #3b2326; color: #ffa8a8; }
         .app[data-theme="dark"] .ai-composer textarea { background: var(--ui-card, #1f1f25); border-color: var(--ui-line, #4a4a55); color: inherit; }
+        .app[data-theme="dark"] .ai-file { border-color: var(--ui-line, #4a4a55); }
 
         .app[data-theme="dark"] .comment-bubble::after { border-color: var(--ui-line, #4a4a55); }
         .app[data-theme="dark"] .comment-message { background: var(--ui-selected, #364f6b); }

@@ -15,7 +15,8 @@ import { frameScope } from '../core/frame-ops.js';
 import { withCanvas } from '../core/canvas-client.js';
 import logger from '../utils/logger.js';
 import { systemPrompt } from './system.js';
-import type { Message, Picture, RunEvent, SecretResolver } from './types.js';
+import { parseFile } from './attachment.js';
+import type { Attachment, Message, Picture, RunEvent, SecretResolver } from './types.js';
 
 const MAX_MESSAGE_CHARS = 4000;
 // A completion's message carries the data to judge, so it may be far longer than what a person types.
@@ -100,7 +101,7 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
     for (const listener of run.listeners) listener(event);
   };
 
-  const start = (canvasId: string, message: string, frame: string | undefined, history: Message[], picture?: Picture, own?: RequestAiSettings, host?: HostToolkit, reach?: CanvasReach): Run => {
+  const start = (canvasId: string, message: string, frame: string | undefined, history: Message[], picture?: Picture, file?: Attachment, own?: RequestAiSettings, host?: HostToolkit, reach?: CanvasReach): Run => {
     const config = loadAiConfig(process.env, own);
     const toolkit = createToolkit(frame, reach);
     const run: Run = { id: randomUUID(), canvasId, events: [], finished: false, abort: new AbortController(), inbox: new Inbox(), key: randomBytes(24).toString('base64url'), listeners: new Set() };
@@ -110,18 +111,19 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
     for (const old of done.slice(0, -KEPT_RUNS)) runs.delete(old.id);
     active.set(canvasId, run);
     const tag = `[ai ${run.id.slice(0, 8)}]`;
-    logger.info(`${tag} started: canvas=${canvasId} model=${config.model} source=${own ? 'request' : 'server'} frame=${frame ?? 'none'} hostTools=${host?.specs.length ?? 0} otherCanvases=${frame ? 0 : reach?.others.size ?? 0} message=${message.length} chars picture=${picture ? `${picture.data.length} base64 chars` : 'none'} history=${history.length} turns`);
+    logger.info(`${tag} started: canvas=${canvasId} model=${config.model} source=${own ? 'request' : 'server'} frame=${frame ?? 'none'} hostTools=${host?.specs.length ?? 0} otherCanvases=${frame ? 0 : reach?.others.size ?? 0} message=${message.length} chars picture=${picture ? `${picture.data.length} base64 chars` : 'none'} file=${file ? `${file.kind} ${file.kind === 'pdf' ? `${file.data.length} base64 chars` : `${file.text.length} chars`}` : 'none'} history=${history.length} turns`);
     // The tools reach the canvas through its HTTP address; the run's calls are scoped to this canvas.
     void withCanvas(canvasId, async () => {
       try {
         for await (const event of runConversation(message, {
           ...config,
-          system: systemPrompt(frame, !!host, !!picture, !!reach),
+          system: systemPrompt(frame, !!host, picture ? 'picture' : file?.kind, !!reach),
           tools: [...toolkit.specs, ...(host?.specs ?? [])],
           callTool: (name, args) => (host?.owns(name) ? host.call(name, args, run.abort.signal) : toolkit.call(name, args)),
           resolver: own ? { resolve: async () => own.apiKey } : options.resolver ?? envSecretResolver(),
           history,
           picture,
+          file,
           inbox: run.inbox,
           log: line => logger.info(`${tag} ${line}`),
           signal: run.abort.signal
@@ -161,7 +163,7 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
   });
 
   router.post('/runs', async (req: Request, res: Response) => {
-    const { message, frame, history, picture } = (req.body ?? {}) as { message?: unknown; frame?: unknown; history?: unknown; picture?: unknown };
+    const { message, frame, history, picture, file } = (req.body ?? {}) as { message?: unknown; frame?: unknown; history?: unknown; picture?: unknown; file?: unknown };
     if (typeof message !== 'string' || !message.trim()) { res.status(400).json({ error: 'message must be a non-empty string' }); return; }
     if (message.length > MAX_MESSAGE_CHARS) { res.status(400).json({ error: `message is longer than ${MAX_MESSAGE_CHARS} characters` }); return; }
     if (frame !== undefined && typeof frame !== 'string') { res.status(400).json({ error: 'frame must be a string' }); return; }
@@ -171,6 +173,9 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
     if (typeof turns === 'string') { res.status(400).json({ error: turns }); return; }
     const attached = parsePicture(picture);
     if (typeof attached === 'string') { res.status(400).json({ error: attached }); return; }
+    const document = parseFile(file);
+    if (typeof document === 'string') { res.status(400).json({ error: document }); return; }
+    if (attached && document) { res.status(400).json({ error: 'send a picture or a file, not both' }); return; }
     if (typeof frame === 'string') {
       try { await withCanvas(req.canvas.id, () => frameScope(frame)); } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
     }
@@ -184,7 +189,7 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
     const running = active.get(req.canvas.id);
     if (running) { res.status(409).json({ error: 'A run is already in progress', runId: running.id }); return; }
     try {
-      const run = start(req.canvas.id, message, frame, turns, attached, chosen.own, host, reach);
+      const run = start(req.canvas.id, message, frame, turns, attached, document, chosen.own, host, reach);
       // With an address for ratings, the page offers thumbs on the run and posts them there itself.
       res.status(202).json({ runId: run.id, key: run.key, ratingUrl: process.env.DAIGRAM_AI_RATING_URL || undefined });
     } catch (error) {
