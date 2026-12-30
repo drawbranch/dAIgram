@@ -64,6 +64,6 @@ ENV DAIGRAM_NO_AUTOSTART=1
 CMD ["node", "dist/index.js"]
 
 # Labels for metadata
-LABEL org.opencontainers.image.source="https://github.com/joshuakosasih/dAIgram"
+LABEL org.opencontainers.image.source="https://github.com/drawbranch/dAIgram"
 LABEL org.opencontainers.image.description="daigram MCP server - Model Context Protocol for AI agents"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only AND MIT"

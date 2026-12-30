@@ -113,11 +113,11 @@
   "license": "AGPL-3.0-only AND MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/joshuakosasih/dAIgram.git"
+    "url": "https://github.com/drawbranch/dAIgram.git"
   },
-  "homepage": "https://github.com/joshuakosasih/dAIgram#readme",
+  "homepage": "https://github.com/drawbranch/dAIgram#readme",
   "bugs": {
-    "url": "https://github.com/joshuakosasih/dAIgram/issues"
+    "url": "https://github.com/drawbranch/dAIgram/issues"
   },
   "engines": {
     "node": ">=20.3.0"

@@ -34,7 +34,7 @@ await check('the text, the versions and the platform make the report; a copy is 
   assert.ok(existsSync(result.savedTo) && result.savedTo.startsWith(home));
   assert.match(readFileSync(result.savedTo, 'utf8'), /^# Moving a diagram\n/);
   const url = new URL(result.issueUrl);
-  assert.equal(url.origin + url.pathname, 'https://github.com/joshuakosasih/dAIgram/issues/new');
+  assert.equal(url.origin + url.pathname, 'https://github.com/drawbranch/dAIgram/issues/new');
   assert.equal(url.searchParams.get('title'), 'Moving a diagram');
   assert.equal(url.searchParams.get('body'), result.body);
   assert.equal(result.truncated, false);
