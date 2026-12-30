@@ -1,11 +1,11 @@
 # daigram
 
 [![NPM Version](https://img.shields.io/npm/v/daigram)](https://www.npmjs.com/package/daigram)
-[![License](https://img.shields.io/badge/license-AGPL--3.0--only%20AND%20MIT-blue.svg)](https://github.com/joshuakosasih/dAIgram/blob/main/LICENSE)
+[![License](https://img.shields.io/badge/license-AGPL--3.0--only%20AND%20MIT-blue.svg)](https://github.com/drawbranch/dAIgram/blob/main/LICENSE)
 
 **A whiteboard you and your AI agent share.** Ask for a diagram, then drag a box, leave a comment or ask for a change. The agent sees what you did and works from there, so the diagram stays yours to edit instead of being generated again.
 
-![A diagram on the daigram canvas, with description, evidence and comment badges on its shapes](https://raw.githubusercontent.com/joshuakosasih/dAIgram/main/docs/canvas.png)
+![A diagram on the daigram canvas, with description, evidence and comment badges on its shapes](https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/canvas.png)
 
 It runs on your machine, draws on a live [Excalidraw](https://excalidraw.com) canvas and needs no account or API key. Say it like "diagram" without the middle syllable: /ˈdaɪ.ɡræm/.
 
@@ -37,7 +37,7 @@ npx -y daigram install-skill                # the skill, for Claude Code and Cod
 claude mcp add daigram -- npx -y daigram    # or MCP instead
 ```
 
-Claude Desktop, Cursor, Codex CLI, OpenCode, Antigravity and Docker: see [setup](https://github.com/joshuakosasih/dAIgram/blob/main/docs/setup.md#mcp-clients).
+Claude Desktop, Cursor, Codex CLI, OpenCode, Antigravity and Docker: see [setup](https://github.com/drawbranch/dAIgram/blob/main/docs/setup.md#mcp-clients).
 
 ## First five minutes
 
@@ -67,9 +67,9 @@ npx -y daigram export --out architecture.excalidraw
 
 In the browser, click the badge on **API** to read its description and the `</>` badge on **SQL** to see the source. Move a box, then Ctrl+right-click (Cmd on a Mac) to leave a comment, and ask your agent to resolve the open comments.
 
-![The card for a cited source: file, lines, quote and an Open source button](https://raw.githubusercontent.com/joshuakosasih/dAIgram/main/docs/evidence.png)
+![The card for a cited source: file, lines, quote and an Open source button](https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/evidence.png)
 
-(**Open source** appears once you set [`DAIGRAM_EVIDENCE_URL`](https://github.com/joshuakosasih/dAIgram/blob/main/docs/diagrams.md#evidence).)
+(**Open source** appears once you set [`DAIGRAM_EVIDENCE_URL`](https://github.com/drawbranch/dAIgram/blob/main/docs/diagrams.md#evidence).)
 
 ## Features
 
@@ -81,21 +81,21 @@ In the browser, click the badge on **API** to read its description and the `</>`
 
 ## Documentation
 
-- [The canvas](https://github.com/joshuakosasih/dAIgram/blob/main/docs/canvas.md): canvases, frames, comments, phones, embedding
-- [Diagrams](https://github.com/joshuakosasih/dAIgram/blob/main/docs/diagrams.md): layout, tables, links, comparing, descriptions, evidence, rendering
-- [CLI, MCP tools and the agent skill](https://github.com/joshuakosasih/dAIgram/blob/main/docs/cli.md)
-- [Built-in AI](https://github.com/joshuakosasih/dAIgram/blob/main/docs/ai.md)
-- [Setup and configuration](https://github.com/joshuakosasih/dAIgram/blob/main/docs/setup.md): install, MCP clients, environment variables, security, Docker, troubleshooting
-- [Development](https://github.com/joshuakosasih/dAIgram/blob/main/docs/development.md)
+- [The canvas](https://github.com/drawbranch/dAIgram/blob/main/docs/canvas.md): canvases, frames, comments, phones, embedding
+- [Diagrams](https://github.com/drawbranch/dAIgram/blob/main/docs/diagrams.md): layout, tables, links, comparing, descriptions, evidence, rendering
+- [CLI, MCP tools and the agent skill](https://github.com/drawbranch/dAIgram/blob/main/docs/cli.md)
+- [Built-in AI](https://github.com/drawbranch/dAIgram/blob/main/docs/ai.md)
+- [Setup and configuration](https://github.com/drawbranch/dAIgram/blob/main/docs/setup.md): install, MCP clients, environment variables, security, Docker, troubleshooting
+- [Development](https://github.com/drawbranch/dAIgram/blob/main/docs/development.md)
 
 ## Good to know
 
 - The canvas is kept in memory unless you set `DAIGRAM_DATA_DIR`.
-- The server listens on `127.0.0.1` by default and has no sign-in. Read [security](https://github.com/joshuakosasih/dAIgram/blob/main/docs/setup.md#security) before exposing it.
+- The server listens on `127.0.0.1` by default and has no sign-in. Read [security](https://github.com/drawbranch/dAIgram/blob/main/docs/setup.md#security) before exposing it.
 - Drawing needs no network service. `share` uploads an encrypted scene to excalidraw.com (or your own server), and the built-in AI calls the model you configure.
 
 ## Contributing and licence
 
-[Issues](https://github.com/joshuakosasih/dAIgram/issues) and pull requests are welcome; see [CONTRIBUTING](https://github.com/joshuakosasih/dAIgram/blob/main/CONTRIBUTING.md) and [SECURITY](https://github.com/joshuakosasih/dAIgram/blob/main/SECURITY.md). If daigram helps you, a star helps others find it.
+[Issues](https://github.com/drawbranch/dAIgram/issues) and pull requests are welcome; see [CONTRIBUTING](https://github.com/drawbranch/dAIgram/blob/main/CONTRIBUTING.md) and [SECURITY](https://github.com/drawbranch/dAIgram/blob/main/SECURITY.md). If daigram helps you, a star helps others find it.
 
-[AGPL-3.0-only](https://github.com/joshuakosasih/dAIgram/blob/main/LICENSE) for the changes and additions in this project; the work it is based on, [mcp_excalidraw](https://github.com/yctimlin/mcp_excalidraw) 2.2.0 © [yctimlin](https://github.com/yctimlin), stays under its [MIT licence](https://github.com/joshuakosasih/dAIgram/blob/main/LICENSE-MIT) (see [NOTICE](https://github.com/joshuakosasih/dAIgram/blob/main/NOTICE)). Its release notes are on [its releases page](https://github.com/yctimlin/mcp_excalidraw/releases). [Excalidraw](https://github.com/excalidraw/excalidraw) is its own MIT-licensed project; daigram is not affiliated with its team.
+[AGPL-3.0-only](https://github.com/drawbranch/dAIgram/blob/main/LICENSE) for the changes and additions in this project; the work it is based on, [mcp_excalidraw](https://github.com/yctimlin/mcp_excalidraw) 2.2.0 © [yctimlin](https://github.com/yctimlin), stays under its [MIT licence](https://github.com/drawbranch/dAIgram/blob/main/LICENSE-MIT) (see [NOTICE](https://github.com/drawbranch/dAIgram/blob/main/NOTICE)). Its release notes are on [its releases page](https://github.com/yctimlin/mcp_excalidraw/releases). [Excalidraw](https://github.com/excalidraw/excalidraw) is its own MIT-licensed project; daigram is not affiliated with its team.
