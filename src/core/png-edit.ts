@@ -7,7 +7,7 @@ import { EXPRESS_SERVER_URL } from './config.js';
 import { anchorElbowArrows, canonicalizeKeys } from './expand-elements.js';
 import { extractPngScene, isPng } from './png-scene.js';
 import { findLook, type Look } from './png-look.js';
-import { DEFAULT_PADDING, MAX_SCALE, renderScene } from './render/index.js';
+import { DEFAULT_PADDING, MAX_SCALE, maxDimension, renderScene } from './render/index.js';
 
 type Element = Record<string, any>;
 
@@ -96,6 +96,10 @@ export async function openPngEdit(input: string): Promise<PngEdit> {
   const scene = JSON.parse(extractPngScene(original)) as { elements?: Element[]; files?: Record<string, any>; appState?: Record<string, any>; daigram?: { canvas?: unknown; frame?: unknown; picture?: unknown } };
   if (!Array.isArray(scene.elements)) throw new Error('The scene in this PNG has no list of elements');
   fs.accessSync(file, fs.constants.W_OK);
+  const side = Math.max(original.readUInt32BE(16), original.readUInt32BE(20));
+  if (side > maxDimension()) {
+    throw new Error(`This picture is ${side}px on its longer side, over the ${maxDimension()}px daigram draws: saving would shrink it. Set DAIGRAM_RENDER_MAX_DIM=${side} to edit it`);
+  }
 
   const elements = anchorElbowArrows(live(scene.elements) as Array<Element & { type: string }>);
   const files = scene.files ?? {};

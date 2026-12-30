@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { zipSync } from 'fflate'
 import { download } from '../utils/fileActions'
 import { WATERMARK_MAX_LENGTH } from '../../../src/core/watermark'
@@ -67,7 +67,7 @@ function Preview({ base, shots }: { base: string; shots: Shot[] }): JSX.Element 
     void (async () => {
       // One at a time, so a canvas with many frames does not queue them all on the server.
       for (const shot of shown) {
-        const picture = await render(base, shot.body, controller.signal)
+        const picture = await render(base, shot.body, controller.signal).catch((error: Error) => { throw shots.length > 1 ? new Error(`Frame "${shot.name}": ${error.message}`) : error })
         if (controller.signal.aborted) return
         made.push(URL.createObjectURL(picture))
         setUrls([...made])
@@ -119,6 +119,14 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
     }).catch(() => {})
   }, [base])
 
+  const box = useRef<HTMLDivElement>(null)
+  // Keys must not reach the canvas behind. Before the save, so that it has a text still being typed: the text editor
+  // does not always submit on blur and takes the focus back, but it does submit on Escape.
+  useEffect(() => {
+    document.querySelector('textarea.excalidraw-wysiwyg')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    box.current?.focus()
+  }, [])
+
   useEffect(() => { void save().finally(() => setSaved(true)) }, [])
 
   useEffect(() => {
@@ -152,7 +160,7 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
     const draw = (id: string): Promise<Blob> | Blob => (file ? sceneFile([id]) : render(base, { ...request(), frameId: id }, undefined, warned))
     const files: Record<string, Uint8Array> = {}
     for (const [i, f] of frames.entries()) {
-      const picture = await draw(f.id)
+      const picture = await Promise.resolve(draw(f.id)).catch((error: Error) => { throw new Error(`Frame "${f.name}": ${error.message}`) })
       files[`${String(i + 1).padStart(2, '0')}-${slug(f.name) || 'frame'}${embedded ? '.excalidraw' : ''}.${format}`] = new Uint8Array(await picture.arrayBuffer())
     }
     // Stored, not deflated: PNG is compressed already.
@@ -187,7 +195,7 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
 
   return (
     <div className="dialog-backdrop" onClick={onClose}>
-      <div className="dialog" role="dialog" aria-label="Export and share" onClick={(event) => event.stopPropagation()}>
+      <div className="dialog" role="dialog" aria-label="Export and share" ref={box} tabIndex={-1} onClick={(event) => event.stopPropagation()}>
         <div className="dialog-head">
           <div className="dialog-tabs" role="tablist">
             <button role="tab" aria-selected={tab === 'export'} className="btn-secondary" onClick={() => setTab('export')}>Export image</button>

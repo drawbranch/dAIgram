@@ -49,14 +49,37 @@ test('an SVG over the size limit is refused, from the tab and in the dialog', as
   await request.post('/api/elements/sync', { data: { elements: [] } });
 });
 
-test('Ctrl+Shift+E opens the export dialog, not Excalidraw\'s own', async ({ page, request }) => {
+test('Ctrl+Shift+E opens the export dialog, not Excalidraw\'s own, and takes the keyboard', async ({ page, request }) => {
   await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [{ id: 'a', type: 'rectangle', x: 100, y: 100, width: 200, height: 100, backgroundColor: '#ffc9c9', fillStyle: 'solid' }] } });
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
-  await page.mouse.click(700, 600);
+  await page.waitForTimeout(1500);
+  const elements = async () => (await (await request.get('/api/elements')).json()).elements;
+  const dialog = page.getByRole('dialog', { name: 'Export and share' });
+
+  await page.mouse.click(700, 700);
+  await page.keyboard.press('Control+a');
   await page.keyboard.press('Control+Shift+E');
-  await expect(page.getByRole('dialog', { name: 'Export and share' })).toBeVisible();
+  await expect(dialog).toBeVisible();
   await expect(page.locator('.ImageExportModal')).toHaveCount(0);
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.waitForTimeout(2000);
+  expect((await elements()).map(e => e.id)).toEqual(['a']);
+
+  await page.mouse.click(700, 700);
+  await page.keyboard.press('t');
+  await page.mouse.click(700, 500);
+  await page.keyboard.type('half typed');
+  await page.keyboard.press('Control+Shift+E');
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('textarea.excalidraw-wysiwyg')).toHaveCount(0);
+  await expect.poll(async () => (await elements()).map(e => e.text)).toContain('half typed');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await request.post('/api/elements/sync', { data: { elements: [] } });
 });
 
 test('every frame can be downloaded as one zip', async ({ page, request }) => {

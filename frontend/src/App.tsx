@@ -2089,7 +2089,7 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
             userInteractedRef.current = true
             const mod = event.ctrlKey || event.metaKey
             if ((event.altKey && !mod && event.code === 'KeyS') || (mod && event.code === 'Quote')) snapAsked()
-            if (mod && event.shiftKey && !event.altKey && event.code === 'KeyE') {
+            if (mod && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'e') {
               event.preventDefault()
               event.stopPropagation()
               if (sceneReady) { setExportFrame(null); setExportOpen(true) }
@@ -2195,7 +2195,6 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
               appState: {
                 theme,
                 ...snapState(snap),
-                // A picture that carries its scene can be opened again; the export dialog still lets the user turn it off.
                 exportEmbedScene: true
               }
             }}

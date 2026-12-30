@@ -267,14 +267,16 @@ await check('a picture that does not look like its scene drawn any way is refuse
   assert.ok(before.equals(readFileSync(file)));
 });
 
-await check('an unrecorded picture larger than daigram draws is refused rather than shrunk', async () => {
+await check('a picture larger than daigram draws is refused rather than shrunk, recorded or not', async () => {
   const file = await picture('large', ['--embed-scene']);
-  forget(file);
-  const before = readFileSync(file);
-  const session = run(['edit', file, '--no-open'], { DAIGRAM_RENDER_MAX_DIM: '100' });
-  assert.equal(await session.done, 1);
-  assert.match(session.err, /DAIGRAM_RENDER_MAX_DIM=/);
-  assert.ok(before.equals(readFileSync(file)));
+  for (const strip of [false, true]) {
+    if (strip) forget(file);
+    const before = readFileSync(file);
+    const session = run(['edit', file, '--no-open'], { DAIGRAM_RENDER_MAX_DIM: '100' });
+    assert.equal(await session.done, 1);
+    assert.match(session.err, /DAIGRAM_RENDER_MAX_DIM=/);
+    assert.ok(before.equals(readFileSync(file)));
+  }
 });
 
 await check('bringing a shape to the front is saved', async () => {
