@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
+import { PanelRow } from './PanelRow'
 import { fetchHostAnswers } from '../utils/navLinks'
 import type { HostAction, HostAnswers, HostSays } from '../utils/navLinks'
 
@@ -66,10 +68,30 @@ export function useHost(canvasId: string, askHost: boolean, runsDone: number): H
   }
 }
 
-/** The host's note, details and buttons, as a panel shows them. */
-export function HostSection({ says, onAction }: { says: HostSays; onAction: (action: HostAction) => void }): JSX.Element | null {
-  const { note, details, actions } = says
-  if (!note && !details.length && !actions.length) return null
+interface SectionProps {
+  says?: HostSays
+  onAction: (action: HostAction) => void
+  /** The panel's own section: host actions of the same group are listed in it, ahead of its rows. */
+  own?: { heading: string; rows: ReactNode }
+}
+
+/** The host's note, details, primary button and grouped rows, as a panel shows them. */
+export function HostSection({ says, onAction, own }: SectionProps): JSX.Element | null {
+  const { note, details, actions } = says ?? { details: [], actions: [] }
+  if (!own && !note && !details.length && !actions.length) return null
+  const primary = actions.find((action) => action.primary)
+  const sections = new Map<string, { heading?: string; actions: HostAction[] }>([['', { actions: [] }]])
+  for (const action of actions) {
+    if (action === primary) continue
+    const key = action.group?.toLowerCase() ?? ''
+    const section = sections.get(key) ?? { heading: action.group, actions: [] }
+    section.actions.push(action)
+    sections.set(key, section)
+  }
+  const ownKey = own?.heading.toLowerCase()
+  const joined = (ownKey && sections.get(ownKey)?.actions) || []
+  if (ownKey) sections.delete(ownKey)
+  const rows = (list: HostAction[]): JSX.Element[] => list.map((action, i) => <PanelRow key={i} icon={action.icon} onClick={() => onAction(action)}>{action.label}</PanelRow>)
   return (
     <div className="host-says">
       {note && <p className="host-note">{note}</p>}
@@ -78,13 +100,20 @@ export function HostSection({ says, onAction }: { says: HostSays; onAction: (act
           {details.map(({ label, value }, i) => <div key={i} style={{ display: 'contents' }}><dt>{label}</dt><dd>{value}</dd></div>)}
         </dl>
       )}
-      {actions.length > 0 && (
-        <div className="panel-buttons">
-          {actions.map((action, i) => (
-            <button key={i} className={action.primary ? 'btn-primary' : 'btn-secondary'} onClick={() => onAction(action)}>{action.label}</button>
-          ))}
-        </div>
-      )}
+      {primary && <button className="btn-primary panel-primary" onClick={() => onAction(primary)}>{primary.label}</button>}
+      {[...sections.values()].filter((section) => section.actions.length).map((section) => (
+        <PanelSection key={section.heading ?? ''} heading={section.heading}>{rows(section.actions)}</PanelSection>
+      ))}
+      {own && <PanelSection heading={own.heading}>{rows(joined)}{own.rows}</PanelSection>}
+    </div>
+  )
+}
+
+export function PanelSection({ heading, children }: { heading?: string; children: ReactNode }): JSX.Element {
+  return (
+    <div className="panel-rows" role="group" aria-label={heading}>
+      {heading && <h4 className="panel-heading" aria-hidden="true">{heading}</h4>}
+      {children}
     </div>
   )
 }

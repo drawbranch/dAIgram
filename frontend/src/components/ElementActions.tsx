@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { CopyLinkButton } from './CopyLinkButton'
+import { PanelSection } from './HostSays'
+import { PanelRow } from './PanelRow'
 
 export interface FrameChoice { id: string; name: string }
 
@@ -67,7 +69,7 @@ export function ElementActions({ id, link, frames, locked, inPanel, subtext, bac
   const linkRow = (
     <>
       <CopyLinkButton id={id} />
-      {!locked && (linkable || link) && <button className="btn-secondary" onClick={() => setEditing((open) => !open)} aria-expanded={editing} title="Make this element jump somewhere on Ctrl or Cmd and a click">{link ? 'Change link' : 'Set link'}</button>}
+      {!locked && (linkable || link) && <PanelRow icon="swap" onClick={() => setEditing((open) => !open)} aria-expanded={editing} title="Make this element jump somewhere on Ctrl or Cmd and a click">{link ? 'Change link' : 'Set link'}</PanelRow>}
       {editing && (
         <form className="element-link-form" onSubmit={(event) => { event.preventDefault(); save() }}>
           <input value={value} onChange={(event) => { setValue(event.target.value); setProblem('') }} placeholder="Paste a link" aria-label="Link" autoFocus />
@@ -105,11 +107,10 @@ export function ElementActions({ id, link, frames, locked, inPanel, subtext, bac
 
   return (
     <div className={`element-actions${inPanel ? ' in-panel' : ''}`} role="group" aria-label="Element actions">
-      {(described || !locked) && <button className="btn-secondary" onClick={onDescribe}>{described ? (locked ? 'Read description' : 'Edit description') : 'Add description'}</button>}
+      {(described || !locked) && <PanelRow icon="note" onClick={onDescribe}>{described ? (locked ? 'Read description' : 'Edit description') : 'Add description'}</PanelRow>}
       {host}
-      {inPanel && <h3 aria-hidden="true">Link</h3>}
-      {linkRow}
-      {hasText && inPanel && <h3 aria-hidden="true">Text</h3>}
+      <PanelSection heading="Link">{linkRow}</PanelSection>
+      {hasText && <h4 className="panel-heading" aria-hidden="true">Text</h4>}
       {textRow}
     </div>
   )

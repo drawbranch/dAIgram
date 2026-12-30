@@ -1,3 +1,5 @@
+import { isIconName } from '../components/PanelRow'
+import type { IconName } from '../components/PanelRow'
 import { hostThemes } from './themes'
 import type { UiTheme } from './themes'
 
@@ -37,7 +39,11 @@ export interface HostAnswers {
 export interface HostAction {
   label: string
   href: string
+  /** The first one so marked is the panel's one filled button. */
   primary?: boolean
+  /** The heading the button is listed under; in a frame's panel, "Frame" joins the built-in buttons. */
+  group?: string
+  icon?: IconName
 }
 
 export interface Host {
@@ -57,7 +63,7 @@ export interface Host {
 const sitePath = (value: unknown): value is string => typeof value === 'string' && /^\/(?![/\\])/.test(value)
 
 const MAX_DETAILS = 6
-const MAX_ACTIONS = 4
+const MAX_ACTIONS = 6
 
 const listOf = <T>(value: unknown, valid: (item: Partial<T>) => boolean): T[] =>
   Array.isArray(value) ? value.filter((item): item is T => !!item && valid(item as Partial<T>)) : []
@@ -74,7 +80,12 @@ export async function fetchHostAnswers(canvasId: string): Promise<HostAnswers | 
       details: listOf<{ label: string; value: string }>(details, (d) => typeof d.label === 'string' && typeof d.value === 'string')
         .slice(0, MAX_DETAILS).map(({ label, value }) => ({ label: label.slice(0, 30), value: value.slice(0, 200) })),
       actions: listOf<HostAction>(actions, (a) => typeof a.label === 'string' && sitePath(a.href))
-        .slice(0, MAX_ACTIONS).map(({ label, href, primary }) => ({ label: label.slice(0, 30), href, ...(primary === true ? { primary } : {}) }))
+        .slice(0, MAX_ACTIONS).map(({ label, href, primary, group, icon }) => ({
+          label: label.slice(0, 30), href,
+          ...(primary === true ? { primary } : {}),
+          ...(typeof group === 'string' && group.trim() ? { group: group.trim().slice(0, 20) } : {}),
+          ...(isIconName(icon) ? { icon } : {})
+        }))
     })
     const other = (value: unknown): HostSays | undefined => (value && typeof value === 'object' ? said(value) : undefined)
     return {
