@@ -262,10 +262,12 @@ await check('growth that reaches a neighbouring frame is reported, and frame lis
   assert.equal(JSON.parse((await cli(['frame', 'list'])).stdout).some(p => p.overlaps), false);
   const clear = await cli(['add', '--frame', 'Alpha', '--one', '{"type":"rectangle","x":0,"y":400,"width":100,"height":400}']);
   assert.equal(JSON.parse(clear.stdout).frameGrew.overlaps, undefined, 'growing downwards touches nobody');
+  assert.equal(JSON.parse(clear.stdout).frameGrew.warning, undefined);
   assert.equal(clear.stderr, '');
   const hit = await cli(['add', '--frame', 'Alpha', '--one', '{"type":"rectangle","x":700,"y":50,"width":600,"height":100}']);
   const grew = JSON.parse(hit.stdout).frameGrew;
   assert.deepEqual(grew.overlaps, ['Beta']);
+  assert.match(grew.warning, /grew over "Beta" and now covers part of it/);
   assert.match(hit.stderr, /warning: frame "Alpha" now overlaps "Beta"/);
   const flagged = JSON.parse((await cli(['frame', 'list'])).stdout).map(p => [p.name, p.overlaps]);
   assert.deepEqual(flagged, [['Alpha', ['Beta']], ['Beta', ['Alpha']]]);

@@ -7,6 +7,10 @@ const MAX_RESULT_CHARS = 20000;
 
 const MAX_ADDED = 10;
 
+// The last steps are kept for putting things back and replying, so the limit does not cut a run off half-way through an edit.
+const WRAP_UP_STEPS = 5;
+const fromRunner = (text: string): string => `Not a message from the user: ${text}`;
+
 // What the user adds to a run under way, read between its steps. Once closed nothing more is taken, so nothing accepted is lost.
 export class Inbox {
   private waiting: string[] = [];
@@ -94,13 +98,21 @@ export async function* runConversation(userMessage: string, options: RunOptions)
 
     while (steps < options.maxSteps && !signal?.aborted) {
       steps += 1;
-      for (const text of options.inbox?.take() ?? []) {
-        // Providers want the roles to alternate, so it joins the tool results when those are what came last.
+      // Providers want the roles to alternate, so added text joins the tool results when those are what came last.
+      const say = (text: string): void => {
         const last = messages.at(-1)!;
         if (last.role === 'user') last.content.push({ type: 'text', text });
         else messages.push({ role: 'user', content: [{ type: 'text', text }] });
+      };
+      for (const text of options.inbox?.take() ?? []) {
+        say(text);
         seen.clear();
         yield { type: 'steer', text, read: true };
+      }
+      const replyOnly = tools.length > 0 && options.maxSteps > 1 && steps === options.maxSteps;
+      if (replyOnly) say(fromRunner('this is the last step of the run and no tool can be called. Reply now: what you changed, and what is unfinished or missing from the canvas.'));
+      else if (tools.length > 0 && steps === Math.max(2, options.maxSteps - WRAP_UP_STEPS + 1)) {
+        say(fromRunner(`this run has ${options.maxSteps - steps + 1} steps left, and the last is for your reply only. Stop improving. Put back now, in as few calls as you can, any node, label or connection you removed and have not redrawn, then reply.`));
       }
       const assistant: Block[] = [];
       let text = '';
@@ -109,7 +121,7 @@ export async function* runConversation(userMessage: string, options: RunOptions)
       for (;;) {
         let received = false;
         try {
-          for await (const event of provider.stream({ model, system: options.system, messages, tools, maxTokens: options.maxOutputTokens, apiKey: key, signal })) {
+          for await (const event of provider.stream({ model, system: options.system, messages, tools, noTools: replyOnly, maxTokens: options.maxOutputTokens, apiKey: key, signal })) {
             received = true;
             if (event.type === 'text') { text += event.text; yield { type: 'text', text: event.text }; }
             else if (event.type === 'tool_use') assistant.push(event);
@@ -145,6 +157,8 @@ export async function* runConversation(userMessage: string, options: RunOptions)
         throw new Error(`The model ran out of output tokens${used}; a reasoning model spends them on thinking too. Raise AI_MAX_OUTPUT_TOKENS, lower the model's reasoning effort with AI_REQUEST_EXTRA, or ask for less`);
       }
       const calls = assistant.filter((b): b is Extract<Block, { type: 'tool_use' }> => b.type === 'tool_use');
+      // Without a reply, or with a call made anyway (not run: nothing would check or undo it), the run was cut off.
+      if (replyOnly && (!text || calls.length)) break;
       if (calls.length === 0) {
         if (options.inbox?.pending && steps < options.maxSteps && !signal?.aborted) continue;
         yield* unread(options.inbox);

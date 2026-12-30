@@ -84,6 +84,7 @@ await check('the step cap ends a model that keeps calling tools', async () => {
   assert.equal(out.code, 1);
   assert.match(out.stderr, /Stopped after 2 steps/);
   assert.equal(mock.seen.length, 2);
+  assert.ok(!mock.seen[1].body.tools, 'the last step offers no tool');
 });
 
 await check('an address that cannot be reached is named, without its path, login or the key', async () => {
@@ -355,6 +356,36 @@ await check('an element id cannot climb out of its canvas, to read or delete ano
   assert.equal((await (await fetch(`${base}/c/${other}/api/elements`)).json()).elements[0].text, 'NOT YOURS');
 });
 
+await check('near the step cap the model is told to restore, and its last step is a reply without tools', async () => {
+  const sent = [];
+  const ran = [];
+  const provider = { id: 'openai-compatible', async *stream({ messages, noTools }) {
+    sent.push({ noTools, last: JSON.stringify(messages.at(-1)) });
+    if (noTools) yield { type: 'text', text: 'what is left' };
+    yield { type: 'tool_use', id: `c${sent.length}`, name: 't', input: { n: sent.length } };
+  } };
+  const out = [];
+  const options = { provider, model: 'm', system: 's', tools: [{ name: 't', description: '', inputSchema: {} }], callTool: async (_, a) => { ran.push(a.n); return { text: 'ok', isError: false }; }, resolver: { resolve: async () => KEY }, maxSteps: 8, maxOutputTokens: 100 };
+  for await (const event of run('go', options)) out.push(event);
+  assert.deepEqual(sent.map(s => /steps left/.test(s.last)), [false, false, false, true, false, false, false, false]);
+  assert.match(sent[3].last, /5 steps left/);
+  assert.match(sent[7].last, /last step/);
+  assert.deepEqual(sent.map(s => !!s.noTools), [false, false, false, false, false, false, false, true]);
+  assert.deepEqual(ran, [1, 2, 3, 4, 5, 6, 7], 'a call made at the last step is not run');
+  assert.equal(out.at(-2).text, 'what is left');
+  assert.match(out.at(-1).message, /Stopped after 8 steps/);
+  const replies = { id: 'openai-compatible', async *stream({ noTools }) { yield noTools ? { type: 'text', text: 'done' } : { type: 'tool_use', id: 'c', name: 't', input: {} }; } };
+  const ended = [];
+  for await (const event of run('go', { ...options, provider: replies, maxSteps: 2 })) ended.push(event);
+  assert.deepEqual(ended.at(-1), { type: 'done', steps: 2, stopped: false }, 'a reply at the last step ends the run properly');
+  const mock = await mockModel('anthropic', () => ({ text: 'x' }));
+  for await (const event of run('go', { ...options, provider: anthropic(mock.url), maxSteps: 2, tools: options.tools })) void event;
+  const asked = anthropic(mock.url).stream({ model: 'm', system: 's', messages: [{ role: 'user', content: [{ type: 'text', text: 'go' }] }], tools: options.tools, noTools: true, maxTokens: 10, apiKey: KEY });
+  for await (const event of asked) void event;
+  mock.close();
+  assert.deepEqual(mock.seen.map(r => r.body.tool_choice), [undefined, { type: 'none' }]);
+});
+
 await check('an added message joins the tool results in one user turn for Anthropic, and at the step cap is reported unread', async () => {
   const { Inbox } = await import('../dist/ai/runner.js');
   const inbox = new Inbox();
@@ -458,7 +489,9 @@ await check('the model gets the bulk, routing and layout-check tools, and in a f
   const f = (id, name, x) => ({ id, type: 'frame', name, x, y: 0, width: 800, height: 500 });
   const r = (id, x, frameId) => ({ id, type: 'rectangle', x, y: 100, width: 50, height: 50, frameId });
   await reset([f('fa', 'Alpha', 0), f('fb', 'Beta', 1200), r('in-a', 20, 'fa'), r('in-b', 1300, 'fb'), r('in-b2', 1400, 'fb'),
-    { id: 'arrow-b', type: 'arrow', x: 1352, y: 125, width: 44, height: 0, points: [[0, 0], [44, 0]], start: { id: 'in-b' }, end: { id: 'in-b2' }, frameId: 'fb' }]);
+    { id: 'arrow-b', type: 'arrow', x: 1352, y: 125, width: 44, height: 0, points: [[0, 0], [44, 0]], start: { id: 'in-b' }, end: { id: 'in-b2' }, frameId: 'fb' },
+    r('in-a2', 300, 'fa'),
+    { id: 'arrow-a', type: 'arrow', x: 70, y: 125, width: 230, height: 0, points: [[0, 0], [230, 0]], elbowed: true, start: { id: 'in-a' }, end: { id: 'in-a2' }, frameId: 'fa' }]);
   const calls = [
     { name: 'delete_elements', input: { ids: ['in-b'] } },
     { name: 'move_elements', input: { ids: ['in-b'], dx: 5, dy: 0 } },
@@ -480,7 +513,7 @@ await check('the model gets the bulk, routing and layout-check tools, and in a f
   assert.ok(!offered.includes('move_elements_to_frame'), 'it could pull in elements from other frames');
   const results = mock.seen.at(-1).body.messages.filter(m => m.role === 'tool').map(m => m.content);
   for (const i of [0, 1, 2, 3, 5]) assert.match(results[i], /not on this frame/, `call ${i}`);
-  assert.match(results[4], /needs the ids/);
+  assert.deepEqual(JSON.parse(results[4]).routed, ['arrow-a'], 'without ids, the frame\'s arrows');
   assert.match(results[6], /not available/);
   const els = await live();
   assert.equal(els.find(e => e.id === 'in-b').x, 1300, 'the other frame is untouched');

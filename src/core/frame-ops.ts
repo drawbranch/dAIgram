@@ -11,7 +11,7 @@ import {
 export interface FrameScope { frame: Frame; frames: Frame[] }
 
 type CanvasRect = { canvasX: number; canvasY: number; width: number; height: number };
-export interface FrameGrowth { frame: string; from: CanvasRect; to: CanvasRect; overlaps?: string[] }
+export interface FrameGrowth { frame: string; from: CanvasRect; to: CanvasRect; overlaps?: string[]; warning?: string }
 
 const canvasRect = (r: { x: number; y: number; width: number; height: number }): CanvasRect =>
   ({ canvasX: r.x, canvasY: r.y, width: r.width, height: r.height });
@@ -40,8 +40,12 @@ export async function growFrame({ frame, frames }: FrameScope, shapes: ServerEle
   if (!grown) return undefined;
   await updateElementStrict({ id: frame.id, ...grown });
   const overlaps = overlappingFrames(grown, frames, frame.id);
-  return { frame: frame.name, from: canvasRect(frame), to: canvasRect(grown), ...(overlaps.length ? { overlaps } : {}) };
+  return { frame: frame.name, from: canvasRect(frame), to: canvasRect(grown), ...(overlaps.length ? { overlaps, warning: coveringWarning(frame.name, overlaps) } : {}) };
 }
+
+// For a caller that may not be able to move the other frame, as a run limited to one cannot.
+const coveringWarning = (frame: string, overlaps: readonly string[]): string =>
+  `Frame "${frame}" grew over ${overlaps.map(n => `"${n}"`).join(', ')} and now covers part of it: make what you drew take less room (move or redraw it narrower), or tell the user the frames now overlap`;
 
 export const overlapWarning = (frame: string, overlaps: readonly string[]): string =>
   `warning: frame "${frame}" now overlaps ${overlaps.map(n => `"${n}"`).join(', ')}; move one of them`;

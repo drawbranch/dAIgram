@@ -10,7 +10,7 @@
 | `AI_MODEL` | Model name |
 | `AI_API_KEY` | API key (optional for local `openai-compatible` endpoints) |
 | `AI_BASE_URL` | Required for `openai-compatible`, for example `https://api.openai.com/v1`; optional for `anthropic` |
-| `AI_MAX_STEPS`, `AI_MAX_OUTPUT_TOKENS` | Limits per run (default 12 and 8192; lower the second for a model that caps replies below that). A reasoning model spends output tokens on thinking, so raise `AI_MAX_OUTPUT_TOKENS` for it |
+| `AI_MAX_STEPS`, `AI_MAX_OUTPUT_TOKENS` | Limits per run (default 24 and 8192; lower the second for a model that caps replies below that). A reasoning model spends output tokens on thinking, so raise `AI_MAX_OUTPUT_TOKENS` for it. Near the step limit the model is told to restore what it removed; its last step is a reply with no tools |
 | `AI_REQUEST_EXTRA` | A JSON object added to every model request, for provider-specific fields, for example `{"reasoning_effort":"low"}` for GLM (its default effort is max); a field only helps if the model honours it; it cannot override the runner's own fields |
 
 ## What the model can do

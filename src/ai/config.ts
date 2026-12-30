@@ -28,7 +28,7 @@ const positiveInt = (raw: string | undefined, fallback: number, name: string): n
 
 export function loadAiConfig(env: NodeJS.ProcessEnv = process.env, own?: RequestAiSettings): AiConfig {
   const caps = {
-    maxSteps: positiveInt(env.AI_MAX_STEPS, 12, 'AI_MAX_STEPS'),
+    maxSteps: positiveInt(env.AI_MAX_STEPS, 24, 'AI_MAX_STEPS'),
     maxOutputTokens: positiveInt(env.AI_MAX_OUTPUT_TOKENS, 8192, 'AI_MAX_OUTPUT_TOKENS')
   };
   // AI_REQUEST_EXTRA is tuned to the server's model, so it is not sent to someone else's.
