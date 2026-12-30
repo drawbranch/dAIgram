@@ -1,5 +1,6 @@
 import { fileText } from './attachment.js';
-import type { AiProvider, Attachment, Block, Message, Picture, RunEvent, SecretResolver, ToolSpec } from './types.js';
+import { LOOK_TOOL } from './types.js';
+import type { AiProvider, Attachment, Block, Message, Picture, RunEvent, SecretResolver, ToolOutcome, ToolSpec } from './types.js';
 
 // A tool result goes back to the model whole; a describe of a large canvas must not exhaust its context.
 const MAX_RESULT_CHARS = 20000;
@@ -31,7 +32,7 @@ export interface RunOptions {
   model: string;
   system: string;
   tools: ToolSpec[];
-  callTool: (name: string, args: Record<string, unknown>) => Promise<{ text: string; isError: boolean; canvas?: string }>;
+  callTool: (name: string, args: Record<string, unknown>) => Promise<ToolOutcome>;
   resolver: SecretResolver;
   maxSteps: number;
   maxOutputTokens: number;
@@ -62,6 +63,12 @@ const refused = (message: string, model: string, about: RegExp): boolean =>
   / answered (?!401|403|408|429)4\d\d\b/.test(message) && about.test(message.replace(new RegExp(`(?<![a-z0-9])${model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`, 'gi'), ''));
 const refusedPicture = (message: string, model: string): boolean => refused(message, model, /image|vision|multi-?modal/i);
 
+// Any refusal of a request that carries a tool's picture is worth one try without it, however it is worded.
+const mayBePicture = (message: string, model: string): boolean => refused(message, model, /./) || (!/ answered (401|403|408|429)\b/.test(message) && /image|vision|multi-?modal/i.test(message));
+
+const pictured = (messages: Message[]): Array<Extract<Block, { type: 'tool_result' }>> =>
+  messages.flatMap(m => m.content.filter((b): b is Extract<Block, { type: 'tool_result' }> => b.type === 'tool_result' && !!b.picture));
+
 const unreadablePdf = (message: string, model: string): boolean => refused(message, model, /\bfiles?\b|file_data|pdf|document|content.?(part|type)|message format/i);
 
 // Messages the run ends without having read are reported, not dropped.
@@ -82,6 +89,8 @@ export async function* runConversation(userMessage: string, options: RunOptions)
       ...(file?.kind === 'text' ? [{ type: 'text' as const, text: fileText(file.name, file.text) }] : [])
     ];
     const messages: Message[] = [...(options.history ?? []), { role: 'user', content: [...attached, { type: 'text', text: userMessage }] }];
+    let { tools } = options;
+    let blind = false;
 
     while (steps < options.maxSteps && !signal?.aborted) {
       steps += 1;
@@ -97,11 +106,34 @@ export async function* runConversation(userMessage: string, options: RunOptions)
       let text = '';
       let stop: 'end' | 'tool_use' | 'max_tokens' = 'end';
       let usage: { outputTokens: number; reasoningTokens?: number } | undefined;
-      for await (const event of provider.stream({ model, system: options.system, messages, tools: options.tools, maxTokens: options.maxOutputTokens, apiKey: key, signal })) {
-        if (event.type === 'text') { text += event.text; yield { type: 'text', text: event.text }; }
-        else if (event.type === 'tool_use') assistant.push(event);
-        else if (event.type === 'usage') usage = event;
-        else stop = event.reason;
+      for (;;) {
+        let received = false;
+        try {
+          for await (const event of provider.stream({ model, system: options.system, messages, tools, maxTokens: options.maxOutputTokens, apiKey: key, signal })) {
+            received = true;
+            if (event.type === 'text') { text += event.text; yield { type: 'text', text: event.text }; }
+            else if (event.type === 'tool_use') assistant.push(event);
+            else if (event.type === 'usage') usage = event;
+            else stop = event.reason;
+          }
+          break;
+        } catch (error) {
+          const { message } = error as Error;
+          const shown = pictured(messages);
+          if (received || signal?.aborted || !shown.length || !mayBePicture(message, model)) throw error;
+          blind = true;
+          tools = tools.filter(t => t.name !== LOOK_TOOL);
+          for (const result of shown) {
+            delete result.picture;
+            result.content = 'Pictures are not available with this model. Check with check_layout and describe_scene instead, and do not claim to have seen the canvas.';
+          }
+          options.log?.(`pictures withdrawn: ${message.slice(0, 200)}`);
+          yield { type: 'tool', name: LOOK_TOOL, isError: true, detail: 'The model did not accept the picture, so the run goes on without it' };
+        }
+      }
+      for (const result of pictured(messages)) {
+        delete result.picture;
+        result.content += ' It was attached for one step only.';
       }
       const spent = usage ? `, ${usage.outputTokens} output tokens${usage.reasoningTokens ? ` (${usage.reasoningTokens} reasoning)` : ''}` : '';
       options.log?.(`step ${steps}: stop=${stop}${spent}`);
@@ -123,13 +155,14 @@ export async function* runConversation(userMessage: string, options: RunOptions)
       const results: Block[] = [];
       for (const call of calls) {
         if (signal?.aborted) break;
-        const result = await runTool(call, options);
+        const result = blind && call.name === LOOK_TOOL ? { text: 'Pictures are not available with this model.', isError: true } : await runTool(call, options);
         const repeat = `${call.name} ${JSON.stringify(call.input)}`;
-        const unchanged = seen.get(repeat) === result.text;
-        seen.set(repeat, result.text);
+        const answer = `${result.text}${result.picture?.data ?? ''}`;
+        const unchanged = seen.get(repeat) === answer;
+        seen.set(repeat, answer);
         options.log?.(`tool ${call.name} ${result.isError ? `failed: ${result.text.slice(0, 200)}` : 'ok'}`);
         yield { type: 'tool', name: call.name, isError: result.isError, ...(result.isError ? { detail: result.text.slice(0, 200) } : {}), ...(result.canvas ? { canvas: result.canvas } : {}) };
-        results.push({ type: 'tool_result', toolUseId: call.id, content: unchanged ? `${truncate(result.text)}\n\n(This is the same call with the same result as before, so it changed nothing: stop, or try something different.)` : truncate(result.text), isError: result.isError });
+        results.push({ type: 'tool_result', toolUseId: call.id, content: unchanged ? `${truncate(result.text)}\n\n(This is the same call with the same result as before, so it changed nothing: stop, or try something different.)` : truncate(result.text), isError: result.isError, ...(result.picture ? { picture: result.picture } : {}) });
       }
       if (signal?.aborted) break;
       messages.push({ role: 'user', content: results });

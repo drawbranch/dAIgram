@@ -8,6 +8,9 @@ export interface Picture {
   data: string;
 }
 
+// The built-in AI's way to see the canvas; the runner withdraws it from a model that takes no pictures.
+export const LOOK_TOOL = 'get_canvas_screenshot';
+
 export type Attachment =
   | { kind: 'text'; name: string; text: string }
   // data: base64
@@ -19,7 +22,8 @@ export type Block =
   // A PDF, given to the model as it is.
   | { type: 'document'; name: string; data: string }
   | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
-  | { type: 'tool_result'; toolUseId: string; content: string; isError?: boolean };
+  // picture: sent with the next request only.
+  | { type: 'tool_result'; toolUseId: string; content: string; isError?: boolean; picture?: Picture };
 
 export interface Message {
   role: 'user' | 'assistant';
@@ -39,6 +43,14 @@ export type ProviderEvent =
   // For the log and the out-of-tokens message; reasoning tokens are part of outputTokens.
   | { type: 'usage'; outputTokens: number; reasoningTokens?: number }
   | { type: 'stop'; reason: 'end' | 'tool_use' | 'max_tokens' };
+
+export interface ToolOutcome {
+  text: string;
+  isError: boolean;
+  // canvas: the name of the other canvas the call was on.
+  canvas?: string;
+  picture?: Picture;
+}
 
 export interface ProviderRequest {
   model: string;

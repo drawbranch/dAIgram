@@ -1540,6 +1540,7 @@ const exportImageSchema = z.object({
   renderer: z.enum(['auto', 'node', 'browser']).optional(),
   dark: z.boolean().optional(),
   scale: z.number().min(1).max(MAX_SCALE).optional(),
+  maxSize: z.number().int().min(64).optional(),
   padding: z.number().min(0).optional(),
   elementIds: z.array(z.string()).min(1).optional(),
   frameId: z.string().optional(),

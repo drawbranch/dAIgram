@@ -30,6 +30,7 @@ export interface RenderOptions {
   dark?: boolean;                 // Excalidraw's dark-mode filter
   scale?: number;                 // PNG only, 1..4 (clamped by max dimension)
   padding?: number;               // px around the scene, default 10
+  maxSize?: number;               // PNG only: the longest side in px, the picture shrinks to fit
   elementIds?: string[];          // render only these (plus their bound text)
   frameId?: string;               // render one frame, clipped to it
   embedFonts?: boolean;           // SVG only: inline @font-face, default true
@@ -75,7 +76,7 @@ export function maxDimension(): number {
   return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_MAX_DIMENSION;
 }
 
-export function validateRenderOptions(options: RenderOptions): Required<Omit<RenderOptions, 'elementIds' | 'frameId' | 'systemFonts'>> & Pick<RenderOptions, 'elementIds' | 'frameId' | 'systemFonts'> {
+export function validateRenderOptions(options: RenderOptions): Required<Omit<RenderOptions, 'elementIds' | 'frameId' | 'systemFonts' | 'maxSize'>> & Pick<RenderOptions, 'elementIds' | 'frameId' | 'systemFonts' | 'maxSize'> {
   if (options.format !== 'png' && options.format !== 'svg') {
     throw new RenderError('format must be "png" or "svg"');
   }
@@ -108,6 +109,7 @@ export function validateRenderOptions(options: RenderOptions): Required<Omit<Ren
     elementIds: options.elementIds,
     frameId: options.frameId,
     systemFonts: options.systemFonts,
+    maxSize: options.maxSize,
     watermark: cleanWatermark(options.watermark ?? process.env.DAIGRAM_WATERMARK)
   };
 }
@@ -216,7 +218,7 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
 
   let scale = options.scale;
   const largest = Math.max(width, height);
-  const limit = maxDimension();
+  const limit = Math.min(maxDimension(), options.maxSize ?? Infinity);
   if (!(largest <= MAX_EXTENT)) {
     throw new RenderError('the scene spreads too far for a PNG: export SVG, or a part of it');
   }

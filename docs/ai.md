@@ -15,7 +15,13 @@
 
 ## What the model can do
 
-The model gets canvas tools only: describe, query, create, update and delete shapes, frames and comments. It has no shell, files or network, and cannot clear the canvas, delete a frame or import and export scenes. Canvas text and comments are treated as data, not instructions. `--frame` holds it to one frame, in that frame's own coordinates: tool arguments are checked, so it cannot delete elements or touch comments outside the frame, and it cannot add frames or comments. Each tool call it makes is its own undo step.
+The model gets canvas tools only: describe, query, create, update and delete shapes, frames and comments, and look at a picture (below). It has no shell, files or network, and cannot clear the canvas, delete a frame or import and export scenes. Canvas text and comments are treated as data, not instructions. `--frame` holds it to one frame, in that frame's own coordinates: tool arguments are checked, so it cannot delete elements or touch comments outside the frame, and it cannot add frames or comments. Each tool call it makes is its own undo step.
+
+## Looking at the canvas
+
+To check what it drew, or to tidy up, the model can ask for a picture (`get_canvas_screenshot`): the canvas or one frame, drawn on the server, no browser needed. A run gets at most 4, each at most 1568 px on its longest side and sent with one request only, so it is billed once. With `--frame` the picture holds that frame's own elements and nothing else.
+
+The model needs to see images. When a model or server refuses the picture, the request is sent again without it, the tool is withdrawn for the rest of the run and the run goes on; the chat shows that step as failed. A server that silently drops images cannot be detected: the model is told not to claim it looked if no picture reached it.
 
 ## Other canvases
 
