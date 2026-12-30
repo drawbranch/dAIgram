@@ -21,7 +21,42 @@ test('a browser PNG export honours the scale', async ({ page, request }) => {
 
   await request.post('/api/elements/batch', { data: { elements: [{ id: 'far', type: 'rectangle', x: 20000, y: 100, width: 200, height: 100 }] } });
   await page.waitForTimeout(1500);
-  expect((await render(1)).width).toBe(8192);
+  expect((await render(1)).width).toBe(4096);
+  const res = await request.post('/api/export/image', { data: { format: 'png', renderer: 'browser', scale: 2 } });
+  expect((await res.json()).warnings.join()).toContain('within 4096px');
+
+  const dialog = await openExport(page);
+  await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download' }).click()]);
+  await expect(dialog.getByRole('status')).toContainText('stays within 4096px');
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+});
+
+test('an SVG over the size limit is refused, from the tab and in the dialog', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  const text = 'word '.repeat(20000);
+  for (const from of [0, 60]) {
+    const added = await request.post('/api/elements/batch', { data: { elements: Array.from({ length: 60 }, (_, i) => ({ id: `t${from + i}`, type: 'text', x: 0, y: (from + i) * 40, text, fontSize: 16 })) } });
+    expect(added.ok()).toBeTruthy();
+  }
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled({ timeout: 30000 });
+  await page.waitForTimeout(1500);
+  for (const renderer of ['node', 'browser']) {
+    const res = await request.post('/api/export/image', { data: { format: 'svg', renderer }, timeout: 60000 });
+    expect(res.status()).toBe(400);
+    expect((await res.json()).error).toMatch(/over the 10 MB limit: export one frame or a selection/);
+  }
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+});
+
+test('Ctrl+Shift+E opens the export dialog, not Excalidraw\'s own', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
+  await page.mouse.click(700, 600);
+  await page.keyboard.press('Control+Shift+E');
+  await expect(page.getByRole('dialog', { name: 'Export and share' })).toBeVisible();
+  await expect(page.locator('.ImageExportModal')).toHaveCount(0);
 });
 
 test('every frame can be downloaded as one zip', async ({ page, request }) => {

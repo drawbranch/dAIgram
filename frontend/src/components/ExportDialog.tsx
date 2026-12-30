@@ -35,10 +35,11 @@ const PREVIEW_LIMIT = 12
 
 const slug = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
-async function render(base: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<Blob> {
+async function render(base: string, body: Record<string, unknown>, signal?: AbortSignal, warned?: Set<string>): Promise<Blob> {
   const response = await fetch(`${base}/api/export/image`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal })
-  const data = await response.json().catch(() => null) as { success?: boolean; data?: string; format?: string; error?: string } | null
+  const data = await response.json().catch(() => null) as { success?: boolean; data?: string; format?: string; error?: string; warnings?: string[] } | null
   if (!response.ok || !data?.success || !data.data) throw new Error(data?.error ?? 'Could not render the picture')
+  data.warnings?.forEach((warning) => warned?.add(warning))
   // SVG comes as text, PNG as base64.
   if (data.format === 'svg') return new Blob([data.data], { type: 'image/svg+xml' })
   return new Blob([Uint8Array.from(atob(data.data), (c) => c.charCodeAt(0))], { type: 'image/png' })
@@ -147,8 +148,8 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
     : [{ name: scope === 'frame' && frame ? frame.name : scope === 'selection' ? 'the selection' : 'the whole canvas', body: preview(request()) }]
 
   // One picture for each frame, numbered in the order the frames are listed in.
-  const zipFrames = async (): Promise<Blob> => {
-    const draw = (id: string): Promise<Blob> | Blob => (file ? sceneFile([id]) : render(base, { ...request(), frameId: id }))
+  const zipFrames = async (warned: Set<string>): Promise<Blob> => {
+    const draw = (id: string): Promise<Blob> | Blob => (file ? sceneFile([id]) : render(base, { ...request(), frameId: id }, undefined, warned))
     const files: Record<string, Uint8Array> = {}
     for (const [i, f] of frames.entries()) {
       const picture = await draw(f.id)
@@ -164,13 +165,15 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
     try {
       // The .excalidraw file comes from the page, so it is there even when saving is not.
       if (!file) await save()
-      const blob = zipped ? await zipFrames() : file ? sceneFile(scope === 'frame' ? [frameId] : scope === 'selection' ? selectedIds : undefined) : await render(base, request())
+      const warned = new Set<string>()
+      const blob = zipped ? await zipFrames(warned) : file ? sceneFile(scope === 'frame' ? [frameId] : scope === 'selection' ? selectedIds : undefined) : await render(base, request(), undefined, warned)
+      const notes = [...warned].map((warning) => ` Note: ${warning}.`).join('')
       if (action === 'copy') {
         await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })])
-        setMessage({ text: 'Copied to the clipboard.', failed: false })
+        setMessage({ text: `Copied to the clipboard.${notes}`, failed: false })
       } else {
         download(blob, filename)
-        setMessage({ text: `Saved ${filename}.`, failed: false })
+        setMessage({ text: `Saved ${filename}.${notes}`, failed: false })
       }
     } catch (error) {
       setMessage({ text: (error as Error).message, failed: true })
@@ -230,7 +233,7 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
             <div className="dialog-actions">
               <button className="btn-primary" disabled={busy} onClick={() => void run('download')}>Download</button>
               <button className="btn-secondary" disabled={busy || format !== 'png' || zipped} onClick={() => void run('copy')}>Copy</button>
-              {message && <span className={message.failed ? 'dialog-error' : 'dialog-note'} role="status">{message.text}</span>}
+              {message && <span className={message.failed ? 'dialog-error' : 'dialog-note'} role="status" ref={(line) => line?.scrollIntoView({ block: 'nearest' })}>{message.text}</span>}
             </div>
           </div>
         )}

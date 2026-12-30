@@ -205,13 +205,27 @@ await check('png: scale is clamped to the max dimension with a warning', async (
   }
 });
 
+await check('svg: one over the size limit is refused, and the limit can be changed', async () => {
+  const small = await renderScene(scene, { format: 'svg' });
+  process.env.DAIGRAM_SVG_MAX_MB = String((Buffer.byteLength(small.data) - 1) / 1024 / 1024);
+  try {
+    await assert.rejects(renderScene(scene, { format: 'svg' }), error => error instanceof RenderError && error.status === 400 && /frame or a selection/.test(error.message));
+    assert.equal((await renderScene(scene, { format: 'svg', measureOnly: true })).data, small.data);
+    await renderScene(scene, { format: 'png' });
+    process.env.DAIGRAM_SVG_MAX_MB = '50';
+    assert.equal((await renderScene(scene, { format: 'svg' })).data, small.data);
+  } finally {
+    delete process.env.DAIGRAM_SVG_MAX_MB;
+  }
+});
+
 const corner = (id, x, y, extra = {}) => ({ id, type: 'rectangle', x, y, width: 100, height: 60, ...extra });
 
 await check('png: the max dimension holds however far the scene spreads', async () => {
   for (const far of [1e7, 1e10]) {
     const result = await renderScene({ elements: [corner('a', 0, 0), corner('b', far, far)], files: {} }, { format: 'png', scale: 2 });
     const dims = pngDimensions(Buffer.from(result.data, 'base64'));
-    assert.ok(Math.max(dims.width, dims.height) <= 8192 && dims.width > 8000, `${dims.width}x${dims.height}`);
+    assert.ok(Math.max(dims.width, dims.height) <= 4096 && dims.width > 4000, `${dims.width}x${dims.height}`);
   }
 });
 
@@ -229,7 +243,7 @@ await check('hatched fills too large to draw are refused', async () => {
 
 await check('many hatched shapes of an ordinary size still render', async () => {
   const boxes = Array.from({ length: 4000 }, (_, i) => corner(`h${i}`, (i % 60) * 250, Math.floor(i / 60) * 120, { width: 200, height: 80, backgroundColor: '#ffc9c9', fillStyle: 'hachure' }));
-  await renderScene({ elements: boxes, files: {} }, { format: 'svg' });
+  await renderScene({ elements: boxes, files: {} }, { format: 'png' });
 });
 
 await check('hatching is measured by its strokes: a thin or very thick pen, points larger than the declared size', async () => {

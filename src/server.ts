@@ -50,7 +50,7 @@ import { isReadOnly, readOnlyAllows, shownFiles, liveElements, viewerMessages } 
 import { applySceneChanges } from './core/scene-merge.js';
 import { convertTextToLabel, normalizePoints } from './core/normalize.js';
 import { pointsFromSize } from './core/expand-elements.js';
-import { renderScene, RenderError, MAX_SCALE, maxDimension } from './core/render/index.js';
+import { renderScene, RenderError, MAX_SCALE, maxDimension, maxSvgBytes, svgTooLarge } from './core/render/index.js';
 import { cleanWatermark, WATERMARK_MAX_LENGTH } from './core/watermark.js';
 import { assertDataUrls, ImageSourceError } from './core/image-sources.js';
 import { compareDiagrams } from './core/diagram-compare.js';
@@ -131,6 +131,8 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 });
 
 app.use(cors({ origin: allowedOrigins }));
+// A tab's picture comes back here as JSON, where escaping makes an SVG longer than its own limit.
+app.use('/api/export/image/result', express.json({ limit: Math.max(10 * 1024 * 1024, 2 * maxSvgBytes()) }));
 app.use(express.json({ limit: '10mb' }));
 
 // Serve static files from the build directory
@@ -1524,13 +1526,14 @@ app.delete('/api/files/:id', (req: Request, res: Response) => {
 });
 
 // Image export: request (MCP -> Express -> WebSocket -> Frontend)
+interface TabPicture { format: string; data: string; warnings?: string[] }
 interface PendingExport {
   canvasId: string;
-  resolve: (data: { format: string; data: string }) => void;
+  resolve: (data: TabPicture) => void;
   reject: (error: Error) => void;
   timeout: ReturnType<typeof setTimeout>;
   collectionTimeout: ReturnType<typeof setTimeout> | null;
-  bestResult: { format: string; data: string } | null;
+  bestResult: TabPicture | null;
 }
 const pendingExports = new Map<string, PendingExport>();
 
@@ -1555,11 +1558,11 @@ const NO_BROWSER_TAB_ERROR = 'No frontend client connected. Open the canvas in a
 // Ask the open browser tab(s) to render — Excalidraw's own exporter in a real
 // browser. Slower (re-sync + 3 s collection window) and needs a tab, but it
 // is the reference rendering, so it stays available as renderer:'browser'.
-function exportViaBrowserTab(canvas: Canvas, options: ExportImageBody): Promise<{ format: string; data: string }> {
+function exportViaBrowserTab(canvas: Canvas, options: ExportImageBody): Promise<TabPicture> {
   const { format, background, renderer: _renderer, ...rest } = options;
   const requestId = generateId();
 
-  const exportPromise = new Promise<{ format: string; data: string }>((resolve, reject) => {
+  const exportPromise = new Promise<TabPicture>((resolve, reject) => {
     const timeout = setTimeout(() => {
       const pending = pendingExports.get(requestId);
       pendingExports.delete(requestId);
@@ -1593,7 +1596,7 @@ function exportViaBrowserTab(canvas: Canvas, options: ExportImageBody): Promise<
       requestId,
       format,
       background: background ?? true,
-      options: { background, ...rest, maxDimension: maxDimension() }
+      options: { background, ...rest, maxDimension: maxDimension(), maxSvgBytes: maxSvgBytes() }
     });
   }, 800);
 
@@ -1632,8 +1635,11 @@ app.post('/api/export/image', async (req: Request, res: Response) => {
     }
     try {
       const result = await exportViaBrowserTab(canvas, { ...options, watermark });
-      res.json({ success: true, format: result.format, data: result.data, renderer: 'browser' });
+      const tooLarge = result.format === 'svg' ? svgTooLarge(Buffer.byteLength(result.data)) : null;
+      if (tooLarge) return res.status(400).json({ success: false, error: tooLarge });
+      res.json({ success: true, format: result.format, data: result.data, renderer: 'browser', ...(result.warnings?.length ? { warnings: result.warnings } : {}) });
     } catch (error) {
+      if (error instanceof RenderError) return res.status(error.status).json({ success: false, error: error.message });
       res.status(500).json({ success: false, error: messageOf(error) });
     }
   };
@@ -1677,7 +1683,7 @@ app.get('/api/export/options', (req: Request, res: Response) => {
 app.post('/api/export/image/result', (req: Request, res: Response) => {
   const canvas = req.canvas;
   try {
-    const { requestId, format, data, error } = req.body;
+    const { requestId, format, data, error, warnings, svgBytes } = req.body;
 
     if (!requestId) {
       return res.status(400).json({
@@ -1692,6 +1698,16 @@ app.post('/api/export/image/result', (req: Request, res: Response) => {
       return res.json({ success: true });
     }
 
+    // Every tab draws the same scene, so one that found it too large speaks for all.
+    const tooLarge = typeof svgBytes === 'number' ? svgTooLarge(svgBytes) : null;
+    if (tooLarge) {
+      clearTimeout(pending.timeout);
+      if (pending.collectionTimeout) clearTimeout(pending.collectionTimeout);
+      pendingExports.delete(requestId);
+      pending.reject(new RenderError(tooLarge));
+      return res.json({ success: true });
+    }
+
     if (error) {
       // Don't reject on error — another WebSocket client may still succeed.
       logger.warn(`Export error from one client (requestId=${requestId}): ${error}`);
@@ -1700,7 +1716,7 @@ app.post('/api/export/image/result', (req: Request, res: Response) => {
 
     // Keep the largest response (most complete canvas state wins)
     if (!pending.bestResult || data.length > pending.bestResult.data.length) {
-      pending.bestResult = { format, data };
+      pending.bestResult = { format, data, ...(Array.isArray(warnings) ? { warnings: warnings.filter((w) => typeof w === 'string') } : {}) };
     }
 
     // Start a short collection window on the first response, then resolve with best
@@ -1936,7 +1952,7 @@ app.post('/api/snapshots', (req: Request, res: Response) => {
 
 // A scene to compare: a snapshot by name, or elements the caller holds.
 const sceneRefSchema = z.union([z.string().min(1), z.array(z.object({ id: z.string(), type: z.string() }).passthrough()).max(10_000)]);
-const compareSchema = z.object({ before: sceneRefSchema, after: sceneRefSchema.optional(), pictures: z.boolean().optional(), focus: z.boolean().optional(), brief: z.boolean().optional(), around: z.number().int().min(0).max(10).optional(), scale: z.number().min(1).max(2).optional(), frame: z.string().optional() });
+const compareSchema = z.object({ before: sceneRefSchema, after: sceneRefSchema.optional(), pictures: z.boolean().optional(), focus: z.boolean().optional(), brief: z.boolean().optional(), around: z.number().int().min(0).max(10).optional(), scale: z.number().min(1).max(2).optional(), maxSize: exportImageSchema.shape.maxSize, frame: z.string().optional() });
 
 // What changed between two diagrams; `after` is the canvas as it is when not given.
 app.post('/api/compare', async (req: Request, res: Response) => {
@@ -1947,10 +1963,12 @@ app.post('/api/compare', async (req: Request, res: Response) => {
       ? '"around" is a whole number from 0 to 10'
       : parsed.error.issues.some(issue => issue.path[0] === 'scale')
       ? '"scale" is a number from 1 to 2'
+      : parsed.error.issues.some(issue => issue.path[0] === 'maxSize')
+      ? '"maxSize" is a whole number of pixels, 64 or more'
       : 'give "before" (and optionally "after"): a snapshot name or a list of elements';
     return res.status(400).json({ success: false, error });
   }
-  const { before, after = Array.from(canvas.elements.values()), pictures, focus, brief, around, scale = 2, frame } = parsed.data;
+  const { before, after = Array.from(canvas.elements.values()), pictures, focus, brief, around, scale = 2, maxSize, frame } = parsed.data;
   const sceneOf = (ref: string | object[]): ServerElement[] | undefined => (typeof ref === 'string' ? canvas.snapshots.get(ref)?.elements : ref as ServerElement[]);
   const [was, is] = [sceneOf(before), sceneOf(after)];
   if (!was || !is) return res.status(404).json({ success: false, error: `Snapshot "${String(was ? after : before)}" not found` });
@@ -1974,7 +1992,7 @@ app.post('/api/compare', async (req: Request, res: Response) => {
   try {
     const { comparison, scenes } = compareDiagrams(left, right, { focus, around, brief });
     if (!pictures) return res.json({ success: true, ...comparison });
-    const draw = async (elements: ServerElement[]) => (await renderScene({ elements, files: Object.fromEntries(canvas.files) }, { format: 'png', scale })).data;
+    const draw = async (elements: ServerElement[]) => (await renderScene({ elements, files: Object.fromEntries(canvas.files) }, { format: 'png', scale, maxSize })).data;
     res.json({ success: true, ...comparison, pictures: { before: await draw(scenes.before), after: await draw(scenes.after) } });
   } catch (error) {
     if (error instanceof RenderError) return res.status(error.status).json({ success: false, error: error.message });

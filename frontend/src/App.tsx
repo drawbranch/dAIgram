@@ -124,6 +124,7 @@ interface ExportImageOptions {
   padding?: number;
   elementIds?: string[];
   maxDimension?: number;
+  maxSvgBytes?: number;
   frameId?: string;
   embedScene?: boolean;
   watermark?: string;
@@ -181,7 +182,8 @@ const SCENE_REQUESTS = new Set(['set_viewport', 'export_image_request']);
 const SCENE_REQUEST_MAX_HOLD_MS = 10_000;
 const NO_ANCHORS = new Map<string, Point & { width: number; height: number }>();
 // Excalidraw hides its theme toggle once the theme prop is set.
-const UI_OPTIONS = { canvasActions: { toggleTheme: true } };
+// Excalidraw's own image export knows none of the size limits or the watermark: the export dialog replaces it.
+const UI_OPTIONS = { canvasActions: { toggleTheme: true, saveAsImage: false } };
 
 // Excalidraw has one or the other: turning either on turns the other off.
 type Snap = 'objects' | 'grid' | 'off'
@@ -1324,14 +1326,14 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
                 })
                 const serialized = new XMLSerializer().serializeToString(svg)
                 const svgString = opts.watermark ? watermarkSvg(serialized, opts.watermark) : serialized
+                const svgBytes = new Blob([svgString]).size
+                // Too large to be taken: only its size is sent.
                 await fetch(`${canvasBase}/api/export/image/result`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    requestId: data.requestId,
-                    format: 'svg',
-                    data: svgString
-                  })
+                  body: JSON.stringify(svgBytes > (opts.maxSvgBytes ?? Infinity)
+                    ? { requestId: data.requestId, svgBytes }
+                    : { requestId: data.requestId, format: 'svg', data: svgString })
                 })
               } else {
                 let drawnScale = exportScale
@@ -1371,7 +1373,8 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
                       body: JSON.stringify({
                         requestId: data.requestId,
                         format: 'png',
-                        data: base64
+                        data: base64,
+                        ...(drawnScale < exportScale ? { warnings: [`scale reduced to ${Number(drawnScale.toPrecision(3))} so the image stays within ${opts.maxDimension}px`] } : {})
                       })
                     })
                   } catch (readerError) {
@@ -2086,6 +2089,11 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
             userInteractedRef.current = true
             const mod = event.ctrlKey || event.metaKey
             if ((event.altKey && !mod && event.code === 'KeyS') || (mod && event.code === 'Quote')) snapAsked()
+            if (mod && event.shiftKey && !event.altKey && event.code === 'KeyE') {
+              event.preventDefault()
+              event.stopPropagation()
+              if (sceneReady) { setExportFrame(null); setExportOpen(true) }
+            }
           }}
           // A file can be dropped, or pasted, on a page that has had no click or key.
           onDropCapture={() => {

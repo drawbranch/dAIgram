@@ -37,6 +37,7 @@ export interface RenderOptions {
   embedScene?: boolean;           // PNG only: include the editable scene, default false
   systemFonts?: boolean;          // PNG only: let resvg use machine fonts; default auto (non-Latin text)
   watermark?: string;             // a line under the picture; '' for none, default DAIGRAM_WATERMARK
+  measureOnly?: boolean;          // SVG only: the caller reads the size and keeps no picture, so no size limit
 }
 
 export interface RenderableScene {
@@ -66,7 +67,8 @@ export class RenderError extends Error {
 
 export const MAX_SCALE = 4;
 export const DEFAULT_PADDING = 10;
-export const DEFAULT_MAX_DIMENSION = 8192;
+export const DEFAULT_MAX_DIMENSION = 4096;
+export const DEFAULT_MAX_SVG_MB = 10;
 const MAX_HATCH_STROKES = 500_000;
 // Past this the rasterizer's arithmetic fails, so no scale can help.
 const MAX_EXTENT = 1e12;
@@ -76,7 +78,19 @@ export function maxDimension(): number {
   return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_MAX_DIMENSION;
 }
 
-export function validateRenderOptions(options: RenderOptions): Required<Omit<RenderOptions, 'elementIds' | 'frameId' | 'systemFonts' | 'maxSize'>> & Pick<RenderOptions, 'elementIds' | 'frameId' | 'systemFonts' | 'maxSize'> {
+export function maxSvgBytes(): number {
+  const raw = Number(process.env.DAIGRAM_SVG_MAX_MB);
+  return Math.round((Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_MAX_SVG_MB) * 1024 * 1024);
+}
+
+export function svgTooLarge(bytes: number): string | null {
+  const limit = maxSvgBytes();
+  if (bytes <= limit) return null;
+  const mb = (n: number): string => `${Number((n / 1024 / 1024).toFixed(2))} MB`;
+  return `the SVG would be ${mb(bytes)}, over the ${mb(limit)} limit: export one frame or a selection, or a PNG (DAIGRAM_SVG_MAX_MB raises the limit)`;
+}
+
+export function validateRenderOptions(options: RenderOptions): Required<Omit<RenderOptions, 'elementIds' | 'frameId' | 'systemFonts' | 'maxSize' | 'measureOnly'>> & Pick<RenderOptions, 'elementIds' | 'frameId' | 'systemFonts' | 'maxSize' | 'measureOnly'> {
   if (options.format !== 'png' && options.format !== 'svg') {
     throw new RenderError('format must be "png" or "svg"');
   }
@@ -110,6 +124,7 @@ export function validateRenderOptions(options: RenderOptions): Required<Omit<Ren
     frameId: options.frameId,
     systemFonts: options.systemFonts,
     maxSize: options.maxSize,
+    measureOnly: options.measureOnly,
     watermark: cleanWatermark(options.watermark ?? process.env.DAIGRAM_WATERMARK)
   };
 }
@@ -213,6 +228,8 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
         () => `<style class="style-fonts">\n${fontFaceCss(fontEntries)}\n</style>`
       );
     }
+    const tooLarge = options.measureOnly ? null : svgTooLarge(Buffer.byteLength(svg));
+    if (tooLarge) throw new RenderError(tooLarge);
     return { format: 'svg', data: svg, width, height, warnings };
   }
 

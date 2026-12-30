@@ -90,7 +90,7 @@ export async function findLook(original: Buffer, scene: RenderableScene, frameId
   const png = pixels(original);
   const candidates: Look[] = [];
   for (const frameId of frameIds) {
-    const size = await renderScene(scene, { format: 'svg', embedFonts: false, padding: 0, frameId, watermark: '' });
+    const size = await renderScene(scene, { format: 'svg', embedFonts: false, padding: 0, frameId, watermark: '', measureOnly: true });
     for (const geometry of geometries(png, size.width, size.height, frameId !== undefined)) {
       for (const background of [true, false]) {
         for (const dark of [false, true]) candidates.push({ ...geometry, background, dark, frameId, watermark: '' });
