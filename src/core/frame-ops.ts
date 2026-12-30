@@ -45,7 +45,7 @@ export async function growFrame({ frame, frames }: FrameScope, shapes: ServerEle
 
 // For a caller that may not be able to move the other frame, as a run limited to one cannot.
 const coveringWarning = (frame: string, overlaps: readonly string[]): string =>
-  `Frame "${frame}" grew over ${overlaps.map(n => `"${n}"`).join(', ')} and now covers part of it: make what you drew take less room (move or redraw it narrower), or tell the user the frames now overlap`;
+  `Frame "${frame}" grew over ${overlaps.map(n => `"${n}"`).join(', ')} and now covers part of it: make what you drew take less room (move or redraw it), or tell the user the frames now overlap`;
 
 export const overlapWarning = (frame: string, overlaps: readonly string[]): string =>
   `warning: frame "${frame}" now overlaps ${overlaps.map(n => `"${n}"`).join(', ')}; move one of them`;
