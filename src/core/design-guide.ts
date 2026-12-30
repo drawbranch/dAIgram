@@ -75,7 +75,7 @@ export const DIAGRAM_DESIGN_GUIDE = `# Excalidraw Diagram Design Guide
 
 ## Drawing from a description
 
-For a new diagram, describe it with \`layout_diagram\` instead of choosing coordinates: nodes (a short label and a kind), edges between node ids (a label, and solid or dashed), and groups for zones. It places the shapes in layers, sizes each to its label and routes right-angled arrows round the others; with \`type: "mindmap"\` it draws a tree round its centre instead. Kinds: box, decision (a question), terminator (start or end), database, note, and cards: \`table\` (rows of name, type as value, and a PK or FK marker), \`step\` (a title with rows such as Reads, Needs, Produces; give it a number) and \`json\` (a title and a value to show). State machines use \`state\`, \`start\` and \`end\`; UML class diagrams use \`class\` with a \`relation\` on each edge; a group may hold other groups (C4 boundaries); \`type: "swimlane"\` makes each group a lane and \`type: "gantt"\` draws tasks with \`start\` and \`days\`. Leave \`direction\` out unless the order calls for one (a timeline): without it, a layout that would be a long thin strip is turned or folded into rows. Draw only what was asked for; a group is for a real boundary, not for sorting boxes by kind, and \`person\`, \`cloud\` and \`database\` are for an actual person, outside service and data store. After it, do not move shapes by hand for a crossing or another minor flaw. Read its reply: it lists each node's shape id and any layout problem to fix. Add to a diagram later with \`batch_create_elements\` or a second \`layout_diagram\` call with an \`idPrefix\`.
+For a new diagram, describe it with \`layout_diagram\` instead of choosing coordinates: nodes (a short label and a kind), edges between node ids (a label, and solid or dashed), and groups for zones. It places the shapes in layers, sizes each to its label and routes right-angled arrows round the others; with \`type: "mindmap"\` it draws a tree round its centre instead. Kinds: box, decision (a question), terminator (start or end), database, note, and cards: \`table\` (rows of name, type as value, and a PK or FK marker), \`step\` (a title with rows such as Reads, Needs, Produces; give it a number) and \`json\` (a title and a value to show). State machines use \`state\`, \`start\` and \`end\`; UML class diagrams use \`class\` with a \`relation\` on each edge; a group may hold other groups (C4 boundaries); \`type: "swimlane"\` makes each group a lane and \`type: "gantt"\` draws tasks with \`start\` and \`days\`. Use direction "right" for a timeline or pipeline and "down" for a decision tree. Read its reply: it lists each node's shape id and any layout problem to fix. Add to a diagram later with \`batch_create_elements\` or a second \`layout_diagram\` call with an \`idPrefix\`.
 
 ## Saying it clearly
 
@@ -109,7 +109,7 @@ After drawing or changing anything, call \`check_layout\` and fix what it report
 5. **Too many colors** — limit to 3–4 fill colors per diagram
 6. **Inconsistent sizes** — same-role shapes should be same width/height
 7. **No labels** — every shape and meaningful arrow should have text
-8. **Decorative grouping** — a zone only for a real boundary (a system, a network, a team)
+8. **Flat layouts** — use zones/groups to create visual hierarchy
 
 ## Drawing Order (Recommended)
 
