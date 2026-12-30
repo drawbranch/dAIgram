@@ -15,7 +15,7 @@ const toWire = (message: Message) => ({
 
 export const anthropic = (baseUrl = 'https://api.anthropic.com', extraBody: Record<string, unknown> = {}): AiProvider => ({
   id: 'anthropic',
-  async *stream({ model, system, messages, tools, maxTokens, apiKey, signal }) {
+  async *stream({ model, system, messages, tools, noTools, maxTokens, apiKey, signal }) {
     const response = await reach(`${baseUrl.replace(/\/+$/, '')}/v1/messages`, {
       method: 'POST',
       signal,
@@ -24,7 +24,8 @@ export const anthropic = (baseUrl = 'https://api.anthropic.com', extraBody: Reco
         ...extraBody,
         model, system, max_tokens: maxTokens, stream: true,
         messages: messages.map(toWire),
-        ...(tools.length ? { tools: tools.map(t => ({ name: t.name, description: t.description, input_schema: t.inputSchema })) } : {})
+        ...(tools.length ? { tools: tools.map(t => ({ name: t.name, description: t.description, input_schema: t.inputSchema })) } : {}),
+        ...(noTools ? { tool_choice: { type: 'none' } } : {})
       })
     }, apiKey);
     await assertOk(response, 'Anthropic', apiKey);

@@ -57,6 +57,8 @@ export interface ProviderRequest {
   system: string;
   messages: Message[];
   tools: ToolSpec[];
+  // The model may not call any of them this time; each provider says so in the way its API takes with a history of calls.
+  noTools?: boolean;
   maxTokens: number;
   apiKey: string;
   signal?: AbortSignal;

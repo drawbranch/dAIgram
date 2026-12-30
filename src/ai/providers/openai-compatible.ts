@@ -38,7 +38,7 @@ const isOpenAi = (baseUrl: string): boolean => new URL(baseUrl).hostname === 'ap
 
 export const openaiCompatible = (baseUrl: string, extraBody: Record<string, unknown> = {}): AiProvider => ({
   id: 'openai-compatible',
-  async *stream({ model, system, messages, tools, maxTokens, apiKey, signal }) {
+  async *stream({ model, system, messages, tools, noTools, maxTokens, apiKey, signal }) {
     const response = await reach(`${baseUrl.replace(/\/+$/, '')}/chat/completions`, {
       method: 'POST',
       signal,
@@ -48,7 +48,8 @@ export const openaiCompatible = (baseUrl: string, extraBody: Record<string, unkn
         model, [isOpenAi(baseUrl) ? 'max_completion_tokens' : 'max_tokens']: maxTokens, stream: true,
         ...(isOpenAi(baseUrl) ? { stream_options: { include_usage: true } } : {}),
         messages: toWire(system, messages),
-        ...(tools.length ? { tools: tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } })) } : {})
+        // Left out rather than `tool_choice: "none"`, which some of these servers refuse.
+        ...(tools.length && !noTools ? { tools: tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } })) } : {})
       })
     }, apiKey);
     await assertOk(response, 'The model endpoint', apiKey);

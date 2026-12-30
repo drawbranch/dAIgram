@@ -90,7 +90,6 @@ async function assertCreatableIn(batch: Array<Record<string, unknown>>, frameId:
 // By-id tools pull in what belongs with the ids (a shape's label, the rest of its group), so the check covers those too.
 // Moving or deleting a shape also changes the arrows joined to it, so an arrow on another frame joined to it stops that.
 async function assertWithinFrame(name: string, ids: string[], frameId: string): Promise<void> {
-  if (name === 'route_arrows' && ids.length === 0) throw new Error('In a frame, route_arrows needs the ids of the arrows to route');
   if (ids.length === 0) return;
   const all = await getElements();
   const byId = new Map(all.map(e => [e.id, e]));
@@ -108,6 +107,12 @@ async function assertWithinFrame(name: string, ids: string[], frameId: string): 
     const outside = all.find(e => (e.type === 'arrow' || e.type === 'line') && e.frameId !== frameId && endsOf(e).some(end => gone.has(end)));
     if (outside) throw new Error(`Arrow ${outside.id} on another frame is joined to one of these elements, so ${name} would change it`);
   }
+}
+
+function elbowArrowsOn(all: ServerElement[], frameId: string): string[] {
+  const onFrame = new Set(all.filter(e => e.frameId === frameId).map(e => e.id));
+  return all.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed && onFrame.has(e.id)
+    && arrowEnds(e).every(end => !!end && onFrame.has(end))).map(e => e.id);
 }
 
 function listCanvases(reach: CanvasReach, filter: unknown): { text: string; isError: boolean } {
@@ -165,7 +170,13 @@ export function createToolkit(frame?: string, reach?: CanvasReach): Toolkit {
     }
     if (name === 'batch_create_elements') await assertCreatableIn(batch, scoped.id);
     if (name === 'update_element') await assertBindingsIn([args], new Set(), scoped.id);
-    const byIds = BY_IDS[name]?.(args);
+    let byIds = BY_IDS[name]?.(args);
+    // No ids means every elbow arrow on the canvas; in a frame it means the frame's.
+    if (name === 'route_arrows' && idList(args.ids).length === 0) {
+      byIds = elbowArrowsOn(await getElements(), scoped.id);
+      if (byIds.length === 0) return { text: 'This frame has no right-angled arrows to route.', isError: false };
+      args = { ...args, ids: byIds };
+    }
     if (byIds) await assertWithinFrame(name, byIds, scoped.id);
     const commentIds = COMMENT_IDS[name]?.(args);
     if (commentIds) {
