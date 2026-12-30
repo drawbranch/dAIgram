@@ -11,6 +11,10 @@ npm run sync:skills        # after editing skills/daigram-skill, sync the repo-l
 
 `npm test` builds the server and runs most of the check scripts in `scripts/` one after another; each group is also an `npm run test:*` script of its own (see `package.json`). After `npm run build`, `node scripts/run-checks.mjs` runs them all in parallel, as CI does (except `check-render-parity.mjs`, which needs network access). CI also runs the type checks, both Docker builds and the browser tests.
 
+## Trying the built-in AI
+
+`node scripts/eval-diagrams.mjs [--runs N] [--out DIR] [sync arch flow tidy frame]` (after `npm run build`) sends fixed prompts to the model set by `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY` and `AI_BASE_URL` ([ai.md](ai.md)), one run at a time, each on a new canvas, and writes PNGs and `table.md` to `eval-diagrams-out/`. **It spends that model's money** (all five prompts, once by default). It is not part of `npm test` or CI. Judge the pictures by eye; a few runs differ by chance.
+
 ## Browser tests
 
 These Chromium tests drive the editor against an isolated localhost server. Build first. They refuse to reuse an
