@@ -203,7 +203,7 @@ const allTools: Tool[] = [
         },
         edges: { type: 'array', maxItems: 200, items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: CARDINALITY, relation: RELATION, ...COLUMNS, evidence: EVIDENCE }, required: ['from', 'to'] } },
         groups: { type: 'array', maxItems: 20, items: { type: 'object', properties: { id: { type: 'string', description: 'Give it an id to join an edge to the whole group (not to one of its own members)' }, label: { type: 'string' }, nodes: { type: 'array', items: { type: 'string' }, description: 'Node ids, or ids of other groups to draw them inside this one' }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] } }, required: ['label', 'nodes'] } },
-        direction: { type: 'string', enum: ['right', 'down'], description: 'Default down. Without it, a layout that would be a long thin strip is turned or folded into rows, and the reply says so' },
+        direction: { type: 'string', enum: ['right', 'down'], description: 'Default down. Without it, a layout that would be a long thin strip is turned or folded into rows or columns (a large one is left as it is), and the reply says so' },
         spacing: { type: 'number', minimum: 20, maximum: 200, description: 'Space between shapes, 20 to 200 (default 60; not for a mind map)' },
         idPrefix: { type: 'string', maxLength: 20, description: 'Put in front of every element id' },
         x: { type: 'number' },

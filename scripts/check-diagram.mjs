@@ -129,9 +129,19 @@ await check('with no direction asked for, a long strip is turned or folded into 
     const spec = { nodes: steps(14), edges: inARow(14), groups };
     const laid = await layoutDiagram(spec);
     assert.ok(Math.max(laid.width / laid.height, laid.height / laid.width) < 2.5, `${laid.width}x${laid.height}`);
-    assert.match(laid.shaped, /long strip \(\d+x\d+\), so it was /);
+    assert.match(laid.shaped, /long strip \(\d+x\d+\), so it was folded into columns /);
     assert.equal(readability(laid, spec).faults, 0);
   }
+});
+
+await check('the largest diagrams the tool accepts are not laid out again, and a strip among them is said to be one', async () => {
+  const rows = Array.from({ length: 60 }, (_, i) => ({ name: `column_${i}` }));
+  const nodes = Array.from({ length: 100 }, (_, i) => ({ id: `t${i}`, kind: 'table', rows }));
+  const edges = Array.from({ length: 200 }, (_, i) => ({ from: `t${i % 99}`, to: `t${(i % 99) + 1}`, label: `${i}` }));
+  const started = Date.now();
+  const laid = await layoutDiagram({ nodes, edges });
+  assert.match(laid.shaped, /long strip .*too large to try/);
+  assert.ok(Date.now() - started < 20000, `${Date.now() - started} ms`);
 });
 
 await check('a direction asked for is kept, and a strip it makes is said to be one', async () => {

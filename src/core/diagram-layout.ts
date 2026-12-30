@@ -6,7 +6,7 @@ import { isShapeKind, shapeElements, shapeSize } from './shapes.js';
 import { asMapNode, asPlanned, mindTree, radialPositions } from './mindmap-layout.js';
 import { layoutPacked, type LayoutEdge } from './layout-pack.js';
 import { swimlanes } from './swimlane-layout.js';
-import { fitSize, isStrip, readability } from './layout-strip.js';
+import { affordsVariants, fitSize, isStrip, readability } from './layout-strip.js';
 
 export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'queue' | 'cloud' | 'person' | 'note' | 'table' | 'step' | 'json' | 'class' | 'state' | 'start' | 'end';
 export type ColorName = 'blue' | 'green' | 'red' | 'purple' | 'orange' | 'cyan' | 'gray';
@@ -464,7 +464,7 @@ interface Variant { sideways?: boolean; fold?: 'SINGLE_EDGE' | 'MULTI_EDGE' }
 /**
  * Places the nodes in layers (with ELK), draws them sized to their labels, and joins them with right-angled arrows; a mind map
  * is placed round its centre instead, with straight lines. With no direction asked for, a layout that comes out as a long
- * strip is turned or folded into rows when that draws it larger on a screen and no less clean.
+ * strip is turned, or folded into rows or columns, when that draws it larger on a screen and no less clean.
  * `taken` (ids already on the canvas) makes it put a prefix in front of its ids if any would clash.
  */
 export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string> = new Set(), targets: ReadonlyMap<string, string> = new Map()): Promise<LaidOutDiagram> {
@@ -473,11 +473,15 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   if (spec.type || spec.edges?.some(e => e.relation) || !isStrip(laid)) return laid;
   const size = (d: LaidOutDiagram): string => `${d.width}x${d.height}`;
   if (spec.direction) return { ...laid, shaped: `It came out as a long strip (${size(laid)}) with direction "${spec.direction}" as asked; with no direction, a strip is turned or folded where that reads better.` };
+  if (!affordsVariants(spec)) return { ...laid, shaped: `It came out as a long strip (${size(laid)}); it is too large to try turning or folding it.` };
+  // Layers that run to the right fold into rows, and ones that run down into columns.
+  const turned = `laid out ${sideways ? 'downwards' : 'left to right'}`;
+  const folded = (right: boolean): string => `folded into ${right ? 'rows' : 'columns'}`;
   const variants: Array<Variant & { how: string }> = [
-    { sideways: !sideways, how: `laid out ${sideways ? 'downwards' : 'left to right'}` },
-    { sideways, fold: 'SINGLE_EDGE', how: 'folded into rows' },
-    { sideways, fold: 'MULTI_EDGE', how: 'folded into rows' },
-    { sideways: !sideways, fold: 'MULTI_EDGE', how: `laid out ${sideways ? 'downwards' : 'left to right'} and folded` }
+    { sideways: !sideways, how: turned },
+    { sideways, fold: 'SINGLE_EDGE', how: folded(sideways) },
+    { sideways, fold: 'MULTI_EDGE', how: folded(sideways) },
+    { sideways: !sideways, fold: 'MULTI_EDGE', how: `${turned} and ${folded(!sideways)}` }
   ];
   const asDrawn = readability(laid, spec);
   let best: { laid: LaidOutDiagram; how: string; fit: number } | undefined;

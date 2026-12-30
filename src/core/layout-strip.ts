@@ -12,6 +12,13 @@ const SCREEN = 1.6;
 export const isStrip = ({ width, height }: LaidOutDiagram): boolean =>
   Math.max(width, height) > STRIP_LENGTH && Math.max(width / height, height / width) > STRIP_RATIO;
 
+// Routing and checking every variant blocks the server, the more so the more arrows there are to get round shapes and rows.
+const BUDGET = 200;
+const EDGE_WEIGHT = 3;
+
+export const affordsVariants = ({ nodes, edges }: DiagramSpec): boolean =>
+  nodes.reduce((sum, node) => sum + 1 + (node.rows?.length ?? 0), 0) + EDGE_WEIGHT * (edges?.length ?? 0) <= BUDGET;
+
 /** How large a screen has to be to show the whole diagram: the smaller, the larger it is drawn on one. */
 export const fitSize = ({ width, height }: LaidOutDiagram): number => Math.max(width / SCREEN, height);
 
