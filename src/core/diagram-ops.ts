@@ -83,7 +83,7 @@ export async function drawDiagram(args: unknown) {
   const crossings = found.filter(i => i.kind === 'crossing-arrows').length;
   const issues = found.filter(i => i.kind !== 'crossing-arrows').slice(0, 10);
   const grew = frameGrew?.warning ? `${frameGrew.warning}. Do not redraw to undo it: a frame does not shrink.` : frameGrew ? `The frame grew to ${frameGrew.to.width}x${frameGrew.to.height} to hold the diagram, which is fine to leave.` : '';
-  const notes = [grew, crossings ? `${crossings} arrow crossing(s) the layout could not avoid: leave them and say so, do not redraw arrows by hand.` : ''].filter(Boolean).join(' ');
+  const notes = [laid.shaped, grew, crossings ? `${crossings} arrow crossing(s) the layout could not avoid: leave them and say so, do not redraw arrows by hand.` : ''].filter(Boolean).join(' ');
   return { success: true, count: created.length, ids: created.map(e => e.id), ...(laid.warnings.length ? { warnings: laid.warnings } : {}), ...(laid.idPrefix ? { idPrefix: laid.idPrefix } : {}), shapes: laid.shapes, size: { width: laid.width, height: laid.height }, ...(frameGrew ? { frameGrew } : {}), ...(issues.length ? { issues } : {}), ...(notes ? { note: notes } : {}) };
 }
 

@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { layoutDiagram } from '../dist/core/diagram-layout.js';
 import { checkLayout } from '../dist/core/layout-check.js';
+import { readability } from '../dist/core/layout-strip.js';
 import { freePort } from './lib/free-port.mjs';
 
 let failed = 0;
@@ -118,6 +119,33 @@ await check('the direction decides the flow: down puts a target below its source
   assert.ok(centre(down, 'b')[1] > centre(down, 'a')[1] + 60 && Math.abs(centre(down, 'b')[0] - centre(down, 'a')[0]) < 5);
   const right = await layoutDiagram({ ...spec, direction: 'right' });
   assert.ok(centre(right, 'b')[0] > centre(right, 'a')[0] + 100);
+});
+
+const steps = count => Array.from({ length: count }, (_, i) => ({ id: `s${i}`, label: `Step number ${i}` }));
+const inARow = count => Array.from({ length: count - 1 }, (_, i) => ({ from: `s${i}`, to: `s${i + 1}`, label: 'next' }));
+
+await check('with no direction asked for, a long strip is turned or folded into something screen-like that stays clean, and the reply says so', async () => {
+  for (const groups of [undefined, [{ label: 'Intake', nodes: ['s0', 's1', 's2', 's3', 's4'] }]]) {
+    const spec = { nodes: steps(14), edges: inARow(14), groups };
+    const laid = await layoutDiagram(spec);
+    assert.ok(Math.max(laid.width / laid.height, laid.height / laid.width) < 2.5, `${laid.width}x${laid.height}`);
+    assert.match(laid.shaped, /long strip \(\d+x\d+\), so it was /);
+    assert.equal(readability(laid, spec).faults, 0);
+  }
+});
+
+await check('a direction asked for is kept, and a strip it makes is said to be one', async () => {
+  const laid = await layoutDiagram({ nodes: steps(14), edges: inARow(14), direction: 'right' });
+  assert.ok(laid.width > 10 * laid.height, `${laid.width}x${laid.height}`);
+  assert.match(laid.shaped, /long strip .*"right" as asked/);
+});
+
+await check('a short diagram, a swimlane and a class hierarchy are left in their own shape', async () => {
+  assert.equal((await layoutDiagram({ nodes: steps(5), edges: inARow(5) })).shaped, undefined);
+  const lanes = await layoutDiagram({ type: 'swimlane', nodes: steps(14), edges: inARow(14), groups: [{ label: 'Team', nodes: steps(14).map(n => n.id) }] });
+  assert.equal(lanes.shaped, undefined);
+  const classes = await layoutDiagram({ nodes: steps(14).map(n => ({ ...n, kind: 'class' })), edges: inARow(14).map(e => ({ ...e, relation: 'inheritance' })) });
+  assert.equal(classes.shaped, undefined);
 });
 
 await check('shapes are sized to their labels, and a table is an outer shape, a header and a row for each column, in one group; a step or json card has a body', async () => {

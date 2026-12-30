@@ -6,6 +6,7 @@ import { isShapeKind, shapeElements, shapeSize } from './shapes.js';
 import { asMapNode, asPlanned, mindTree, radialPositions } from './mindmap-layout.js';
 import { layoutPacked, type LayoutEdge } from './layout-pack.js';
 import { swimlanes } from './swimlane-layout.js';
+import { fitSize, isStrip, readability } from './layout-strip.js';
 
 export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'queue' | 'cloud' | 'person' | 'note' | 'table' | 'step' | 'json' | 'class' | 'state' | 'start' | 'end';
 export type ColorName = 'blue' | 'green' | 'red' | 'purple' | 'orange' | 'cyan' | 'gray';
@@ -71,6 +72,8 @@ export interface LaidOutDiagram {
   shapes: Record<string, string>;
   width: number;
   height: number;
+  /** What was done about, or is left of, a layout much longer one way than the other. */
+  shaped?: string;
 }
 
 // Strokes and the pastel fill that goes with each (the design guide's palette).
@@ -455,12 +458,46 @@ function radialGraph(at: ReadonlyMap<string, { x: number; y: number }>, sized: R
   return { id: 'root', children, width: Math.max(...children.map(c => c.x! + c.width!)), height: Math.max(...children.map(c => c.y! + c.height!)) };
 }
 
+/** How the layers are run when the caller asked for no direction: which way, and whether a long run of them is folded. */
+interface Variant { sideways?: boolean; fold?: 'SINGLE_EDGE' | 'MULTI_EDGE' }
+
 /**
  * Places the nodes in layers (with ELK), draws them sized to their labels, and joins them with right-angled arrows; a mind map
- * is placed round its centre instead, with straight lines.
+ * is placed round its centre instead, with straight lines. With no direction asked for, a layout that comes out as a long
+ * strip is turned or folded into rows when that draws it larger on a screen and no less clean.
  * `taken` (ids already on the canvas) makes it put a prefix in front of its ids if any would clash.
  */
 export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string> = new Set(), targets: ReadonlyMap<string, string> = new Map()): Promise<LaidOutDiagram> {
+  const { laid, sideways } = await layoutOnce(spec, taken, targets);
+  // Lanes and mind maps have a shape of their own, and in a class hierarchy the supertypes stay above.
+  if (spec.type || spec.edges?.some(e => e.relation) || !isStrip(laid)) return laid;
+  const size = (d: LaidOutDiagram): string => `${d.width}x${d.height}`;
+  if (spec.direction) return { ...laid, shaped: `It came out as a long strip (${size(laid)}) with direction "${spec.direction}" as asked; with no direction, a strip is turned or folded where that reads better.` };
+  const variants: Array<Variant & { how: string }> = [
+    { sideways: !sideways, how: `laid out ${sideways ? 'downwards' : 'left to right'}` },
+    { sideways, fold: 'SINGLE_EDGE', how: 'folded into rows' },
+    { sideways, fold: 'MULTI_EDGE', how: 'folded into rows' },
+    { sideways: !sideways, fold: 'MULTI_EDGE', how: `laid out ${sideways ? 'downwards' : 'left to right'} and folded` }
+  ];
+  const asDrawn = readability(laid, spec);
+  let best: { laid: LaidOutDiagram; how: string; fit: number } | undefined;
+  for (const variant of variants) {
+    // The engine cannot fold every graph; one it fails on is not a candidate.
+    const tried = await layoutOnce(spec, taken, targets, variant).catch(() => undefined);
+    if (!tried) continue;
+    const fit = fitSize(tried.laid);
+    // It must be worth it: clearly larger on a screen. A later variant (folded) has to beat an earlier one by a margin.
+    if (fit > fitSize(laid) * 0.85 || (best && fit > best.fit * 0.85)) continue;
+    const found = readability(tried.laid, spec);
+    if (found.faults > asDrawn.faults || found.crossings > asDrawn.crossings) continue;
+    best = { laid: tried.laid, how: variant.how, fit };
+  }
+  return best
+    ? { ...best.laid, shaped: `In one run of layers it was a long strip (${size(laid)}), so it was ${best.how} (${size(best.laid)}).` }
+    : { ...laid, shaped: `It came out as a long strip (${size(laid)}); turning or folding it read no better.` };
+}
+
+async function layoutOnce(spec: DiagramSpec, taken: ReadonlySet<string>, targets: ReadonlyMap<string, string>, variant: Variant = {}): Promise<{ laid: LaidOutDiagram; sideways: boolean }> {
   const mindmap = spec.type === 'mindmap';
   const lanes = spec.type === 'swimlane';
   const drawn = plan(mindmap ? { ...spec, groups: [] } : lanes ? laned(spec) : spec);
@@ -479,7 +516,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   const spacing = spec.spacing ?? 60;
   // An arrow's label sits on it, so side-by-side layers need room for the longest one.
   const star = starOf(drawn, spec.direction);
-  const sideways = lanes || spec.direction === 'right' || !!star;
+  const sideways = variant.sideways ?? (lanes || spec.direction === 'right' || !!star);
   const labelRoom = sideways ? widest(drawn.edges.map(e => e.label ?? '')) * SMALL * CHAR_EM : 0;
   const spacingOptions = { 'elk.spacing.nodeNode': String(spacing), 'elk.layered.spacing.nodeNodeBetweenLayers': String(Math.ceil(spacing + 30 + labelRoom)) };
   // Room round a node for the arrow that loops from it to itself, the same on both sides so its other arrows stay straight.
@@ -525,6 +562,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
       ...spacingOptions,
       // A state machine has cycles; it reads from its first states down, not from wherever the engine breaks one.
       ...(drawn.nodes.some(n => n.kind === 'state') ? { 'elk.layered.cycleBreaking.strategy': 'MODEL_ORDER' } : {}),
+      ...(variant.fold ? { 'elk.layered.wrapping.strategy': variant.fold, 'elk.aspectRatio': '1.6' } : {}),
       'elk.edgeRouting': 'ORTHOGONAL'
     },
     children: some,
@@ -581,5 +619,5 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   }));
   // The arrows are in the order of the edges.
   arrows.forEach((arrow, i) => { const evidence = drawn.edges[i]!.evidence; if (evidence) arrow.customData = { ...(arrow.customData as object), evidence }; });
-  return { warnings, idPrefix: prefix, elements: [...zones, ...elements, ...arrows], shapes, width: Math.ceil(graph.width ?? 0), height: Math.ceil(graph.height ?? 0) };
+  return { laid: { warnings, idPrefix: prefix, elements: [...zones, ...elements, ...arrows], shapes, width: Math.ceil(graph.width ?? 0), height: Math.ceil(graph.height ?? 0) }, sideways };
 }
