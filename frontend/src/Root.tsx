@@ -5,6 +5,7 @@ import { takeElementLink } from './utils/elementLink'
 import { fetchHost } from './utils/navLinks'
 import { TOUCH_QUERY } from './utils/useMediaQuery'
 import type { Host } from './utils/navLinks'
+import { useThemeChoice } from './utils/themes'
 
 // The link opened with the page belongs to that page's canvas, so any switch drops it.
 let elementLink = takeElementLink()
@@ -32,15 +33,18 @@ export default function Root(): JSX.Element | null {
     document.head.append(link)
     return () => link.remove()
   }, [host])
+  const themeChoice = useThemeChoice()
+  const ownLook = host?.themes?.some((t) => t.id === themeChoice[0] && t.stylesheet === false)
+  const stylesheet = ownLook ? undefined : host?.stylesheet
   // Appended to the head, so it comes after the app's own rules and wins at equal weight.
   useEffect(() => {
-    if (!host?.stylesheet) return
+    if (!stylesheet) return
     const link = document.createElement('link')
     link.rel = 'stylesheet'
-    link.href = host.stylesheet
+    link.href = stylesheet
     document.head.append(link)
     return () => link.remove()
-  }, [host])
+  }, [stylesheet])
 
   // Asked before the canvas is mounted, so a viewer never sees the editing controls or makes a request that is refused.
   const [mode, setMode] = useState<{ canvasId: string; readOnly: boolean } | null>(null)
@@ -68,5 +72,5 @@ export default function Root(): JSX.Element | null {
 
   if (mode?.canvasId !== canvasId) return null
 
-  return <App key={canvasId} canvasId={canvasId} readOnly={mode.readOnly} host={host} locked={locked} onLockedChange={setLocked} takeElementLink={takeLink} onSwitch={onSwitch} />
+  return <App key={canvasId} canvasId={canvasId} readOnly={mode.readOnly} host={host} themeChoice={themeChoice} locked={locked} onLockedChange={setLocked} takeElementLink={takeLink} onSwitch={onSwitch} />
 }

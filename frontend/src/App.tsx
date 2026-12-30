@@ -74,6 +74,7 @@ import type { MenuItem } from './utils/fileActions'
 import { CanvasPanel } from './components/CanvasPanel'
 import type { Host } from './utils/navLinks'
 import { useUiTheme } from './utils/themes'
+import type { ThemeChoice } from './utils/themes'
 import { ConnectionStatus, SaveControl } from './components/HeaderStatus'
 import { CompactBar } from './components/CompactBar'
 import { COMPACT_QUERY, MOUSE_QUERY, useMediaQuery } from './utils/useMediaQuery'
@@ -193,6 +194,7 @@ interface AppProps {
   takeElementLink: () => string | null
   /** Null until the host has answered. */
   host: Host | null
+  themeChoice: ThemeChoice
   locked: boolean
   onLockedChange: (locked: boolean) => void
   onSwitch: (id: string, frameId?: string) => void
@@ -212,7 +214,7 @@ const frameOffsets = (): { top: number; left: number } => {
 }
 
 // One instance per canvas (see Root.tsx): its timers and requests in flight belong to the canvas it was made for.
-function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, takeElementLink, onSwitch }: AppProps): JSX.Element {
+function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLockedChange, takeElementLink, onSwitch }: AppProps): JSX.Element {
   const locked = userLocked || readOnly
   const [describing, setDescribing] = useState<Describing | null>(null)
   // Where 'Copy text' was brought up, and the view then: a pan or a zoom puts it away.
@@ -282,7 +284,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
   })
 
-  const uiTheme = useUiTheme(host?.themes, theme)
+  const uiTheme = useUiTheme(host?.themes, theme, themeChoice)
 
   // Sync state management
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')

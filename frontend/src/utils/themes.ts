@@ -4,7 +4,14 @@ import { useEffect, useState } from 'react'
 // A palette key is one of COLOURS, or a --variable of a host's stylesheet (or a --ui-* one to set it apart).
 export type Palette = Record<string, string>
 
-export interface UiTheme { id: string; name: string; light: Palette; dark: Palette }
+export interface UiTheme {
+  id: string
+  name: string
+  light: Palette
+  dark: Palette
+  /** False leaves the host's stylesheet out while this theme is chosen, so the app's own look shows. */
+  stylesheet?: false
+}
 
 const COLOURS = ['surface', 'card', 'ink', 'muted', 'line', 'accent', 'accentInk', 'selected', 'button']
 
@@ -24,11 +31,13 @@ const colours = (value: unknown): Palette | null => {
 export function hostThemes(value: unknown): UiTheme[] {
   if (!Array.isArray(value)) return []
   return value.slice(0, MAX_THEMES).flatMap((theme: Partial<UiTheme> | null) => {
-    const light = colours(theme?.light)
-    const dark = colours(theme?.dark)
+    // A theme without the host's stylesheet is complete without colours: the app's own are there.
+    const bare = theme?.stylesheet === false ? {} : null
+    const light = colours(theme?.light) ?? bare
+    const dark = colours(theme?.dark) ?? bare
     if (typeof theme?.id !== 'string' || !/^[a-z0-9-]{1,30}$/.test(theme.id) || theme.id === DEFAULT) return []
     if (typeof theme.name !== 'string' || !theme.name.trim() || !light || !dark) return []
-    return [{ id: theme.id, name: theme.name.trim().slice(0, 30), light, dark }]
+    return [{ id: theme.id, name: theme.name.trim().slice(0, 30), light, dark, ...(bare ? { stylesheet: false as const } : {}) }]
   })
 }
 
@@ -66,9 +75,13 @@ const writeChoice = (id: string, mode: string): void => {
   document.cookie = `${COOKIE}=${id === DEFAULT ? '' : `${id}.${mode}`}; Path=/; SameSite=Lax; Max-Age=${id === DEFAULT ? 0 : 31536000}`
 }
 
-/** This browser's colour theme, out of those the host offers, applied to the page. */
-export function useUiTheme(offered: UiTheme[] | undefined, mode: 'light' | 'dark'): { themes: Array<{ id: string; name: string }>; chosen: string; choose: (id: string) => void } {
-  const [chosen, setChosen] = useState(readChoice)
+export type ThemeChoice = [string, (id: string) => void]
+
+/** The theme this browser chose. Held above the canvas, for the host's stylesheet goes by it too. */
+export const useThemeChoice = (): ThemeChoice => useState(readChoice)
+
+/** The chosen theme, out of those the host offers, applied to the page. */
+export function useUiTheme(offered: UiTheme[] | undefined, mode: 'light' | 'dark', [chosen, setChosen]: ThemeChoice): { themes: Array<{ id: string; name: string }>; chosen: string; choose: (id: string) => void } {
   const theme = offered?.find((t) => t.id === chosen)
   const css = theme ? declarations(theme[mode]) : ''
 

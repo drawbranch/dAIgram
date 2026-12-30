@@ -98,3 +98,29 @@ test('an accent or button offered without its ink gets white text', async ({ pag
   await file.click();
   await expect(file).toHaveCSS('color', 'rgb(255, 255, 255)');
 });
+
+test('a theme can leave the host stylesheet out, showing the app\'s own look', async ({ page }) => {
+  await page.route('**/api/nav*', route => route.fulfill({ json: { success: true, name: 'Acme board', stylesheet: '/acme.css',
+    links: [{ label: 'Home', href: '/home' }], themes: [sea, { id: 'bare', name: 'Bare', stylesheet: false }, { id: 'empty', name: 'Empty' }] } }));
+  await page.route('**/acme.css', route => route.fulfill({ contentType: 'text/css', body: '.app { --ui-surface: rgb(1, 2, 3); }' }));
+  await page.reload();
+  const header = page.locator('.header');
+  const styled = page.locator('link[href="/acme.css"]');
+  await expect(header).toHaveCSS('background-color', 'rgb(1, 2, 3)');
+
+  await pick(page, 'Bare');
+  await expect(styled).toHaveCount(0);
+  await expect(header).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(page.getByRole('heading', { name: 'Acme board' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Home' })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Acme board' })).toBeVisible();
+  await expect(header).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(styled).toHaveCount(0);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Empty' })).toHaveCount(0);
+  await page.getByRole('menuitemradio', { name: 'Sea' }).click();
+  await expect(styled).toHaveCount(1);
+  await expect(header).toHaveCSS('background-color', 'rgb(238, 246, 250)');
+});
