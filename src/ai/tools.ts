@@ -1,13 +1,15 @@
 import { tools as mcpTools } from '../core/mcp-tools.js';
 import { callExcalidrawTool } from '../core/mcp-dispatch.js';
-import { getElementFromCanvas, getElements, withCanvas } from '../core/canvas-client.js';
+import { exportImage, getElementFromCanvas, getElements, withCanvas } from '../core/canvas-client.js';
 import { withCompanions } from '../core/bulk-ops.js';
 import { arrowEnds } from '../core/layout-check.js';
 import type { ServerElement } from '../types.js';
 import { assertOnFrame, frameScope } from '../core/frame-ops.js';
 import { describeComments } from '../core/comment-ops.js';
-import type { ToolSpec } from './types.js';
+import { LOOK_TOOL } from './types.js';
+import type { ToolOutcome, ToolSpec } from './types.js';
 import type { CanvasReach } from './canvas-reach.js';
+import { withoutUndrawn } from '../core/scene-input.js';
 
 // Canvas work only. Nothing here reaches a shell, a file, the network or a whole-canvas wipe.
 const ALLOWED = [
@@ -32,12 +34,23 @@ const BY_IDS: Record<string, (args: Record<string, unknown>) => string[]> = {
   route_arrows: a => idList(a.ids)
 };
 // What a run may do on a canvas it was given to read.
-const READS = new Set(['describe_scene', 'list_frames', 'get_element', 'query_elements', 'check_layout', 'extract_diagram', 'diff_diagram', 'list_comments', 'read_diagram_guide']);
+const READS = new Set([LOOK_TOOL, 'describe_scene', 'list_frames', 'get_element', 'query_elements', 'check_layout', 'extract_diagram', 'diff_diagram', 'list_comments', 'read_diagram_guide']);
 const LIST_CANVASES: ToolSpec = {
   name: 'list_canvases',
   description: 'List the canvases you can reach: id, name, and whether you may only read it or also draw on it. The one this chat is on comes first, marked "current". With many canvases, or a list cut short, filter by name.',
   inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Only canvases whose name contains this, in any letter case; the current one is always listed' } } }
 };
+// Each look costs the user an image's worth of input tokens.
+export const MAX_LOOKS = 4;
+// The longest side of a picture, about the most a vision model reads before it shrinks it itself.
+const LOOK_SIZE = 1568;
+// Base64 characters: under what providers take.
+const MAX_LOOK_CHARS = 4_000_000;
+const look = (frame?: string): ToolSpec => ({
+  name: LOOK_TOOL,
+  description: `Look at a picture of ${frame ? `the frame "${frame}"` : 'the canvas'}, to check what was drawn: overlaps, lines through shapes, text that spills out, uneven spacing. At most ${MAX_LOOKS} pictures a run.`,
+  inputSchema: { type: 'object', properties: frame ? {} : { frame: { type: 'string', description: 'Only this frame (name or id), shown larger. Leave out for the whole canvas.' } } }
+});
 const CANVAS_ARGUMENT = { type: 'string', description: 'Another canvas, by its id from list_canvases. Leave out for the current canvas.' };
 const idList = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
 const COMMENT_IDS: Record<string, (args: Record<string, unknown>) => string[]> = {
@@ -48,7 +61,7 @@ const COMMENT_IDS: Record<string, (args: Record<string, unknown>) => string[]> =
 
 export interface Toolkit {
   specs: ToolSpec[];
-  call(name: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean; canvas?: string }>;
+  call(name: string, args: Record<string, unknown>): Promise<ToolOutcome>;
 }
 
 async function run(name: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
@@ -109,13 +122,39 @@ function listCanvases(reach: CanvasReach, filter: unknown): { text: string; isEr
   return { text: JSON.stringify(canvases), isError: false };
 }
 
+// frame: the only one to be seen (a scoped run), else the one asked for.
+async function takePicture(frame: string | undefined, scoped: boolean): Promise<ToolOutcome> {
+  // Only what would be drawn: asking the renderer for a deleted element by id fails the whole picture.
+  const elements = withoutUndrawn((await getElements()).filter(e => !e.isDeleted));
+  let only: { elementIds?: string[]; frameId?: string } = {};
+  if (frame) {
+    const { frame: found } = await frameScope(frame);
+    // A scoped run gets the frame's own elements: a picture clipped to its bounds would also show loose ones lying over it.
+    only = scoped ? { elementIds: elements.filter(e => e.id === found.id || e.frameId === found.id).map(e => e.id) } : { frameId: found.id };
+  }
+  if (elements.length === 0) return { text: 'The canvas is empty: there is nothing to look at.', isError: false };
+  const draw = (maxSize: number) => exportImage({ format: 'png', renderer: 'node', watermark: '', maxSize, ...only });
+  let picture = await draw(LOOK_SIZE);
+  if (picture.data.length > MAX_LOOK_CHARS) picture = await draw(LOOK_SIZE / 2);
+  if (picture.data.length > MAX_LOOK_CHARS) return { text: 'The picture is too large to send; look at one frame instead.', isError: true };
+  return { text: `A picture of ${frame ? 'the frame' : 'the canvas'}, ${picture.width}x${picture.height} px.`, isError: false, picture: { mediaType: 'image/png', data: picture.data } };
+}
+
 // A run limited to a frame sees nothing else, so it is given no other canvas.
 export function createToolkit(frame?: string, reach?: CanvasReach): Toolkit {
   const names = new Set(ALLOWED.filter(name => !(frame && NOT_IN_A_FRAME.has(name))));
   const others = frame ? undefined : reach;
-  const specs = mcpTools.filter(t => names.has(t.name)).map(t => ({ name: t.name, description: t.description ?? '', inputSchema: t.inputSchema as Record<string, unknown> }));
+  const specs = [...mcpTools.filter(t => names.has(t.name)).map(t => ({ name: t.name, description: t.description ?? '', inputSchema: t.inputSchema as Record<string, unknown> })), look(frame)];
+  names.add(LOOK_TOOL);
+  let looks = 0;
   const local: Toolkit['call'] = async (name, args) => {
     if (name === 'update_element' && args.type === 'frame') throw new Error('An element cannot be turned into a frame');
+    if (name === LOOK_TOOL) {
+      if (looks >= MAX_LOOKS) return { text: `No more pictures in this run (${MAX_LOOKS} taken); check with check_layout and describe_scene.`, isError: true };
+      const result = await takePicture(frame ?? (typeof args.frame === 'string' && args.frame ? args.frame : undefined), !!frame);
+      if (result.picture) looks += 1;
+      return result;
+    }
     const batch = name === 'batch_create_elements' && Array.isArray(args.elements) ? (args.elements as Array<Record<string, unknown>>) : [];
     if (!frame) return run(name, args);
     const { frame: scoped } = (await frameScope(frame));

@@ -664,6 +664,99 @@ await check('an empty AI_BASE_URL for Anthropic uses the default host, as compos
   assert.equal(url, 'https://api.anthropic.com/v1/messages');
 });
 
+const pngSize = base64 => { const b = Buffer.from(base64, 'base64'); assert.equal(b.toString('latin1', 1, 4), 'PNG'); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
+const sentPictures = (kind, body) => body.messages.flatMap(m => (Array.isArray(m.content) ? m.content : []))
+  .flatMap(part => (part.type === 'tool_result' && Array.isArray(part.content) ? part.content : [part]))
+  .flatMap(part => (kind === 'openai' ? (part.type === 'image_url' ? [part.image_url.url.replace('data:image/png;base64,', '')] : []) : (part.type === 'image' ? [part.source.data] : [])));
+const lookEnv = (kind, url, extra) => openaiEnv(url, { ...(kind === 'anthropic' ? { AI_PROVIDER: 'anthropic' } : {}), ...extra });
+// The model's calls in order, then a reply.
+const inTurn = (kind, calls) => mockModel(kind, n => (calls[n - 1] ? { tool: { name: calls[n - 1][0], input: calls[n - 1][1] } } : { text: 'done' }));
+const wide = [{ id: 'l', type: 'rectangle', x: 0, y: 0, width: 100, height: 100 }, { id: 'r', type: 'rectangle', x: 6000, y: 2000, width: 100, height: 100 }];
+
+for (const kind of ['openai', 'anthropic']) {
+  await check(`${kind}: a picture of the canvas reaches the model once, in the shape the API takes, at a bounded size`, async () => {
+    await reset(wide);
+    const mock = await inTurn(kind, [['get_canvas_screenshot', {}], ['describe_scene', {}]]);
+    const out = await cli(['ai', 'ask', 'tidy up'], lookEnv(kind, mock.url));
+    mock.close();
+    assert.equal(out.code, 0, out.stderr);
+    assert.match(out.stderr, /ran get_canvas_screenshot/);
+    const [first, second, third] = mock.seen.map(s => s.body);
+    assert.match(JSON.stringify(first), /look at it with get_canvas_screenshot/);
+    assert.equal(sentPictures(kind, first).length, 0);
+    const [picture] = sentPictures(kind, second);
+    const [width, height] = pngSize(picture);
+    assert.ok(width <= 1568 && width > 1500 && height < width, `${width}x${height}`);
+    assert.equal(sentPictures(kind, third).length, 0, 'not sent again');
+    assert.match(JSON.stringify(third.messages), /attached for one step only/);
+    if (kind === 'openai') {
+      const at = second.messages.findIndex(m => m.role === 'tool');
+      assert.equal(typeof second.messages[at].content, 'string', 'a tool message takes text only');
+      assert.deepEqual([second.messages[at + 1].role, second.messages[at + 1].content.map(p => p.type)], ['user', ['text', 'image_url']]);
+    } else {
+      const result = second.messages.at(-1).content[0];
+      assert.deepEqual([result.type, result.content.map(p => p.type)], ['tool_result', ['text', 'image']]);
+    }
+  });
+}
+
+await check('a run gets a limited number of pictures', async () => {
+  await reset([box]);
+  const mock = await inTurn('openai', Array(5).fill(['get_canvas_screenshot', {}]));
+  const out = await cli(['ai', 'ask', 'look'], openaiEnv(mock.url));
+  mock.close();
+  assert.equal(out.code, 0, out.stderr);
+  assert.equal(mock.seen.slice(1).filter(s => sentPictures('openai', s.body).length === 1).length, 4);
+  assert.match(mock.seen[5].body.messages.filter(m => m.role === 'tool').at(-1).content, /No more pictures/);
+});
+
+await check('a model or server that takes no pictures keeps working: the picture is dropped and the tool withdrawn', async () => {
+  for (const [status, message] of [[400, 'unknown variant `image_url`, expected `text`'], [500, 'image input is not supported'], [422, 'invalid message order']]) {
+    await reset([box]);
+    let n = 0;
+    const mock = await mockModel('openai', (_, body) => {
+      if (sentPictures('openai', body).length) return { status, body: JSON.stringify({ error: { message } }) };
+      n += 1;
+      return n === 1 || n === 2 ? { tool: { name: 'get_canvas_screenshot', input: {} } } : { text: 'Could not look.' };
+    });
+    const out = await cli(['ai', 'ask', 'tidy up'], openaiEnv(mock.url, { AI_MAX_STEPS: '3' }));
+    mock.close();
+    assert.equal(out.code, 0, out.stderr);
+    assert.match(out.stdout, /Could not look\./);
+    assert.match(out.stderr, /failed get_canvas_screenshot/);
+    const retried = mock.seen[2].body;
+    assert.ok(!retried.tools.some(t => t.function.name === 'get_canvas_screenshot'), 'withdrawn');
+    assert.match(retried.messages.find(m => m.role === 'tool').content, /Pictures are not available/);
+    assert.equal(mock.seen.length, 4, 'one refused request, and a model that asks again is only told so');
+    assert.match(mock.seen[3].body.messages.filter(m => m.role === 'tool').at(-1).content, /Pictures are not available/);
+  }
+  // A rate limit is no refusal of the picture.
+  await reset([box]);
+  const limited = await mockModel('openai', n => (n === 1 ? { tool: { name: 'get_canvas_screenshot', input: {} } } : { status: 429, body: 'slow down' }));
+  const out = await cli(['ai', 'ask', 'look'], openaiEnv(limited.url));
+  limited.close();
+  assert.match(out.stderr, /429/);
+  assert.equal(limited.seen.length, 2);
+});
+
+await check('a run held to a frame is shown that frame\'s own elements only', async () => {
+  const f = (id, name, x) => ({ id, type: 'frame', name, x, y: 0, width: 400, height: 300 });
+  const own = [f('fa', 'Alpha', 0), f('fb', 'Beta', 1200), { id: 'mine', type: 'rectangle', x: 20, y: 20, width: 100, height: 80, frameId: 'fa' }];
+  const look = async (elements, args) => {
+    await reset(elements);
+    const mock = await inTurn('openai', [['get_canvas_screenshot', args]]);
+    const out = await cli(['ai', 'ask', '--frame', 'Alpha', 'look'], openaiEnv(mock.url));
+    mock.close();
+    assert.equal(out.code, 0, out.stderr);
+    return sentPictures('openai', mock.seen[1].body)[0];
+  };
+  const alone = await look(own, {});
+  const others = [...own, { id: 'loose', type: 'rectangle', x: 200, y: 100, width: 150, height: 150, backgroundColor: '#ff0000', fillStyle: 'solid' }, { id: 'theirs', type: 'rectangle', x: 1210, y: 10, width: 50, height: 50, frameId: 'fb' }];
+  assert.equal(await look(others, { frame: 'Beta' }), alone);
+  assert.equal(await look([...own, { id: 'gone', type: 'rectangle', x: 40, y: 150, width: 50, height: 50, frameId: 'fa', isDeleted: true }], {}), alone);
+  assert.ok(pngSize(alone)[0] < 500);
+});
+
 canvas.kill('SIGTERM');
 if (failures.length) { process.stdout.write(`\n${failures.length} failed\n`); process.exit(1); }
 process.stdout.write('\nall ai checks passed\n');

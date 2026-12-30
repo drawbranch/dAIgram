@@ -1,14 +1,16 @@
-import type { AiProvider, Block, Message, ProviderEvent } from '../types.js';
+import type { AiProvider, Block, Message, Picture, ProviderEvent } from '../types.js';
 import { assertOk, reach, redact, sseData } from '../sse.js';
+
+const image = ({ mediaType, data }: Picture) => ({ type: 'image', source: { type: 'base64', media_type: mediaType, data } });
 
 const toWire = (message: Message) => ({
   role: message.role,
   content: message.content.map((block: Block) =>
     block.type === 'text' ? { type: 'text', text: block.text }
-    : block.type === 'image' ? { type: 'image', source: { type: 'base64', media_type: block.mediaType, data: block.data } }
+    : block.type === 'image' ? image(block)
     : block.type === 'document' ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: block.data }, title: block.name }
     : block.type === 'tool_use' ? { type: 'tool_use', id: block.id, name: block.name, input: block.input }
-    : { type: 'tool_result', tool_use_id: block.toolUseId, content: block.content, is_error: block.isError ?? false })
+    : { type: 'tool_result', tool_use_id: block.toolUseId, content: block.picture ? [{ type: 'text', text: block.content }, image(block.picture)] : block.content, is_error: block.isError ?? false })
 });
 
 export const anthropic = (baseUrl = 'https://api.anthropic.com', extraBody: Record<string, unknown> = {}): AiProvider => ({

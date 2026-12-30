@@ -1,21 +1,25 @@
-import type { AiProvider, Message } from '../types.js';
+import type { AiProvider, Block, Message, Picture } from '../types.js';
 import { assertOk, reach, redact, sseData } from '../sse.js';
+
+const image = ({ mediaType, data }: Picture) => ({ type: 'image_url', image_url: { url: `data:${mediaType};base64,${data}` } });
 
 const toWire = (system: string, messages: Message[]) => [
   { role: 'system', content: system },
   ...messages.flatMap((message): object[] => {
     if (message.role === 'user') {
-      const results = message.content.filter(b => b.type === 'tool_result');
+      const results = message.content.filter((b): b is Extract<Block, { type: 'tool_result' }> => b.type === 'tool_result');
+      // A tool message takes text only, so a tool's picture follows all of them in a user message.
+      const returned = results.flatMap((b): object[] => (b.picture ? [{ type: 'text', text: `Not a message from the user: the picture returned by tool call ${b.toolUseId}.` }, image(b.picture)] : []));
       const text = message.content.filter(b => b.type === 'text').map(b => (b as { text: string }).text).join('\n');
       // Content parts only when there is a picture or a PDF: some servers accept nothing but a string.
       const attached = message.content.flatMap((b): object[] =>
-        b.type === 'image' ? [{ type: 'image_url', image_url: { url: `data:${b.mediaType};base64,${b.data}` } }]
+        b.type === 'image' ? [image(b)]
         // The name's ending is how the API tells what the file is.
         : b.type === 'document' ? [{ type: 'file', file: { filename: /\.pdf$/i.test(b.name) ? b.name : `${b.name}.pdf`, file_data: `data:application/pdf;base64,${b.data}` } }]
         : []);
       return [
-        ...results.map(b => ({ role: 'tool', tool_call_id: (b as any).toolUseId, content: (b as any).content })),
-        ...(attached.length ? [{ role: 'user', content: [...attached, { type: 'text', text }] }] : text ? [{ role: 'user', content: text }] : [])
+        ...results.map(b => ({ role: 'tool', tool_call_id: b.toolUseId, content: b.content })),
+        ...(returned.length || attached.length ? [{ role: 'user', content: [...returned, ...attached, ...(text ? [{ type: 'text', text }] : [])] }] : text ? [{ role: 'user', content: text }] : [])
       ];
     }
     const calls = message.content.filter(b => b.type === 'tool_use') as Array<{ id: string; name: string; input: unknown }>;

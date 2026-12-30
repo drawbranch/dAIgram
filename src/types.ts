@@ -284,6 +284,7 @@ export interface ExportImageOptions {
   renderer?: ImageRenderer;
   dark?: boolean;
   scale?: number;
+  maxSize?: number;
   padding?: number;
   elementIds?: string[];
   frameId?: string;

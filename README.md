@@ -75,7 +75,7 @@ In the browser, click the badge on **API** to read its description and the `</>`
 
 - **Layout from a description:** flowcharts and architecture with groups, sequence, ER and UML class diagrams, state machines, mind maps, swimlanes, Gantt charts and tables. Mermaid imports too.
 - **Change without redrawing:** add, rename or remove parts while the rest stays put, and compare with an earlier version in colour.
-- **Built-in AI chat** with your own model, which draws from what you attach: a picture of a diagram, a text file or a PDF.
+- **Built-in AI chat** with your own model, which draws from what you attach (a picture of a diagram, a text file or a PDF) and, if the model sees images, looks at the canvas to check its work.
 - **Files:** `.excalidraw`, SVG, PNG and Obsidian notes. A PNG can carry its own scene, so `daigram edit picture.excalidraw.png` changes it in place.
 - **Bigger work:** several canvases, frames, links from a box to a detail view, and a layout that works on a phone.
 

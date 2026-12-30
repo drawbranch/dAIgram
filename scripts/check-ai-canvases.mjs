@@ -116,6 +116,11 @@ await check('the canvases named are listed, read and drawn on; a read-only one i
   // Refused writes say which canvas they were for; a canvas out of reach is not named.
   assert.deepEqual(run.events.filter(e => e.type === 'tool' && e.isError).map(e => e.canvas), ['Readable', 'Readable', undefined, undefined, undefined]);
 });
+await check('a picture is taken of a canvas the run may read, and of no other', async () => {
+  const run = await named.ask([['get_canvas_screenshot', { canvas: named.ids.Readable }], ['get_canvas_screenshot', { canvas: named.ids.Private }]], { 'x-ai-canvases': `${named.ids.Readable}:read` });
+  assert.match(run.results[0], /A picture of the canvas/);
+  assert.match(run.results[1], /There is no canvas/);
+});
 await check('a call that throws on another canvas is reported with that canvas\'s name', async () => {
   const run = await named.ask([['batch_create_elements', { canvas: named.ids.Open, elements: [box('drawn')] }]], header());
   assert.match(run.results[0], /already exists/);
