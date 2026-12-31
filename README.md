@@ -5,7 +5,7 @@
 
 **A whiteboard you and your AI agent share.** Ask for a diagram, then drag a box, leave a comment or ask for a change. The agent sees what you did and works from there, so the diagram stays yours to edit instead of being generated again.
 
-![A diagram on the daigram canvas, with description, evidence and comment badges on its shapes](https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/canvas.png)
+![In the built-in chat: a checkout architecture is drawn from one sentence, then two comments pinned on it are worked through](https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/demo-chat.gif)
 
 It runs on your machine, draws on a live [Excalidraw](https://excalidraw.com) canvas and needs no account or API key. Say it like "diagram" without the middle syllable: /ˈdaɪ.ɡræm/.
 
@@ -67,9 +67,13 @@ npx -y daigram export --out architecture.excalidraw
 
 In the browser, click the badge on **API** to read its description and the `</>` badge on **SQL** to see the source. Move a box, then Ctrl+right-click (Cmd on a Mac) to leave a comment, and ask your agent to resolve the open comments.
 
-![The card for a cited source: file, lines, quote and an Open source button](https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/evidence.png)
-
 (**Open source** appears once you set [`DAIGRAM_EVIDENCE_URL`](https://github.com/drawbranch/dAIgram/blob/main/docs/diagrams.md#evidence).)
+
+## With your coding agent
+
+An agent reads a repository and draws it, each box citing the lines it came from. A question pinned to a box is answered on the diagram.
+
+![A coding agent in a terminal clones this repository and draws how its AI chat works; a comment pinned to a box asks what happens on failure, and the agent adds that path](https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/demo-agent.gif)
 
 ## Features
 
@@ -78,6 +82,12 @@ In the browser, click the badge on **API** to read its description and the `</>`
 - **Built-in AI chat** with your own model, which draws from what you attach (a picture of a diagram, a text file or a PDF) and, if the model sees images, looks at the canvas to check its work.
 - **Files:** `.excalidraw`, SVG, PNG and Obsidian notes. A PNG can carry its own scene, so `daigram edit picture.excalidraw.png` changes it in place.
 - **Bigger work:** several canvases, frames, links from a box to a detail view, and a layout that works on a phone.
+
+## Your own key
+
+The chat can use a model and key you enter in the browser, so nothing needs setting on the server.
+
+<img src="https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/demo-own-key.gif" width="300" alt="Entering a provider, model and API key in the chat panel, then getting a first reply">
 
 ## Documentation
 
