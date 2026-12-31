@@ -130,7 +130,8 @@ export class CanvasRegistry {
     if (changes.canvases === undefined && changes.folders === undefined) throw new CanvasError(400, 'canvases or folders is required');
     const now = this.order();
     const next = {
-      canvases: changes.canvases === undefined ? now.canvases : clean(changes.canvases, 'canvases', isCanvasId),
+      // A list read before a canvas was deleted must not put it back.
+      canvases: changes.canvases === undefined ? now.canvases : clean(changes.canvases, 'canvases', isCanvasId).filter((id) => this.exists(id)),
       folders: changes.folders === undefined ? now.folders : clean(changes.folders, 'folders', (name) => name.length > 0 && name.length <= MAX_NAME_CHARS),
     };
     if (!this.root) return this.unsavedOrder = next;

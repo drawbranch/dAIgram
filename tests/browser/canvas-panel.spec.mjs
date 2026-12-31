@@ -609,6 +609,39 @@ test('canvases are dragged into an order, into a folder and out of it, and ⋯ d
   } finally { await remove(request, a.id, b.id, c.id); }
 });
 
+test('a move applies to the list as it is now, not as the tab last saw it', async ({ page, request }) => {
+  const [a, b, c, d] = [await make(request, `Stale a ${stamp}`), await make(request, `Stale b ${stamp}`), await make(request, `Stale c ${stamp}`), await make(request, `Stale d ${stamp}`)];
+  const save = (...list) => request.put('/api/canvases', { data: { canvases: list.map(x => x.id) } });
+  const ids = async () => (await order(request, a.id, b.id, c.id, d.id)).map(([id]) => id);
+  await save(a, b, c, d);
+  try {
+    await openPanel(page);
+    await expect(row(page, d.name)).toBeVisible();
+    // Another tab or the CLI reorders after this one read the list.
+    await save(b, a, c, d);
+    await row(page, d.name).dragTo(row(page, c.name), { targetPosition: { x: 40, y: 4 } });
+    await expect.poll(ids).toEqual([b.id, a.id, d.id, c.id]);
+
+    // Two steps on a slow connection both count.
+    await page.route('**/api/canvases', async route => {
+      if (route.request().method() === 'PUT') await new Promise(done => setTimeout(done, 700));
+      await route.continue();
+    });
+    for (let i = 0; i < 2; i++) {
+      await panel(page).getByRole('button', { name: `Actions for ${c.name}` }).click();
+      await panel(page).getByRole('button', { name: 'Move up' }).click();
+    }
+    await expect.poll(ids).toEqual([b.id, c.id, a.id, d.id]);
+    await page.unroute('**/api/canvases');
+
+    // The neighbour has been deleted elsewhere: the dragged one goes to the end.
+    await remove(request, a.id);
+    await row(page, b.name).dragTo(row(page, a.name), { targetPosition: { x: 40, y: 4 } });
+    await expect.poll(ids).toEqual([c.id, d.id, b.id]);
+    await expect(row(page, a.name)).toHaveCount(0);
+  } finally { await remove(request, a.id, b.id, c.id, d.id); }
+});
+
 test('folders are dragged into an order, and a canvas is made inside one', async ({ page, request }) => {
   const [one, two] = await Promise.all(['one', 'two'].map(n => make(request, `In ${n} ${stamp}`)));
   const [first, second] = [`Aaa ${stamp}`, `Bbb ${stamp}`];
@@ -642,6 +675,14 @@ test('a deleted canvas leaves its place, so a new one of the same name is last',
     expect(again.id).toBe(a.id);
     expect((await order(request, a.id, b.id)).map(([id]) => id)).toEqual([b.id, a.id]);
   } finally { await remove(request, again.id, b.id); }
+});
+
+test('a saved order does not keep the ids of canvases that are not there', async ({ request }) => {
+  const a = await make(request, `Kept ${stamp}`);
+  try {
+    const saved = await (await request.put('/api/canvases', { data: { canvases: ['never-made', a.id] } })).json();
+    expect(saved.canvases).toEqual([a.id]);
+  } finally { await remove(request, a.id); }
 });
 
 test('the list takes its order only as lists of ids and names', async ({ request }) => {
