@@ -39,6 +39,8 @@ function overRows(arrow: Arrow, first: boolean, card: ServerElement, title: Serv
  */
 export function joinTitles(arrow: ServerElement, byId: ReadonlyMap<string, ServerElement>): void {
   const a = arrow as Arrow;
+  // A table joined to itself can only loop: a straight arrow would have no length.
+  const itself = !!a.start && a.start.id === a.end?.id;
   for (const [end, binding] of SIDES) {
     const card = a[end] && byId.get(a[end]!.id);
     const title = card && titleOf(card, byId.values());
@@ -47,7 +49,7 @@ export function joinTitles(arrow: ServerElement, byId: ReadonlyMap<string, Serve
     const far = a[end === 'start' ? 'end' : 'start'];
     const other = far && byId.get(far.id);
     // A table at the far end is aimed at on its title too, whether or not that end has been turned yet.
-    if (a.elbowed !== true && overRows(a, end === 'start', card, title, other && (titleOf(other, byId.values()) ?? other))) {
+    if (a.elbowed !== true && (itself || overRows(a, end === 'start', card, title, other && (titleOf(other, byId.values()) ?? other)))) {
       if (a.elbowed === false || (a.points?.length ?? 0) > 2) continue;
       a.elbowed = true;
     }

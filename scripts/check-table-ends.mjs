@@ -193,6 +193,28 @@ try {
     assert.deepEqual((await listedOn('l')).map(b => b.id).sort(), ['link', 'name']);
   });
 
+  await check('an arrow or label deleted and created again one at a time is listed again', async () => {
+    await joined();
+    await send('DELETE', '/api/elements/link');
+    await send('POST', '/api/elements', link);
+    await whole();
+    await send('POST', '/api/elements', { id: 'name', type: 'text', x: 10, y: 10, text: 'L', containerId: 'l' });
+    await send('DELETE', '/api/elements/name');
+    await send('POST', '/api/elements', { id: 'name', type: 'text', x: 10, y: 10, text: 'L', containerId: 'l' });
+    assert.deepEqual(await listedOn('l'), [{ type: 'arrow', id: 'link' }, { id: 'name', type: 'text' }]);
+  });
+
+  await check('a table joined to itself by hand loops over its title row', async () => {
+    await clear();
+    await tool('layout_diagram', { nodes: [table('a', 'x')], edges: [] });
+    await tool('create_element', { id: 'self', type: 'arrow', x: 0, y: 0, startElementId: 'a', endElementId: 'a' });
+    const all = await scene();
+    const [arrow, title] = [all.find(e => e.id === 'self'), header(all, 'a')];
+    assert.deepEqual(ends(arrow), [title.id, title.id]);
+    assert.ok(arrow.width > 20 && arrow.height > 20, `${arrow.width}x${arrow.height}`);
+    assert.ok(arrow.points.every(([, y]) => arrow.y + y <= title.y + title.height), 'clear of the rows');
+  });
+
   await check('a list naming an arrow already gone is cleared by an update of the shape', async () => {
     await clear();
     await send('POST', '/api/elements/sync', { elements: [{ id: 's', type: 'rectangle', x: 0, y: 0, width: 100, height: 60, boundElements: [{ type: 'arrow', id: 'gone' }] }] });

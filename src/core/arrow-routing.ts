@@ -260,9 +260,9 @@ const LOOP = 28;
 // shapes joined to this one lying that way, since their arrows will.
 const CORNERS = [[1, -1], [-1, -1], [1, 1], [-1, 1]] as const;
 
-function loopPath(shape: Rect, others: readonly ServerElement[], neighbours: readonly Rect[]): Point[] {
+function loopPath(shape: Rect, others: readonly ServerElement[], neighbours: readonly Rect[], corners: ReadonlyArray<readonly [number, number]> = CORNERS): Point[] {
   const { x, y, width, height } = shape;
-  const paths = CORNERS.map(([right, down]): Point[] => {
+  const paths = corners.map(([right, down]): Point[] => {
     const [side, edge] = [right > 0 ? x + width : x, down > 0 ? y + height : y];
     const [from, out] = [side - right * Math.min(36, width / 3), side + right * LOOP];
     const [over, back] = [edge + down * LOOP, edge - down * Math.min(24, height / 2)];
@@ -278,7 +278,7 @@ function loopPath(shape: Rect, others: readonly ServerElement[], neighbours: rea
   };
   const centre = (r: Rect): Point => [r.x + r.width / 2, r.y + r.height / 2];
   const [mx, my] = centre(shape);
-  const used = paths.map((path, i) => busy(path) + neighbours.map(centre).filter(([nx, ny]) => (nx - mx) * CORNERS[i]![0] > 0 && (ny - my) * CORNERS[i]![1] > 0).length);
+  const used = paths.map((path, i) => busy(path) + neighbours.map(centre).filter(([nx, ny]) => (nx - mx) * corners[i]![0] > 0 && (ny - my) * corners[i]![1] > 0).length);
   return paths[used.indexOf(Math.min(...used))]!;
 }
 
@@ -321,7 +321,9 @@ export function routeArrowAround(arrow: ServerElement, start: ServerElement, end
       const shape = other && other !== start.id ? byId.get(other) : undefined;
       return shape ? [rectOf(shape)] : [];
     });
-    setPath(arrow, loopPath(rectOf(start), arrows, neighbours));
+    // Under a table's title are its rows.
+    const corners = start.customData?.intent?.part === 'header' ? CORNERS.filter(([, down]) => down < 0) : CORNERS;
+    setPath(arrow, loopPath(rectOf(start), arrows, neighbours, corners));
     return true;
   }
   const [startBox, endBox] = [rectOf(start), rectOf(end)];

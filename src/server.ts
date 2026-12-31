@@ -575,7 +575,10 @@ app.post('/api/elements', (req: Request, res: Response) => {
       resolveArrowBindings(canvas, [element]);
     }
 
-    commitCanvasMutation(canvas, () => canvas.elements.set(id, element));
+    const relisted = commitCanvasMutation(canvas, () => {
+      canvas.elements.set(id, element);
+      return relistStored(canvas, [element]);
+    });
 
     // Broadcast to all connected clients
     const message: ElementCreatedMessage = {
@@ -583,6 +586,7 @@ app.post('/api/elements', (req: Request, res: Response) => {
       element: element
     };
     broadcast(canvas, message);
+    for (const other of relisted) broadcast(canvas, { type: 'element_updated', element: other } as ElementUpdatedMessage);
 
     res.json({
       success: true,
@@ -1003,6 +1007,14 @@ function resizePoints(before: ServerElement, after: ServerElement): void {
   Object.assign(after, { points: pointsFromSize(after) });
 }
 
+// Lists what was just stored on the shapes it names. Returns the others that changed, to broadcast: the stored ones are sent
+// as they now are. Call inside commitCanvasMutation.
+function relistStored(canvas: Canvas, stored: readonly ServerElement[]): ServerElement[] {
+  const others = relist(canvas.elements, stored).filter(e => !stored.includes(e));
+  for (const e of others) Object.assign(e, { updatedAt: new Date().toISOString(), version: (e.version || 0) + 1 });
+  return others;
+}
+
 // Helper: resolve arrow bindings in a batch
 function resolveArrowBindings(canvas: Canvas, batchElements: ServerElement[], includeExisting = true): void {
   const elementMap = new Map<string, ServerElement>();
@@ -1166,10 +1178,7 @@ app.post('/api/elements/batch', (req: Request, res: Response) => {
     const relisted = commitCanvasMutation(canvas, () => {
       if (replace) { keepSafetyCopy(canvas); canvas.elements.clear(); }
       createdElements.forEach(el => canvas.elements.set(el.id, el));
-      // Those in this batch are broadcast with it, as they now are.
-      const others = relist(canvas.elements, createdElements).filter(e => !createdElements.includes(e));
-      for (const e of others) Object.assign(e, { updatedAt: new Date().toISOString(), version: (e.version || 0) + 1 });
-      return others;
+      return relistStored(canvas, createdElements);
     });
 
     // Publish only after clear + replacement have reached one checkpoint.
