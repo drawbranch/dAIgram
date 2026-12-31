@@ -104,6 +104,29 @@ const pause = (ms: number): Promise<unknown> => new Promise((resolve) => window.
 
 const BUSY_NOTE = 'A run is in progress; ask again when it finishes.'
 
+const WAITING_WORDS = ['Sketching', 'Planting boxes', 'Connecting the dots', 'Watering the diagram', 'Untangling arrows', 'Lining things up', 'Pruning', 'Synthesizing']
+const WORD_MS = 3000
+
+/** Shown while a run is on: the model can be silent for a long while, which looks like a hang. */
+function Working(): JSX.Element {
+  const [seconds, setSeconds] = useState(0)
+  const [first] = useState(() => Math.floor(Math.random() * WAITING_WORDS.length))
+  useEffect(() => {
+    const started = Date.now()
+    const tick = window.setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000)
+    return () => window.clearInterval(tick)
+  }, [])
+  const word = WAITING_WORDS[(first + Math.floor((seconds * 1000) / WORD_MS)) % WAITING_WORDS.length]
+  // Hidden from screen readers: the log beside it announces what happens, and this changes every second.
+  return (
+    <div className="ai-working" aria-hidden="true">
+      <svg viewBox="0 0 34 12"><path d="M1 8c4-7 7-7 9-2s5 5 8-1 7-5 8 0 4 3 7-1" /></svg>
+      <span key={word} className="ai-working-word">{word}…</span>
+      {seconds >= 5 && <span className="ai-working-time">{seconds}s</span>}
+    </div>
+  )
+}
+
 // Your own key answers when chosen, and also when the server says it has no model; a failed status request says nothing.
 const usesOwn = (own: OwnModel | null, source: Source, status: AiStatus | null): boolean =>
   own !== null && (source === 'mine' || (status?.enabled === false && !status.unreachable))
@@ -366,6 +389,7 @@ export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, request, scene
         {rated && !running && <RunRating key={rated.id} run={rated} />}
       </div>
 
+      {running && <Working />}
       {busyElsewhere && <p className="ai-note">Another run is in progress; wait for it to finish.</p>}
 
       <div className="ai-composer">

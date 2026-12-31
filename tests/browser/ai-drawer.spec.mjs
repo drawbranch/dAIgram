@@ -125,6 +125,21 @@ test('the current frame is the default scope, and it can be switched off', async
   expect(ai.runs[1].frame).toBeUndefined();
 });
 
+test('a run under way shows it is working, until it ends', async ({ page, request }) => {
+  const hold = gate();
+  await mockAi(page, { hold });
+  await open(page, request);
+  await chat(page).click();
+  await message(page).fill('draw something');
+  await send(page).click();
+  const working = page.locator('.ai-working');
+  await expect(working.locator('.ai-working-word')).toHaveText(/…$/);
+  await expect(working.locator('.ai-working-time')).toHaveText(/^\d+s$/, { timeout: 9000 });
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  hold.release();
+  await expect(working).toHaveCount(0);
+});
+
 test('Stop ends the run and says so', async ({ page, request }) => {
   const hold = gate();
   const ai = await mockAi(page, { hold, events: [{ type: 'done', steps: 1, stopped: true }] });
