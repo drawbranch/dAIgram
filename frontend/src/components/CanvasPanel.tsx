@@ -1,7 +1,7 @@
 import { useCloseMenu } from '../utils/closeMenu'
 import { askToConfirm } from '../utils/confirm'
 import { useEffect, useRef, useState } from 'react'
-import { createCanvas, deleteCanvas, duplicateCanvas, listCanvases, moveCanvas, renameCanvas } from '../utils/canvasesClient'
+import { createCanvas, deleteCanvas, duplicateCanvas, listWithFolders, moveCanvas, renameCanvas, saveOrder } from '../utils/canvasesClient'
 import { FrameList, OtherFrames } from './FrameList'
 import type { FrameListProps } from './FrameList'
 import type { CanvasInfo } from '../utils/canvasesClient'
@@ -17,6 +17,37 @@ interface Props {
 }
 
 const CLOSED_KEY = 'daigram-closed-folders'
+const DRAG_TYPE = 'application/x-daigram-list'
+
+type Dragged = { kind: 'canvas' | 'folder'; key: string }
+type Spot = Dragged & { where: 'before' | 'after' | 'into' }
+
+const half = (event: React.DragEvent): 'before' | 'after' => {
+  const box = event.currentTarget.getBoundingClientRect()
+  return event.clientY < box.top + box.height / 2 ? 'before' : 'after'
+}
+
+type Beside = { key: string; where: 'before' | 'after' }
+/** Next to another in the list, or one step up or down from where it is. */
+type To = Beside | { step: -1 | 1 }
+
+// Those never moved follow the ones that were, by name.
+const folderNames = (canvases: CanvasInfo[], order: string[]): string[] => {
+  const placeOf = (name: string): number => { const at = order.indexOf(name); return at < 0 ? order.length : at }
+  return [...new Set(canvases.flatMap((canvas) => canvas.folder ?? []))].sort((a, b) => placeOf(a) - placeOf(b) || a.localeCompare(b))
+}
+
+// Null when there is nothing to step past. A neighbour that has since gone leaves it at the end.
+const moved = (keys: string[], key: string, to: Beside): string[] => {
+  const others = keys.filter((other) => other !== key)
+  const at = others.indexOf(to.key)
+  others.splice(at < 0 ? others.length : at + (to.where === 'after' ? 1 : 0), 0, key)
+  return others
+}
+const stepped = (keys: string[], key: string, step: -1 | 1): Beside | null => {
+  const next = keys[keys.indexOf(key) + step]
+  return next === undefined ? null : { key: next, where: step < 0 ? 'before' : 'after' }
+}
 
 const readClosed = (): string[] => {
   try {
@@ -39,6 +70,10 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
   const [movingId, setMovingId] = useState<string | null>(null)
   const [newFolder, setNewFolder] = useState<string | null>(null)
   const [closed, setClosed] = useState(() => new Set(readClosed()))
+  const [folderOrder, setFolderOrder] = useState<string[]>([])
+  const [addingIn, setAddingIn] = useState<string | null>(null)
+  const [dragged, setDragged] = useState<Dragged | null>(null)
+  const [spot, setSpot] = useState<Spot | null>(null)
 
   const saveClosed = (next: Set<string>): void => {
     setClosed(next)
@@ -57,9 +92,8 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
     if (folder) reveal(folder)
   }, [canvases])
 
-  const refresh = (): void => {
-    listCanvases().then((list) => { setCanvases(list); setError(''); onList(list) }).catch((e: Error) => setError(e.message))
-  }
+  const refresh = (): Promise<void> =>
+    listWithFolders().then(({ canvases: list, folders: order }) => { setCanvases(list); setFolderOrder(order ?? []); setError(''); onList(list) }).catch((e: Error) => setError(e.message))
   useEffect(() => { if (!readOnly) refresh() }, [])
 
   const run = async (action: () => Promise<void>): Promise<void> => {
@@ -71,6 +105,17 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
     }
   }
 
+  // One move at a time: each saves the whole list, so the next must read what the last one saved.
+  const queue = useRef(Promise.resolve())
+  const inTurn = (action: () => Promise<void>): Promise<void> => (queue.current = queue.current.then(() => run(action)))
+
+  const createInFolder = async (name: string, folder: string): Promise<string> => {
+    const { id } = await createCanvas(name)
+    // A canvas that never reached the folder would sit unseen, one more for each retry.
+    await moveCanvas(id, folder).catch(async (e) => { await deleteCanvas(id).catch(() => {}); throw e })
+    return id
+  }
+
   // A second Enter before the switch would make a second canvas.
   const create = (): Promise<void> => run(async () => {
     const name = draft.trim()
@@ -79,9 +124,7 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
     try {
       if (creating === 'canvas') return open((await createCanvas(name)).id)
       // A folder is only a canvas's field, so a new one starts with a canvas in it.
-      const { id } = await createCanvas('Untitled')
-      // A canvas that never reached the folder would sit unseen, one more for each retry.
-      await moveCanvas(id, name).catch(async (e) => { await deleteCanvas(id).catch(() => {}); throw e })
+      const id = await createInFolder('Untitled', name)
       reveal(name)
       open(id)
     } catch (e) {
@@ -108,7 +151,7 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
     else window.location.assign('/')
   })
 
-  const move = (id: string, folder: string): Promise<void> => run(async () => {
+  const move = (id: string, folder: string): Promise<void> => inTurn(async () => {
     await moveCanvas(id, folder)
     // Where it went has to be visible.
     reveal(folder.trim())
@@ -116,7 +159,109 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
     refresh()
   })
 
-  const folders = [...new Set(canvases.flatMap((canvas) => canvas.folder ?? []))].sort((a, b) => a.localeCompare(b))
+  const folders = folderNames(canvases, folderOrder)
+  const inFolder = (folder: string): CanvasInfo[] => canvases.filter((canvas) => (canvas.folder ?? '') === folder)
+
+  // Puts a canvas in a folder ('' for none), next to another there, or at the end; a step stays in its folder.
+  // The list is read again first: this tab's copy may be behind, and saving it would undo what was done elsewhere.
+  const place = (id: string, folder: string, to?: To): Promise<void> => inTurn(async () => {
+    const now = (await listWithFolders()).canvases
+    const moving = now.find((canvas) => canvas.id === id)
+    if (!moving) return refresh()
+    const from = moving.folder ?? ''
+    let into = folder
+    let beside: Beside | undefined
+    if (to && 'step' in to) {
+      into = from
+      const next = stepped(now.filter((canvas) => (canvas.folder ?? '') === from).map((canvas) => canvas.id), id, to.step)
+      if (!next) return refresh()
+      beside = next
+    } else if (to) {
+      if (to.key === id) return
+      beside = to
+      const target = now.find((canvas) => canvas.id === to.key)
+      if (target) into = target.folder ?? ''
+    } else if (from === into) {
+      // Let go over the folder it is already in: it stays where it is.
+      return
+    }
+    if (from !== into) await moveCanvas(id, into)
+    await saveOrder({ canvases: moved(now.map((canvas) => canvas.id), id, beside ?? { key: '', where: 'after' }) })
+    if (into) reveal(into)
+    await refresh()
+  })
+
+  const placeFolder = (name: string, to: To): Promise<void> => inTurn(async () => {
+    const fresh = await listWithFolders()
+    const names = folderNames(fresh.canvases, fresh.folders ?? [])
+    const beside = 'step' in to ? stepped(names, name, to.step) : to
+    if (beside && names.includes(name)) await saveOrder({ folders: moved(names, name, beside) })
+    await refresh()
+  })
+
+  const endDrag = (): void => { setDragged(null); setSpot(null) }
+  const startDrag = (event: React.DragEvent, what: Dragged): void => {
+    // Not text/plain: dropped on the drawing that would be pasted there as text.
+    event.dataTransfer.setData(DRAG_TYPE, what.key)
+    event.dataTransfer.effectAllowed = 'move'
+    openMenu(null)
+    setDragged(what)
+  }
+  const over = (event: React.DragEvent, next: Spot): void => {
+    event.preventDefault()
+    event.stopPropagation()
+    if (spot?.kind !== next.kind || spot.key !== next.key || spot.where !== next.where) setSpot(next)
+  }
+  const drop = (event: React.DragEvent): void => {
+    event.preventDefault()
+    event.stopPropagation()
+    const [what, to] = [dragged, spot]
+    endDrag()
+    if (!what || !to) return
+    if (what.kind === 'folder') {
+      if (to.kind !== 'folder' || to.key === what.key || to.where === 'into') return
+      void placeFolder(what.key, { key: to.key, where: to.where })
+    } else if (to.kind === 'folder') {
+      void place(what.key, to.key)
+    } else if (to.where !== 'into') {
+      const target = canvases.find((canvas) => canvas.id === to.key)
+      if (target) void place(what.key, target.folder ?? '', { key: target.id, where: to.where })
+    }
+  }
+  const marked = (kind: Dragged['kind'], key: string): string => {
+    if (spot?.kind !== kind || spot.key !== key) return ''
+    if (spot.where === 'into' && (canvases.find((canvas) => canvas.id === dragged?.key)?.folder ?? '') === key) return ''
+    return ` drop-${spot.where}`
+  }
+  // Anywhere that belongs to a folder takes a canvas into it; anywhere else in the panel takes it out.
+  const overFolder = (event: React.DragEvent, key: string): void => { if (dragged?.kind === 'canvas') over(event, { kind: 'folder', key, where: 'into' }) }
+  const leave = (event: React.DragEvent): void => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setSpot(null) }
+
+  // The buttons that do what a drag does, for a screen that cannot drag and for the keyboard.
+  const steps = (names: string[], name: string, go: (step: -1 | 1) => void): JSX.Element => {
+    const at = names.indexOf(name)
+    return (
+      <>
+        <button disabled={at <= 0} onClick={() => go(-1)}>Move up</button>
+        <button disabled={at >= names.length - 1} onClick={() => go(1)}>Move down</button>
+      </>
+    )
+  }
+
+  const addTo = (folder: string): void => { reveal(folder); setDraft(''); setCreating(null); setAddingIn(folder) }
+  const createIn = (folder: string): Promise<void> => run(async () => {
+    const name = draft.trim()
+    if (!name || creatingNow) return
+    setCreatingNow(true)
+    try {
+      const id = await createInFolder(name, folder)
+      setAddingIn(null)
+      refresh()
+      open(id)
+    } finally {
+      setCreatingNow(false)
+    }
+  })
 
   const folderChoices = (canvas: CanvasInfo): JSX.Element => (
     <>
@@ -169,7 +314,12 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
         />
       ) : (
         <div
-          className={`canvas-row${canvas.id === currentId ? ' current' : ''}`}
+          className={`canvas-row${canvas.id === currentId ? ' current' : ''}${marked('canvas', canvas.id)}`}
+          draggable
+          onDragStart={(e) => startDrag(e, { kind: 'canvas', key: canvas.id })}
+          onDragEnd={endDrag}
+          onDragOver={(e) => { if (dragged?.kind === 'canvas') over(e, { kind: 'canvas', key: canvas.id, where: half(e) }) }}
+          onDrop={drop}
           onContextMenu={(e) => { e.preventDefault(); openMenu(canvas.id) }}
         >
           {canvas.id !== currentId && (
@@ -196,6 +346,7 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
           <button onClick={() => void run(async () => open((await duplicateCanvas(canvas.id)).id))}>Duplicate</button>
           <button aria-expanded={movingId === canvas.id} onClick={() => { setMovingId(movingId === canvas.id ? null : canvas.id); setNewFolder(null) }}>Move to folder {movingId === canvas.id ? '▾' : '▸'}</button>
           {movingId === canvas.id && <div className="canvas-folder-choices">{folderChoices(canvas)}</div>}
+          {steps(inFolder(canvas.folder ?? '').map((other) => other.id), canvas.id, (step) => { openMenu(null); void place(canvas.id, canvas.folder ?? '', { step }) })}
           {canvas.id !== 'main' && <button className="danger" onClick={() => void remove(canvas)}>Delete</button>}
         </div>
       )}
@@ -203,22 +354,58 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
   )
 
   return (
-    <aside className="canvas-panel" aria-label="Canvases">
+    <aside className="canvas-panel" aria-label="Canvases" onDragOver={(e) => overFolder(e, '')} onDragLeave={leave} onDrop={drop}>
       {head}
-      <ul className="canvas-list">
-        {canvases.filter((canvas) => !canvas.folder).map(item)}
+      <ul className={`canvas-list${marked('folder', '')}`}>
+        {inFolder('').map(item)}
         {folders.map((folder) => (
-          <li key={`folder:${folder}`}>
-            <button
-              className="canvas-folder"
-              aria-expanded={!closed.has(folder)}
-              onClick={() => { const next = new Set(closed); if (!next.delete(folder)) next.add(folder); saveClosed(next) }}
+          <li key={`folder:${folder}`} onDragOver={(e) => overFolder(e, folder)}>
+            <div
+              className={`canvas-folder-row${marked('folder', folder)}`}
+              draggable
+              onDragStart={(e) => startDrag(e, { kind: 'folder', key: folder })}
+              onDragEnd={endDrag}
+              onDragOver={(e) => { if (dragged) over(e, { kind: 'folder', key: folder, where: dragged.kind === 'folder' ? half(e) : 'into' }) }}
+              onDrop={drop}
+              onContextMenu={(e) => { e.preventDefault(); openMenu(`folder:${folder}`) }}
             >
-              {closed.has(folder) ? '▸' : '▾'}
-              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 4a1 1 0 0 1 1-1h4l2 2h6a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1z" fill="#ffd43b" stroke="#e67700" /></svg>
-              <span>{folder}</span>
-            </button>
-            {!closed.has(folder) && <ul className="canvas-list canvas-folder-list">{canvases.filter((canvas) => canvas.folder === folder).map(item)}</ul>}
+              <button
+                className="canvas-folder"
+                aria-expanded={!closed.has(folder)}
+                onClick={() => { const next = new Set(closed); if (!next.delete(folder)) next.add(folder); saveClosed(next) }}
+              >
+                {closed.has(folder) ? '▸' : '▾'}
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 4a1 1 0 0 1 1-1h4l2 2h6a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1z" fill="#ffd43b" stroke="#e67700" /></svg>
+                <span>{folder}</span>
+              </button>
+              <button className="canvas-more" aria-label={`New canvas in ${folder}`} title="New canvas in this folder" onClick={() => addTo(folder)}>+</button>
+              <button className="canvas-more" aria-label={`Actions for folder ${folder}`} onClick={() => openMenu(menuId === `folder:${folder}` ? null : `folder:${folder}`)}>⋯</button>
+            </div>
+            {menuId === `folder:${folder}` && (
+              <div className="canvas-menu">{steps(folders, folder, (step) => { openMenu(null); void placeFolder(folder, { step }) })}</div>
+            )}
+            {!closed.has(folder) && (
+              <ul className="canvas-list canvas-folder-list">
+                {inFolder(folder).map(item)}
+                <li>
+                  {addingIn === folder ? (
+                    <input
+                      className="canvas-input"
+                      aria-label={`Name of a new canvas in ${folder}`}
+                      placeholder="Name, then Enter"
+                      maxLength={80}
+                      autoFocus
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') void createIn(folder); if (e.key === 'Escape') setAddingIn(null) }}
+                      onBlur={() => setAddingIn(null)}
+                    />
+                  ) : (
+                    <button className="canvas-add-in" onClick={() => addTo(folder)}>+ Canvas</button>
+                  )}
+                </li>
+              </ul>
+            )}
           </li>
         ))}
       </ul>

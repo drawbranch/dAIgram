@@ -179,6 +179,15 @@
         .canvas-folder { display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: 0; color: inherit; text-align: left; padding: 6px 2px; cursor: pointer; font-size: 13px; font-weight: 600; }
         .canvas-folder span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .canvas-folder svg { flex: none; }
+        .canvas-folder-row { display: flex; align-items: center; border-radius: var(--ui-radius, 6px); }
+        .canvas-folder-row .canvas-folder { flex: 1; min-width: 0; }
+        .canvas-folder-row .canvas-more, .canvas-add-in { opacity: 0.6; }
+        .canvas-folder-row .canvas-more:hover, .canvas-folder-row .canvas-more:focus-visible, .canvas-add-in:hover { opacity: 1; }
+        .canvas-add-in { background: none; border: 0; color: inherit; padding: 4px 8px; cursor: pointer; font-size: 13px; }
+        .canvas-row.drop-before, .canvas-folder-row.drop-before { box-shadow: 0 -3px 0 #f59f00; }
+        .canvas-row.drop-after, .canvas-folder-row.drop-after { box-shadow: 0 3px 0 #f59f00; }
+        .canvas-folder-row.drop-into, .canvas-list.drop-into { outline: 2px solid #f59f00; outline-offset: -2px; }
+        .canvas-menu button:disabled { opacity: 0.4; cursor: default; }
         .canvas-adds { display: flex; flex-direction: column; gap: 4px; }
         .canvas-list.canvas-folder-list { margin-left: 6px; padding-left: 8px; border-left: 2px solid var(--ui-line, #ced4da); }
         .canvas-folder-choices { display: flex; flex-direction: column; padding-left: 12px; }

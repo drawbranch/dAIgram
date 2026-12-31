@@ -340,7 +340,7 @@ test('an image dropped on an untouched page is saved', async ({ page, request })
 test('canvases are grouped in folders, which close and stay closed, and the open canvas is shown', async ({ page, request }) => {
   const first = await make(request, `Folder first ${stamp}`);
   const second = await make(request, `Folder second ${stamp}`);
-  const folder = panel(page).getByRole('button', { name: `Team ${stamp}` });
+  const folder = panel(page).locator('.canvas-folder', { hasText: `Team ${stamp}` });
   const row = canvas => panel(page).getByRole('button', { name: canvas.name, exact: true });
   const move = async (canvas, choice) => {
     await panel(page).getByRole('button', { name: `Actions for ${canvas.name}` }).click();
@@ -383,13 +383,13 @@ test('New folder starts a folder with a canvas in it, and a right-click on a row
   await panel(page).getByRole('textbox', { name: 'New folder name' }).fill(name);
   await panel(page).getByRole('textbox', { name: 'New folder name' }).press('Enter');
   const inside = panel(page).locator('.canvas-folder-list').getByRole('button', { name: 'Untitled', exact: true });
-  await expect(panel(page).getByRole('button', { name })).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel(page).locator('.canvas-folder', { hasText: name })).toHaveAttribute('aria-expanded', 'true');
   await expect(inside).toHaveAttribute('aria-current', 'page');
   await inside.click({ button: 'right' });
   await expect(panel(page).getByRole('button', { name: 'Rename' })).toBeVisible();
   await panel(page).getByRole('button', { name: 'Delete', exact: true }).click();
   await answer(page, 'Delete');
-  await expect(panel(page).getByRole('button', { name })).toHaveCount(0);
+  await expect(panel(page).locator('.canvas-folder', { hasText: name })).toHaveCount(0);
 });
 
 test('a folder that cannot be made leaves no canvas behind', async ({ page, request }) => {
@@ -568,4 +568,125 @@ test('an .excalidraw file of a frame or of the selection holds only that', async
   expect(elements.map(e => e.type).sort()).toEqual(['frame', 'rectangle', 'text']);
   expect(elements.map(e => e.id)).not.toContain('out');
   await request.post('/api/elements/sync', { data: { elements: [] } });
+});
+
+const order = async (request, ...ids) => {
+  const all = (await (await request.get('/api/canvases')).json()).canvases;
+  return all.filter(c => ids.includes(c.id)).map(c => [c.id, c.folder ?? '']);
+};
+const row = (page, name) => panel(page).locator('.canvas-row').filter({ has: page.getByRole('button', { name, exact: true }) });
+const folderRow = (page, name) => panel(page).locator('.canvas-folder-row').filter({ hasText: name });
+const openPanel = async page => {
+  await page.goto('/');
+  await ready(page);
+  await toggle(page).click();
+};
+
+test('canvases are dragged into an order, into a folder and out of it, and ⋯ does the same', async ({ page, request }) => {
+  const [a, b, c] = await Promise.all(['a', 'b', 'c'].map(n => make(request, `Drag ${n} ${stamp}`)));
+  const folder = `Box ${stamp}`;
+  await request.put('/api/canvases', { data: { canvases: [a.id, b.id, c.id] } });
+  await request.put(`/api/canvases/${c.id}`, { data: { folder } });
+  try {
+    await openPanel(page);
+    await row(page, b.name).dragTo(row(page, a.name), { targetPosition: { x: 40, y: 4 } });
+    await expect.poll(() => order(request, a.id, b.id)).toEqual([[b.id, ''], [a.id, '']]);
+    await row(page, a.name).dragTo(folderRow(page, folder));
+    await expect.poll(() => order(request, a.id, b.id, c.id)).toEqual([[b.id, ''], [c.id, folder], [a.id, folder]]);
+    await row(page, a.name).dragTo(row(page, b.name), { targetPosition: { x: 40, y: 4 } });
+    await expect.poll(() => order(request, a.id, b.id, c.id)).toEqual([[a.id, ''], [b.id, ''], [c.id, folder]]);
+    await panel(page).getByRole('button', { name: `Actions for ${a.name}` }).click();
+    await panel(page).getByRole('button', { name: 'Move down' }).click();
+    await expect.poll(() => order(request, a.id, b.id)).toEqual([[b.id, ''], [a.id, '']]);
+    await page.reload();
+    await expect(panel(page).locator('.canvas-row .canvas-name').filter({ hasText: stamp }).first()).toHaveText(b.name);
+    await ready(page);
+    // The folder's own '+ Canvas' line is part of the folder; the space under the list is not.
+    await row(page, b.name).dragTo(panel(page).locator('li').filter({ has: page.locator('.canvas-folder-row', { hasText: folder }) }).getByRole('button', { name: '+ Canvas' }));
+    await expect.poll(() => order(request, b.id)).toEqual([[b.id, folder]]);
+    await row(page, b.name).dragTo(panel(page), { targetPosition: { x: 40, y: (await panel(page).boundingBox()).height - 20 } });
+    await expect.poll(() => order(request, b.id)).toEqual([[b.id, '']]);
+  } finally { await remove(request, a.id, b.id, c.id); }
+});
+
+test('a move applies to the list as it is now, not as the tab last saw it', async ({ page, request }) => {
+  const [a, b, c, d] = [await make(request, `Stale a ${stamp}`), await make(request, `Stale b ${stamp}`), await make(request, `Stale c ${stamp}`), await make(request, `Stale d ${stamp}`)];
+  const save = (...list) => request.put('/api/canvases', { data: { canvases: list.map(x => x.id) } });
+  const ids = async () => (await order(request, a.id, b.id, c.id, d.id)).map(([id]) => id);
+  await save(a, b, c, d);
+  try {
+    await openPanel(page);
+    await expect(row(page, d.name)).toBeVisible();
+    // Another tab or the CLI reorders after this one read the list.
+    await save(b, a, c, d);
+    await row(page, d.name).dragTo(row(page, c.name), { targetPosition: { x: 40, y: 4 } });
+    await expect.poll(ids).toEqual([b.id, a.id, d.id, c.id]);
+
+    // Two steps on a slow connection both count.
+    await page.route('**/api/canvases', async route => {
+      if (route.request().method() === 'PUT') await new Promise(done => setTimeout(done, 700));
+      await route.continue();
+    });
+    for (let i = 0; i < 2; i++) {
+      await panel(page).getByRole('button', { name: `Actions for ${c.name}` }).click();
+      await panel(page).getByRole('button', { name: 'Move up' }).click();
+    }
+    await expect.poll(ids).toEqual([b.id, c.id, a.id, d.id]);
+    await page.unroute('**/api/canvases');
+
+    // The neighbour has been deleted elsewhere: the dragged one goes to the end.
+    await remove(request, a.id);
+    await row(page, b.name).dragTo(row(page, a.name), { targetPosition: { x: 40, y: 4 } });
+    await expect.poll(ids).toEqual([c.id, d.id, b.id]);
+    await expect(row(page, a.name)).toHaveCount(0);
+  } finally { await remove(request, a.id, b.id, c.id, d.id); }
+});
+
+test('folders are dragged into an order, and a canvas is made inside one', async ({ page, request }) => {
+  const [one, two] = await Promise.all(['one', 'two'].map(n => make(request, `In ${n} ${stamp}`)));
+  const [first, second] = [`Aaa ${stamp}`, `Bbb ${stamp}`];
+  await request.put(`/api/canvases/${one.id}`, { data: { folder: first } });
+  await request.put(`/api/canvases/${two.id}`, { data: { folder: second } });
+  const made = `inside-${stamp}`;
+  const folders = async () => (await (await request.get('/api/canvases')).json()).folders.filter(f => f.includes(stamp));
+  try {
+    await openPanel(page);
+    await folderRow(page, second).dragTo(folderRow(page, first), { targetPosition: { x: 40, y: 3 } });
+    await expect.poll(folders).toEqual([second, first]);
+    await expect(panel(page).locator('.canvas-folder').filter({ hasText: stamp })).toHaveText([new RegExp(second), new RegExp(first)]);
+    await panel(page).getByRole('button', { name: `Actions for folder ${second}` }).click();
+    await panel(page).getByRole('button', { name: 'Move down' }).click();
+    await expect.poll(folders).toEqual([first, second]);
+    await panel(page).getByRole('button', { name: `New canvas in ${first}` }).click();
+    await panel(page).getByRole('textbox', { name: `Name of a new canvas in ${first}` }).fill(`Inside ${stamp}`);
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`/c/${made}$`));
+    expect(await order(request, made)).toEqual([[made, first]]);
+  } finally { await remove(request, one.id, two.id, made); }
+});
+
+test('a deleted canvas leaves its place, so a new one of the same name is last', async ({ request }) => {
+  const a = await make(request, `Gone ${stamp}`);
+  const b = await make(request, `Stays ${stamp}`);
+  await request.put('/api/canvases', { data: { canvases: [a.id, b.id] } });
+  await remove(request, a.id);
+  const again = await make(request, `Gone ${stamp}`);
+  try {
+    expect(again.id).toBe(a.id);
+    expect((await order(request, a.id, b.id)).map(([id]) => id)).toEqual([b.id, a.id]);
+  } finally { await remove(request, again.id, b.id); }
+});
+
+test('a saved order does not keep the ids of canvases that are not there', async ({ request }) => {
+  const a = await make(request, `Kept ${stamp}`);
+  try {
+    const saved = await (await request.put('/api/canvases', { data: { canvases: ['never-made', a.id] } })).json();
+    expect(saved.canvases).toEqual([a.id]);
+  } finally { await remove(request, a.id); }
+});
+
+test('the list takes its order only as lists of ids and names', async ({ request }) => {
+  for (const data of [{}, { canvases: 'main' }, { canvases: ['../x'] }, { folders: [''] }, { folders: [1] }]) {
+    expect((await request.put('/api/canvases', { data })).status()).toBe(400);
+  }
 });
