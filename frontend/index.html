@@ -464,6 +464,14 @@
         .ai-user { align-self: flex-end; max-width: 85%; background: var(--ui-selected, #d0ebff); }
         .ai-assistant { align-self: flex-start; max-width: 95%; background: var(--ui-card, #f1f3f5); }
         .ai-tool { padding: 0 8px; font-size: 12px; opacity: 0.6; }
+        .ai-working { display: flex; align-items: center; gap: 8px; padding: 2px 8px; font-size: 13px; }
+        .ai-working svg { width: 34px; height: 12px; flex: none; fill: none; stroke: var(--ui-accent, #4c6ef5); stroke-width: 1.8; stroke-linecap: round; }
+        .ai-working path { stroke-dasharray: 60; animation: ai-scribble 1.8s ease-in-out infinite; }
+        .ai-working-word { animation: ai-word 0.4s ease-out; opacity: 0.85; }
+        .ai-working-time { margin-left: auto; font-size: 12px; opacity: 0.5; font-variant-numeric: tabular-nums; }
+        @keyframes ai-scribble { from { stroke-dashoffset: 60; } 60% { stroke-dashoffset: 0; } to { stroke-dashoffset: -60; } }
+        @keyframes ai-word { from { opacity: 0; transform: translateY(4px); } }
+        @media (prefers-reduced-motion: reduce) { .ai-working path, .ai-working-word { animation: none; } .ai-working path { stroke-dasharray: none; } }
         .ai-assistant { white-space: normal; }
         .ai-assistant p { margin: 0 0 6px; } .ai-assistant > :last-child { margin-bottom: 0; }
         .ai-assistant .md-h { font-weight: 600; } .ai-assistant .md-h1, .ai-assistant .md-h2 { font-size: 15px; }
