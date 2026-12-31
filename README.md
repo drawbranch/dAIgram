@@ -1,5 +1,10 @@
 <div align="center">
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/daigram-mark-dark.svg">
+  <img src="https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/daigram-mark.svg" alt="" width="80">
+</picture>
+
 # dAIgram
 
 Pronounced “DYE-gram” (/ˈdaɪ.ɡræm/)
