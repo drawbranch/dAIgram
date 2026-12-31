@@ -1,9 +1,15 @@
-# daigram
+<div align="center">
+
+# dAIgram
+
+Pronounced “DYE-gram” (/ˈdaɪ.ɡræm/)
+
+**A whiteboard you and your AI agent share.**
+
+</div>
 
 [![NPM Version](https://img.shields.io/npm/v/daigram)](https://www.npmjs.com/package/daigram)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only%20AND%20MIT-blue.svg)](https://github.com/drawbranch/dAIgram/blob/main/LICENSE)
-
-**A whiteboard you and your AI agent share.**
 
 Ask your agent to draw a diagram. Move a box, pin a question, or draw something yourself. Your agent sees your changes and builds on them instead of starting over.
 
@@ -13,7 +19,7 @@ Ask your agent to draw a diagram. Move a box, pin a question, or draw something 
 
 **[Get started with your coding agent](#quickstart-your-coding-agent)** or **[with the built-in chat](#quickstart-the-built-in-chat)**.
 
-It runs on your machine, draws on a live [Excalidraw](https://excalidraw.com) canvas and needs no account. Say it like "diagram" without the middle syllable: /ˈdaɪ.ɡræm/.
+It runs on your machine, draws on a live [Excalidraw](https://excalidraw.com) canvas and needs no account.
 
 ## Why daigram
 
