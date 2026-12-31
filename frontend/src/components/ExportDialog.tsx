@@ -94,13 +94,15 @@ function Preview({ base, shots }: { base: string; shots: Shot[] }): JSX.Element 
 }
 
 // The picture is drawn by the server, so one that carries its scene also names the canvas (and frame) it came from.
-export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, activeFrame, chosenFrame, dark, panels, revision, sceneFile, save, onClose }: Props): JSX.Element {
+export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, activeFrame, chosenFrame, dark: editorDark, panels, revision, sceneFile, save, onClose }: Props): JSX.Element {
   const [tab, setTab] = useState<string>('export')
   const [scope, setScope] = useState<Scope>(chosenFrame ? 'frame' : selectedIds.length ? 'selection' : activeFrame ? 'frame' : 'canvas')
   const [frameId, setFrameId] = useState<string>(chosenFrame ?? activeFrame ?? frames[0]?.id ?? '')
   const [format, setFormat] = useState<'png' | 'svg' | 'excalidraw'>('png')
   const [embedScene, setEmbedScene] = useState(true)
   const [background, setBackground] = useState(true)
+  const [dark, setDark] = useState(editorDark)
+  const [scale, setScale] = useState(2)
   const [eachFrame, setEachFrame] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null)
@@ -140,7 +142,7 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
   const zipped = scope === 'canvas' && eachFrame && frames.length > 0
   const file = format === 'excalidraw'
   const request = (): Record<string, unknown> => ({
-    format: file ? 'png' : format, background, dark, scale: 2,
+    format: file ? 'png' : format, background, dark, scale,
     embedScene: embedded,
     ...(watermark === null ? {} : { watermark }),
     ...(scope === 'frame' ? { frameId } : scope === 'selection' ? { elementIds: selectedIds } : {})
@@ -232,6 +234,12 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
               <label><input type="radio" name="format" checked={file} onChange={() => setFormat('excalidraw')} /> Excalidraw file (.excalidraw)</label>
               <label><input type="checkbox" checked={embedScene} disabled={format !== 'png'} onChange={(event) => setEmbedScene(event.target.checked)} /> Embed scene (the picture can be opened and edited again)</label>
               <label><input type="checkbox" checked={background} disabled={file} onChange={(event) => setBackground(event.target.checked)} /> Background</label>
+              <label><input type="checkbox" checked={dark} disabled={file} onChange={(event) => setDark(event.target.checked)} /> Dark</label>
+              <label className="dialog-field">Size
+                <select value={scale} disabled={format !== 'png'} onChange={(event) => setScale(Number(event.target.value))}>
+                  {[1, 2, 3].map((times) => <option key={times} value={times}>{times}×</option>)}
+                </select>
+              </label>
               {!file && configured && !configured.fixed && (
                 <label className="dialog-field">Watermark
                   <input type="text" value={watermark ?? configured.watermark} maxLength={WATERMARK_MAX_LENGTH} placeholder="None" onChange={(event) => setWatermark(event.target.value)} />

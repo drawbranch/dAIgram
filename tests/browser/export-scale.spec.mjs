@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 
 const size = png => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) });
@@ -80,6 +81,27 @@ test('Ctrl+Shift+E opens the export dialog, not Excalidraw\'s own, and takes the
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await request.post('/api/elements/sync', { data: { elements: [] } });
+});
+
+test('the dialog exports at the size and in the colours chosen', async ({ page, request }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await request.post('/api/elements', { data: { id: 'sized', type: 'rectangle', x: 0, y: 0, width: 200, height: 100 } });
+  await page.goto('/');
+  await openExport(page);
+  const dialog = page.getByRole('dialog', { name: 'Export and share' });
+  await expect(dialog.getByLabel('Dark')).not.toBeChecked();
+  await dialog.getByLabel('Dark').check();
+  const take = async times => {
+    await dialog.getByLabel('Size').selectOption(times);
+    const sent = page.waitForRequest(r => r.url().endsWith('/api/export/image') && !r.postDataJSON().maxSize);
+    const got = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Download' }).click();
+    expect((await sent).postDataJSON()).toMatchObject({ scale: Number(times), dark: true });
+    return size(await readFile(await (await got).path()));
+  };
+  const once = await take('1');
+  const thrice = await take('3');
+  expect(Math.abs(thrice.width - once.width * 3)).toBeLessThanOrEqual(3);
 });
 
 test('every frame can be downloaded as one zip', async ({ page, request }) => {
