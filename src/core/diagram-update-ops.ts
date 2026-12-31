@@ -478,6 +478,8 @@ export async function updateDiagram(args: unknown) {
     const grown = scope && frameToFit(scope.frame, boxes.map(box => ({ type: 'rectangle', ...box }) as ServerElement));
     return grown ? overlappingFrames(grown, others, scope!.frame.id) : [];
   };
+  // A frame clips what is above or left of its corner.
+  const offCorner = (box: Box): boolean => !!scope && (box.x < scope.frame.x || box.y < scope.frame.y);
   const boxOfEnd = (end: End): Box | undefined => (end.fresh ? placed.get(end.id)?.box : boxOf(byElement.get(end.node!.element)!));
   // A node inside nested groups belongs to the innermost, the smallest.
   const groupOfEnd = (end: End): string | undefined => end.fresh
@@ -501,7 +503,7 @@ export async function updateDiagram(args: unknown) {
     const sized = built.get(node.id)!;
     const taken = [...obstacles, ...[...placed.values()].map(p => p.box)];
     const place = (extra: { within?: Box; accept?: (box: Box) => boolean }): Box => ({
-      ...placeNode(sized, { anchors: anchors.map(a => a.anchor), direction: canvas.direction, obstacles: taken, ...extra, accept: at => !stretchedOver([{ ...at }]).length && (extra.accept?.(at) ?? true), ...(scope ? { frame: { x: scope.frame.x, y: scope.frame.y, width: scope.frame.width, height: scope.frame.height } } : {}) }),
+      ...placeNode(sized, { anchors: anchors.map(a => a.anchor), direction: canvas.direction, obstacles: taken, ...extra, accept: at => !offCorner(at) && !stretchedOver([...[...placed.values()].map(p => p.box), at]).length && (extra.accept?.(at) ?? true), ...(scope ? { frame: { x: scope.frame.x, y: scope.frame.y, width: scope.frame.width, height: scope.frame.height } } : {}) }),
       width: sized.width, height: sized.height
     });
     const parent = mapped.has(node.id) ? anchors.find(a => a.anchor.after)?.anchor.box : undefined;
@@ -541,8 +543,9 @@ export async function updateDiagram(args: unknown) {
     }
   }
 
-  const covered = stretchedOver([...placed.values()].map(p => p.box));
-  if (covered.length) throw new Error(`Nothing was changed: there is no room for these nodes on frame "${scope!.frame.name}" without stretching it over ${covered.map(n => `"${n}"`).join(', ')}. update_diagram cannot make a frame: to draw them as a diagram of their own, make one with add_frame and use layout_diagram on it`);
+  const boxes = [...placed.values()].map(p => p.box);
+  const covered = stretchedOver(boxes);
+  if (covered.length || boxes.some(offCorner)) throw new Error(`Nothing was changed: there is no room for these nodes on frame "${scope!.frame.name}"${covered.length ? ` without stretching it over ${covered.map(n => `"${n}"`).join(', ')}` : ' below and right of its corner'}. update_diagram cannot make a frame: to draw them as a diagram of their own, make one with add_frame and use layout_diagram on it`);
 
   if (dryRun) return { success: true, dryRun: true, summary, ...(warnings.length ? { warnings } : {}) };
 

@@ -324,8 +324,10 @@ try {
     await put('a', 'rectangle', 20, 20, 260, 160, { text: 'a' });
     await tool('move_elements_to_frame', { ids: ['a'], frame: 'full' });
     const before = JSON.stringify(await scene());
-    await assert.rejects(tool('update_diagram', { frame: 'full', add: { nodes: [{ id: 'b' }] } }), /Nothing was changed.*stretching it over .*layout_diagram/);
-    assert.equal(JSON.stringify(await scene()), before);
+    for (const edges of [undefined, [{ from: 'a', to: 'b' }], [{ from: 'b', to: 'a' }]]) {
+      await assert.rejects(tool('update_diagram', { frame: 'full', add: { nodes: [{ id: 'b' }], ...(edges ? { edges } : {}) } }), /Nothing was changed.*stretching it over .*layout_diagram/);
+      assert.equal(JSON.stringify(await scene()), before);
+    }
   });
 
   await check('a node put in a group with nothing to connect to goes inside the group, which keeps its size when there is room', async () => {

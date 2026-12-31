@@ -24,12 +24,20 @@ export async function frameScope(ref: string): Promise<FrameScope> {
 }
 
 /**
- * A caller that names the frame element and also passes that frame means the frame itself: it has no position on itself, so
- * what it gives is read as canvas coordinates. The note says so.
+ * A caller that names the frame element and also passes that frame means the frame itself. It may be read and resized so; a
+ * position could be meant either way, and moving a frame leaves its contents behind, so anything else is refused.
  */
-export function ownFrame(id: string, scope: FrameScope | undefined): { scope: FrameScope | undefined; note?: string } {
+export function ownFrame(id: string, scope: FrameScope | undefined, updates: object = {}): { scope: FrameScope | undefined; note?: string } {
   if (!scope || scope.frame.id !== id) return { scope };
+  const other = Object.keys(updates).find(key => !['width', 'height'].includes(key));
+  if (other) throw new Error(`${id} is the frame "${scope.frame.name}" itself: with "frame" only its width and height can be changed, not "${other}". Leave out "frame" to change that; x and y are then canvas coordinates, and what is on the frame does not move with it`);
   return { scope: undefined, note: `${id} is the frame "${scope.frame.name}" itself, so "frame" was ignored: its x and y are canvas coordinates` };
+}
+
+/** The note on a resized frame, with the frames it now overlaps. */
+export function resizedNote(note: string, frames: readonly Frame[], frame: ServerElement): string {
+  const covered = overlappingFrames({ x: frame.x, y: frame.y, width: frame.width ?? 0, height: frame.height ?? 0 }, frames, frame.id);
+  return covered.length ? `${note}. It now overlaps ${covered.map(n => `"${n}"`).join(', ')}` : note;
 }
 
 export function assertOnFrame(element: ServerElement, frame: Frame): void {

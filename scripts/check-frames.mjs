@@ -387,6 +387,12 @@ await check('the frame element is read and resized when its own frame is passed 
   assert.match((await mcp('update_element', { id: 'wide', frame: 'Wide', width: 1500 })).text, /canvas coordinates. It now overlaps .{0,2}Next/);
   assert.doesNotMatch((await mcp('update_element', { id: 'wide', frame: 'Wide', width: 600 })).text, /overlaps/);
   assert.equal((await live()).find(e => e.id === 'wide').width, 600);
+  for (const change of [{ x: 0 }, { y: 0, width: 900 }]) assert.match((await mcp('update_element', { id: 'wide', frame: 'Wide', ...change })).text, /only its width and height.*Leave out/);
+  assert.equal((await cli(['update', 'wide', '--frame', 'Wide', '--set', '{"x":0}'])).code, 1);
+  const kept = (await live()).find(e => e.id === 'wide');
+  assert.deepEqual([kept.x, kept.y, kept.width], [100, 50, 600], 'a refused change changes nothing');
+  assert.match((await cli(['update', 'wide', '--frame', 'Wide', '--set', '{"width":1500}'])).stdout, /It now overlaps .{0,2}Next/);
+  await cli(['update', 'wide', '--set', '{"width":600}']);
   assert.match((await cli(['update', 'wide', '--frame', 'Wide', '--set', '{"height":300}'])).stdout, /is the frame/);
   assert.match((await cli(['get', 'wide', '--frame', 'Wide'])).stdout, /"height": 300[\s\S]*is the frame/);
 });

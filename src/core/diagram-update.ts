@@ -104,11 +104,10 @@ export function placeNode(
   };
   const sidesInOrder = [0, ...Array.from({ length: SIDEWAYS }, (_, i) => [i + 1, -(i + 1)]).flat()];
   // A frame clips what is above or left of its corner, which is the origin of its coordinates and does not move: inside it,
-  // with room on the anchor's other side too, then anywhere below and right of that corner (the frame grows), and only then free.
+  // with room on the anchor's other side too, then anywhere below and right of that corner (the frame grows). Off a frame, free.
   const tiers: Array<[Box | undefined, number[]]> = [
     ...(within ? [[within, [sign]] as [Box, number[]]] : []),
-    ...(frame ? [[frame, [sign, -sign]] as [Box, number[]], [{ ...frame, width: Infinity, height: Infinity }, [sign, -sign]] as [Box, number[]]] : []),
-    [undefined, [sign]]
+    ...(frame ? [[frame, [sign, -sign]], [{ ...frame, width: Infinity, height: Infinity }, [sign, -sign]]] as Array<[Box, number[]]> : [[undefined, [sign]] as [undefined, number[]]])
   ];
   for (const [limit, signs] of tiers) {
     for (const direction of signs) {

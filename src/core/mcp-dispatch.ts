@@ -50,9 +50,9 @@ import { diffAgainstCanvas, drawDiagram, extractFromCanvas, importMermaid } from
 import { updateDiagram } from './diagram-update-ops.js';
 import { createContainer } from './container-ops.js';
 import { addFrameAround, cloneElements, fitToText, sceneSummary, deleteElements, moveElements, moveElementsToFrame, reorderElements } from './bulk-ops.js';
-import { addFrame, assertOnFrame, describeFrameScene, frameScope, growFrame, intoFrame, listFrameSummaries, reorderFrame, strayWarning, ownFrame } from './frame-ops.js';
+import { addFrame, assertOnFrame, describeFrameScene, frameScope, growFrame, intoFrame, listFrameSummaries, reorderFrame, strayWarning, ownFrame, resizedNote } from './frame-ops.js';
 import { describeComments, resolveComments } from './comment-ops.js';
-import { fromFrameSpace, overlappingFrames, toFrameSpace } from './frames.js';
+import { fromFrameSpace, toFrameSpace } from './frames.js';
 import { exportToExcalidrawUrl } from './share-url.js';
 import { prepareFeedback } from './feedback.js';
 import { WATERMARK_MAX_LENGTH } from './watermark.js';
@@ -211,7 +211,7 @@ export async function callExcalidrawTool(
         // applies to non-text shapes (update payloads rarely carry `type`)
         const existing = await getElementFromCanvas(id);
         const named = frameRef === undefined ? undefined : await frameScope(frameRef);
-        const { scope, note } = ownFrame(id, named);
+        const { scope, note } = ownFrame(id, named, updates);
         if (scope) {
           if (!existing) throw new Error(`Element ${id} not found`);
           assertOnFrame(existing, scope.frame);
@@ -235,13 +235,16 @@ export async function callExcalidrawTool(
         const frameGrew = scope ? await growFrame(scope, [canvasElement]) : undefined;
         const shown = compactElement(scope ? toFrameSpace(canvasElement, scope.frame) : canvasElement);
         const warning = before && strayWarning(before, await getElements(), [id]);
-        const covered = note && named ? overlappingFrames({ ...named.frame, ...canvasElement } as typeof named.frame, named.frames, id) : [];
-        const said = note && `${note}${covered.length ? `. It now overlaps ${covered.map(n => `"${n}"`).join(', ')}` : ''}`;
+        const said = {
+          ...(note ? { note: resizedNote(note, named!.frames, canvasElement) } : {}),
+          ...(warning ? { warning } : {}),
+          ...(frameGrew ? { frameGrew } : {})
+        };
 
         return {
           content: [{ 
             type: 'text', 
-            text: `Element updated successfully!\n\n${JSON.stringify(said ? { note: said, element: shown } : warning ? { warning, element: shown } : frameGrew ? { frameGrew, element: shown } : shown, null, 2)}\n\n✅ Synced to canvas` 
+            text: `Element updated successfully!\n\n${JSON.stringify(Object.keys(said).length ? { ...said, element: shown } : shown, null, 2)}\n\n✅ Synced to canvas` 
           }]
         };
       }
