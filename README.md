@@ -36,7 +36,7 @@ Open a citation to read it:
 
 ## Quickstart: your coding agent
 
-Your agent brings its own model, so **daigram needs no API key**. You need Node.js 20.19 or newer. Paste this into Claude Code, Codex or another coding agent:
+Your agent brings its own model, so **daigram needs no API key**. You need Node.js 20.19+, 22.13+ or 24+. Paste this into Claude Code, Codex or another coding agent:
 
 ```text
 Install daigram so you can draw diagrams for me:
