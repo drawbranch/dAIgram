@@ -369,6 +369,18 @@ await check('MCP: update_element, get_element and query_elements take a frame', 
   assert.equal((await mcp('get_element', { id: 'b', frame: 'Beta' })).isError, true, 'the frame itself is not on the frame');
 });
 
+await check('a position that takes a shape off its frame is warned about, by the tools and the CLI', async () => {
+  await reset([frame('far', 'Far', 6000, -80), { id: 'repo', type: 'rectangle', x: 6100, y: 0, width: 200, height: 80, frameId: 'far' }]);
+  const warned = /repo is now far outside the frame .{0,2}Far.*canvas coordinates unless/;
+  assert.match((await mcp('update_element', { id: 'repo', x: 100 })).text, warned);
+  assert.doesNotMatch((await mcp('update_element', { id: 'repo', x: 100, frame: 'Far' })).text, /warning/);
+  assert.match((await mcp('move_elements', { ids: ['repo'], dx: -5000 })).text, warned);
+  assert.doesNotMatch((await mcp('move_elements', { ids: ['repo'], dx: 5000 })).text, /warning/);
+  assert.match((await cli(['arrange', 'move', '--ids', 'repo', '--dy', '9000'])).stdout, warned);
+  assert.match((await cli(['update', 'repo', '--set', '{"y":0}'])).stdout, /"success": true/);
+  assert.match((await cli(['update', 'repo', '--set', '{"x":0}'])).stdout, warned);
+});
+
 await check('MCP: comments can be listed, added, replied to, resolved and reopened', async () => {
   await reset([frame('b', 'Beta', 2000, 500), { id: 'box', type: 'rectangle', x: 2100, y: 600, width: 100, height: 60, frameId: 'b' }]);
   assert.equal((await mcp('add_comment', { text: 'half a point', x: 5 })).isError, true, 'x without y is refused');

@@ -15,7 +15,7 @@ import { pageOf } from '../../core/compact.js';
 import { sceneSummary } from '../../core/bulk-ops.js';
 import { fromFrameSpace, toFrameSpace } from '../../core/frames.js';
 import type { FrameGrowth, FrameScope } from '../../core/frame-ops.js';
-import { assertOnFrame, frameScope, growFrame as growFrameCore, intoFrame, overlapWarning } from '../../core/frame-ops.js';
+import { assertOnFrame, frameScope, growFrame as growFrameCore, intoFrame, overlapWarning, strayWarning } from '../../core/frame-ops.js';
 import { ServerElement } from '../../types.js';
 
 // apply: primary mutation command — {create:[], update:[], delete:[]} in one
@@ -162,9 +162,11 @@ export async function update(argv: string[]): Promise<void> {
   const existing = await getElementStrict(id);
   const scope = await optionalFrameScope(flags.frame);
   if (scope) assertOnFrame(existing, scope.frame);
+  const before = !scope && existing.frameId ? await getElements() : undefined;
   const element = await updateElementStrict(prepareElementUpdate(id, scope ? fromFrameSpace(updates, scope.frame) : updates, existing.type));
   const frameGrew = scope ? await growFrame(scope, [element]) : undefined;
-  printJson({ success: true, ...(frameGrew ? { frameGrew } : {}), element: scope ? toFrameSpace(element, scope.frame) : element });
+  const warning = before && strayWarning(before, await getElements(), [id]);
+  printJson({ success: true, ...(warning ? { warning } : {}), ...(frameGrew ? { frameGrew } : {}), element: scope ? toFrameSpace(element, scope.frame) : element });
 }
 
 export async function del(argv: string[]): Promise<void> {

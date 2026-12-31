@@ -11,7 +11,8 @@ import {
   Direction
 } from '../../core/geometry.js';
 import { cloneElements, moveElements, reorderElements } from '../../core/bulk-ops.js';
-import { routeArrowsStrict } from '../../core/canvas-client.js';
+import { getElements, routeArrowsStrict } from '../../core/canvas-client.js';
+import { strayWarning } from '../../core/frame-ops.js';
 import { createContainer } from '../../core/container-ops.js';
 import { COLOR_NAMES } from '../../core/diagram-layout.js';
 import type { ColorName } from '../../core/diagram-layout.js';
@@ -100,8 +101,10 @@ export async function arrange(argv: string[]): Promise<void> {
       const ids = parseIds(flags.ids, 'Usage: arrange move --ids a,b,c [--dx N] [--dy N]');
       const [dx, dy] = [flags.dx, flags.dy].map(v => (v === undefined ? 0 : Number(v)));
       if (!Number.isFinite(dx) || !Number.isFinite(dy)) throw new CliUsageError('--dx and --dy must be numbers');
+      const before = await getElements();
       const moved = await moveElements(ids, dx!, dy!);
-      printJson({ success: true, moved: moved.length, ids: moved });
+      const warning = strayWarning(before, await getElements(), moved);
+      printJson({ success: true, moved: moved.length, ids: moved, ...(warning ? { warning } : {}) });
       return;
     }
     case 'order': {

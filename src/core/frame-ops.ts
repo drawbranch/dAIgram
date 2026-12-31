@@ -31,6 +31,29 @@ export function assertOnFrame(element: ServerElement, frame: Frame): void {
   }
 }
 
+/**
+ * What to tell a caller whose positions took shapes off their frame: most often frame coordinates sent as canvas ones.
+ * `before` is the scene as it was, `after` as it is now.
+ */
+export function strayWarning(before: readonly ServerElement[], after: readonly ServerElement[], ids: readonly string[]): string | undefined {
+  const [was, now] = [before, after].map(scene => new Map(scene.map(e => [e.id, e])));
+  const touches = (e: ServerElement, f: ServerElement): boolean =>
+    e.x <= f.x + (f.width ?? 0) && e.x + (e.width ?? 0) >= f.x && e.y <= f.y + (f.height ?? 0) && e.y + (e.height ?? 0) >= f.y;
+  const frames = listFrames(after);
+  const gone = ids.flatMap(id => {
+    const [old, next] = [was!.get(id), now!.get(id)];
+    // An arrow follows its shapes, and a label its shape.
+    if (!old?.frameId || !next || ['arrow', 'line', 'frame'].includes(next.type) || (next.type === 'text' && next.containerId)) return [];
+    const [from, to] = [was!.get(old.frameId), now!.get(old.frameId)];
+    const frame = frames.find(f => f.id === old.frameId);
+    return from && to && frame && touches(old, from) && !touches(next, to) ? [{ id, frame }] : [];
+  });
+  if (!gone.length) return undefined;
+  const { frame } = gone[0]!;
+  const these = gone.filter(g => g.frame.id === frame.id).map(g => g.id);
+  return `${these.join(', ')} ${these.length > 1 ? 'are' : 'is'} now far outside the frame "${frame.name}", which clips what lies outside it. x and y are canvas coordinates unless "frame" is passed (this frame's top-left corner is at x ${Math.round(frame.x)}, y ${Math.round(frame.y)}): to place a shape on it, use update_element with frame "${frame.name}" and positions from that corner`;
+}
+
 export const intoFrame = (el: any, { frame }: FrameScope): any =>
   ({ ...fromFrameSpace({ ...el, x: el.x ?? 0, y: el.y ?? 0 }, frame), frameId: frame.id });
 

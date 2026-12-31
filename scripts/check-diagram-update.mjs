@@ -243,6 +243,43 @@ try {
     assert.deepEqual([edge.label, edge.style], ['writes', 'dashed']);
   });
 
+  await check('an arrow is reversed or relabelled in one request, and a change to the removed one goes to its replacement', async () => {
+    await fresh();
+    await tool('update_diagram', { remove: { edges: [{ from: 'api', to: 'db' }] }, add: { edges: [{ from: 'db', to: 'api' }] }, change: { edges: [{ from: 'api', to: 'db', label: 'rows' }] } });
+    const between = (await tool('extract_diagram', {})).edges.filter(e => [e.from, e.to].sort().join() === 'api,db');
+    assert.deepEqual(between.map(e => [e.from, e.to, e.label]), [['db', 'api', 'rows']]);
+  });
+
+  await check('a new node put in change is pointed to add, and a clash of ids says which frame holds it', async () => {
+    await clear();
+    await tool('add_frame', { name: 'First', width: 900, height: 500 });
+    await tool('add_frame', { name: 'Second', width: 900, height: 500 });
+    await tool('layout_diagram', { nodes: [{ id: 'deny', label: 'Denied' }], frame: 'First' });
+    await tool('layout_diagram', { nodes: [{ id: 'one', label: 'One' }], frame: 'Second' });
+    await assert.rejects(tool('update_diagram', { frame: 'Second', add: { nodes: [{ id: 'deny' }] } }), /already used on the canvas \("Denied", on the frame "First"\); ids are canvas-wide: pick another id/);
+    await assert.rejects(tool('update_diagram', { add: { nodes: [{ id: 'deny' }] } }), /use change to rename it, or pick another id/);
+    await assert.rejects(tool('update_diagram', { change: { nodes: [{ node: 'check', description: 'x' }] } }), /no node "check".*belongs in add\.nodes/);
+  });
+
+  await check('a long terminator label is wrapped into a rounder oval, and read back as given', async () => {
+    const long = 'DENY — no merge right in role';
+    await clear();
+    await tool('layout_diagram', { nodes: [{ id: 's', kind: 'terminator', label: 'Request received' }, { id: 'no', kind: 'terminator', label: long }], edges: [{ from: 's', to: 'no' }] });
+    const shape = async id => (await scene()).find(e => e.id === id);
+    const [short, oval] = [await shape('s'), await shape('no')];
+    assert.equal(short.height, 60, 'a short label stays on one line');
+    assert.ok(oval.width / oval.height < 3.5, `${oval.width}x${oval.height}`);
+    const label = async id => (await tool('extract_diagram', {})).nodes.find(n => n.id === id).label;
+    assert.equal(await label('no'), long);
+    assert.deepEqual((await tool('check_layout', {})).issues, []);
+    const renamed = 'ALLOW — the role holds the merge right';
+    await tool('update_diagram', { change: { nodes: [{ node: 's', label: renamed }] } });
+    const grown = await shape('s');
+    assert.ok(grown.width / grown.height < 3.5, `${grown.width}x${grown.height}`);
+    assert.equal(await label('s'), renamed);
+    assert.deepEqual((await tool('check_layout', {})).issues, []);
+  });
+
   await check('a node put in a group with nothing to connect to goes inside the group, which keeps its size when there is room', async () => {
     await fresh();
     const zone = (await scene()).find(e => e.customData?.intent?.group);

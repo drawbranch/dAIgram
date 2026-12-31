@@ -50,7 +50,7 @@ import { diffAgainstCanvas, drawDiagram, extractFromCanvas, importMermaid } from
 import { updateDiagram } from './diagram-update-ops.js';
 import { createContainer } from './container-ops.js';
 import { addFrameAround, cloneElements, fitToText, sceneSummary, deleteElements, moveElements, moveElementsToFrame, reorderElements } from './bulk-ops.js';
-import { addFrame, assertOnFrame, describeFrameScene, frameScope, growFrame, intoFrame, listFrameSummaries, reorderFrame } from './frame-ops.js';
+import { addFrame, assertOnFrame, describeFrameScene, frameScope, growFrame, intoFrame, listFrameSummaries, reorderFrame, strayWarning } from './frame-ops.js';
 import { describeComments, resolveComments } from './comment-ops.js';
 import { fromFrameSpace, toFrameSpace } from './frames.js';
 import { exportToExcalidrawUrl } from './share-url.js';
@@ -216,6 +216,8 @@ export async function callExcalidrawTool(
           assertOnFrame(existing, scope.frame);
         }
         const excalidrawElement = prepareElementUpdate(id, scope ? fromFrameSpace(updates, scope.frame) : updates, existing?.type);
+        // Only a change of place or size can take a shape off its frame; with `frame` the frame grows to hold it.
+        const before = !scope && existing?.frameId && [updates.x, updates.y, updates.width, updates.height].some(v => v !== undefined) ? await getElements() : undefined;
 
         // Update element directly on HTTP server (no local storage)
         const canvasElement = await updateElementOnCanvas(excalidrawElement);
@@ -231,11 +233,12 @@ export async function callExcalidrawTool(
         
         const frameGrew = scope ? await growFrame(scope, [canvasElement]) : undefined;
         const shown = compactElement(scope ? toFrameSpace(canvasElement, scope.frame) : canvasElement);
+        const warning = before && strayWarning(before, await getElements(), [id]);
 
         return {
           content: [{ 
             type: 'text', 
-            text: `Element updated successfully!\n\n${JSON.stringify(frameGrew ? { frameGrew, element: shown } : shown, null, 2)}\n\n✅ Synced to canvas` 
+            text: `Element updated successfully!\n\n${JSON.stringify(warning ? { warning, element: shown } : frameGrew ? { frameGrew, element: shown } : shown, null, 2)}\n\n✅ Synced to canvas` 
           }]
         };
       }
@@ -638,8 +641,10 @@ export async function callExcalidrawTool(
       }
       case 'move_elements': {
         const { ids, dx, dy } = z.object({ ids: z.array(z.string()).min(1), dx: z.number().finite().default(0), dy: z.number().finite().default(0) }).parse(args);
+        const before = await getElements();
         const moved = await moveElements(ids, dx, dy);
-        return json({ success: true, moved: moved.length, ids: moved });
+        const warning = strayWarning(before, await getElements(), moved);
+        return json({ success: true, moved: moved.length, ids: moved, ...(warning ? { warning } : {}) });
       }
       case 'check_layout': {
         const { frame } = z.object({ frame: z.string().optional() }).parse(args ?? {});

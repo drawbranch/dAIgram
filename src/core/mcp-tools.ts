@@ -112,7 +112,7 @@ const allTools: Tool[] = [
   },
   {
     name: 'update_element',
-    description: 'Update an existing Excalidraw element',
+    description: 'Update an existing Excalidraw element. x and y are canvas coordinates, also for a shape on a frame, unless frame is passed.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -162,7 +162,7 @@ const allTools: Tool[] = [
   },
   {
     name: 'move_elements',
-    description: 'Move elements by dx, dy (canvas coordinates) together with their labels and groups (all of an outer group, as selecting one does). An arrow joined to a moved shape follows it; an arrow not joined to anything is moved too.',
+    description: 'Move elements by dx, dy (distances, not positions) together with their labels and groups (all of an outer group, as selecting one does). An arrow joined to a moved shape follows it; an arrow not joined to anything is moved too.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -223,7 +223,7 @@ const allTools: Tool[] = [
   },
   {
     name: 'update_diagram',
-    description: 'Change the diagram that is already on the canvas by saying what you want, without choosing any coordinates: add nodes and arrows, rename a node, recolour it, set the columns of a table, change an arrow\'s label or line, remove nodes or arrows. Other shapes do not move, except that what a table that grows would cover moves down or to the right to make room. A new node is placed beside the node it connects to, in the direction the diagram flows, in the nearest free spot, and inside the group of the node it connects to (or the group you name); its arrows are routed round the other shapes. Nodes are named by id or by their label. Removal needs an explicit "remove", and what is removed is saved in a snapshot first (restore_snapshot undoes it). On a frame, a new arrow may also join a node on the frame to a node on another frame; that arrow is left out of both frames. The new shapes are selected on the open canvas. Use dryRun to see what it would do. To draw a whole new diagram use layout_diagram; to compare the canvas with a definition use diff_diagram. On a mind map a new node grows outward from its parent in the branch\'s colour, joined by a straight line, and a dashed edge draws it as planned.',
+    description: 'Change the diagram that is already on the canvas by saying what you want, without choosing any coordinates: add nodes and arrows, rename a node, recolour it, set the columns of a table, change an arrow\'s label or line, remove nodes or arrows. Other shapes do not move, except that what a table that grows would cover moves down or to the right to make room. A new node is placed beside the node it connects to, in the direction the diagram flows, in the nearest free spot, and inside the group of the node it connects to (or the group you name); its arrows are routed round the other shapes. Nodes are named by id or by their label. Removal needs an explicit "remove" (an arrow can be removed and added again, reversed or relabelled, in the same request), new nodes go only in "add", node ids are canvas-wide, and what is removed is saved in a snapshot first (restore_snapshot undoes it). On a frame, a new arrow may also join a node on the frame to a node on another frame; that arrow is left out of both frames. The new shapes are selected on the open canvas. Use dryRun to see what it would do. To draw a whole new diagram use layout_diagram; to compare the canvas with a definition use diff_diagram. On a mind map a new node grows outward from its parent in the branch\'s colour, joined by a straight line, and a dashed edge draws it as planned.',
     inputSchema: {
       type: 'object',
       properties: {
