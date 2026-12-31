@@ -7,7 +7,7 @@ import { deleteElements, fitToText } from './bulk-ops.js';
 import { CardinalitySchema, COLUMN_REFS, DiagramArgs, MAX_DESCRIPTION, MAX_ROWS, RowSchema } from './diagram-ops.js';
 import { EvidenceSchema, type Evidence } from './evidence.js';
 import { placeable } from './input-checks.js';
-import { buildNode, edgeHeads, wrapDecision, COLOR_NAMES, PALETTE, RELATIONS, rowId } from './diagram-layout.js';
+import { buildNode, edgeHeads, wrapDecision, wrapTerminator, COLOR_NAMES, PALETTE, RELATIONS, rowId } from './diagram-layout.js';
 import { linkTargets, linkTo, norm, resolveLink } from './links.js';
 import { planRows, shiftTable, type TablePlan } from './diagram-table.js';
 import { isShapeKind } from './shapes.js';
@@ -18,6 +18,7 @@ import { centreIn, crowding, findNode, meets, placeInLane, GROUP_PAD, inside, me
 import type { Anchor, Box } from './diagram-update.js';
 import { around, isContainer, makeRoom, type Shift } from './diagram-room.js';
 import { frameScope, growFrame } from './frame-ops.js';
+import { frameToFit, listFrames, overlappingFrames } from './frames.js';
 import { asMapNode, asPlanned, branchColor, placeOutward } from './mindmap-layout.js';
 import { arrowEnds, fittedSize, pathOf } from './layout-check.js';
 import { prepareElement, prepareElementUpdate } from './normalize.js';
@@ -72,6 +73,10 @@ function findEdge(canvas: ExtractedDiagram, from: ExtractedNode, to: ExtractedNo
 interface End { id: string; fresh: boolean; node?: ExtractedNode; outside?: boolean }
 interface Placed { box: Box; group?: string; sized: Sized }
 
+// The shapes whose label is wrapped here, to keep them a sensible shape, with how each is wrapped.
+const wrapperOf = (target: ServerElement, node: ExtractedNode): typeof wrapDecision | undefined =>
+  target.type === 'diamond' ? wrapDecision : target.type === 'ellipse' && node.kind === 'terminator' ? wrapTerminator : undefined;
+
 /**
  * Changes the diagram on the canvas by what is asked: nodes and arrows added, a label or colour or line changed, nodes and
  * arrows removed, a table's rows set. Other shapes do not move, but for what a table that grows would cover; a new node
@@ -110,11 +115,13 @@ export async function updateDiagram(args: unknown) {
     removedArrows.add(found.element);
   }
 
-  const live = (ref: string): ExtractedNode => {
-    const node = findNode(canvas, ref);
+  const live = (ref: string, hint?: string): ExtractedNode => {
+    const node = findNode(canvas, ref, hint);
     if (removedNodes.has(node.id)) throw new Error(`${named(node)} is being removed in the same request`);
     return node;
   };
+  // A node asked to be changed that is not there is most likely a new one put in the wrong block.
+  const changing = (ref: string): ExtractedNode => live(ref, mentions(whole, ref) ? undefined : '. A node that is not on the canvas yet belongs in add.nodes, with its label, colour and description there, not in change');
   const labelChanges: Array<{ node: ExtractedNode; label: string }> = [];
   const colourChanges: Array<{ node: ExtractedNode; color: ColorName }> = [];
   const linkChanges: Array<{ node: ExtractedNode; link: string | null }> = [];
@@ -130,7 +137,7 @@ export async function updateDiagram(args: unknown) {
     return id;
   };
   for (const edit of change?.nodes ?? []) {
-    const node = live(edit.node);
+    const node = changing(edit.node);
     if (edit.label !== undefined && edit.label !== node.label) { labelChanges.push({ node, label: edit.label }); summary.push(`Renamed ${named(node)} to "${edit.label}"`); }
     if (edit.color) { colourChanges.push({ node, color: edit.color }); summary.push(`Made ${named(node)} ${edit.color}`); }
     if (edit.evidence) { dataChanges.push({ element: node.element, evidence: edit.evidence }); summary.push(`Set the evidence of ${named(node)}`); }
@@ -169,11 +176,29 @@ export async function updateDiagram(args: unknown) {
     ].filter(Boolean).join('; ');
     summary.push(`Set the columns of ${named(node)}${said ? `: ${said}` : ''}`);
   }
+  const replaced = new Set<object>();
   const edgeChanges: Array<{ edge: ExtractedEdge; label?: string; style?: 'solid' | 'dashed' | 'dotted' }> = [];
   for (const edit of change?.edges ?? []) {
-    const [from, to] = [live(edit.from), live(edit.to)];
-    const edge = findEdge(canvas, from, to, edit.current);
-    if (removedArrows.has(edge.element)) throw new Error(`The arrow ${named(from)} → ${named(to)} is being removed in the same request`);
+    const [from, to] = [changing(edit.from), changing(edit.to)];
+    const picked = (e: ExtractedEdge): boolean => e.from === from.id && e.to === to.id && (edit.current === undefined || norm(e.label) === norm(edit.current));
+    const kept = { ...canvas, edges: canvas.edges.filter(e => !removedArrows.has(e.element)) };
+    if (!kept.edges.some(picked) && canvas.edges.some(picked)) {
+      // Removed and added again in one request: the change is meant for the new arrow.
+      const is = (ref: string, node: ExtractedNode): boolean => ref === node.id || norm(ref) === norm(node.label);
+      const added = add?.edges ?? [];
+      const forward = added.filter(e => is(e.from, from) && is(e.to, to));
+      const between = forward.length ? forward : added.filter(e => is(e.from, to) && is(e.to, from));
+      // Of several, only the one that keeps the old label says it is the replacement.
+      const alike = between.length > 1 && edit.current !== undefined ? between.filter(e => norm(e.label) === norm(edit.current)) : between;
+      const [next] = alike;
+      if (between.length && (alike.length !== 1 || replaced.has(next!))) throw new Error(`Which new arrow from ${named(from)} to ${named(to)} takes the change is not clear: leave it out of change and give its label, style and evidence in add.edges`);
+      if (!next) throw new Error(`The arrow ${named(from)} → ${named(to)} is being removed in the same request: leave it out of change, or give the arrow that replaces it in add.edges`);
+      const { label, style, evidence } = edit;
+      replaced.add(next);
+      Object.assign(next, { ...(label ? { label } : {}), ...(style ? { style } : {}), ...(evidence ? { evidence } : {}) });
+      continue;
+    }
+    const edge = findEdge(kept, from, to, edit.current);
     edgeChanges.push({ edge, label: edit.label, style: edit.style });
     if (edit.evidence) dataChanges.push({ element: edge.element, evidence: edit.evidence });
     summary.push(`Changed the arrow ${named(from)} → ${named(to)}${edit.label ? ` to say "${edit.label}"` : ''}${edit.style ? ` (${edit.style})` : ''}${edit.evidence ? ', with its evidence' : ''}`);
@@ -223,7 +248,15 @@ export async function updateDiagram(args: unknown) {
   for (const node of newNodes) {
     if (built.has(node.id)) throw new Error(`The id "${node.id}" is given to two new nodes`);
     const exists = canvas.nodes.find(n => n.id === node.id)?.label ?? (takenIds.has(node.id) ? node.id : undefined);
-    if (exists !== undefined) throw new Error(`The id "${node.id}" is already used on the canvas ("${exists}"): use change to rename it, or pick another id`);
+    if (exists !== undefined) {
+      const holder = byElement.get(canvas.nodes.find(n => n.id === node.id)?.element ?? node.id);
+      // A part of a card added by this same request has the id, so nothing on the canvas holds it.
+      if (!holder) throw new Error(`The id "${node.id}" is given to two new nodes (one of them is a part of the other's card)`);
+      const frame = listFrames(all).find(f => f.id === holder.frameId);
+      const label = whole.nodes.find(n => n.element === holder.id)?.label || exists;
+      const elsewhere = !!scope && holder.id !== scope.frame.id && holder.frameId !== scope.frame.id;
+      throw new Error(`The id "${node.id}" is already used on the canvas ("${label}"${frame ? `, on the frame "${frame.name}"` : ''}); ids are canvas-wide: ${elsewhere ? '' : 'use change to rename it, or '}pick another id`);
+    }
     const { group: _group, ...spec } = node;
     const plain = buildNode({ ...spec, ...(colors.has(node.id) ? { color: colors.get(node.id)! } : {}) }, takenIds);
     const sized: Sized = !mapped.has(node.id) ? plain : {
@@ -322,11 +355,12 @@ export async function updateDiagram(args: unknown) {
     const target = byElement.get(node.element)!;
     const fontSize = Number(all.find(e => e.type === 'text' && e.containerId === target.id)?.fontSize ?? target.fontSize ?? (target as { label?: { fontSize?: number } }).label?.fontSize ?? 20);
     const text = node.kind === 'step' && node.number !== undefined ? `${node.number}. ${label}` : label;
-    const wanted = target.type === 'diamond' ? wrapDecision(label, fontSize) : fittedSize({ ...target, text: undefined, fontSize, label: { text } } as ServerElement);
+    const wrap = wrapperOf(target, node);
+    const wanted = wrap ? wrap(label, fontSize) : fittedSize({ ...target, text: undefined, fontSize, label: { text } } as ServerElement);
     const [width, height] = [Math.max(target.width ?? 0, wanted?.width ?? 0), Math.max(target.height ?? 0, wanted?.height ?? 0)];
     if (width <= (target.width ?? 0) && height <= (target.height ?? 0)) continue;
-    // A diamond grows to both sides, another shape to the right.
-    const x = target.type === 'diamond' ? target.x - (width - (target.width ?? 0)) / 2 : target.x;
+    // A diamond or a terminator grows to both sides, another shape to the right.
+    const x = wrap ? target.x - (width - (target.width ?? 0)) / 2 : target.x;
     const lane = zones.get(group.element)!;
     if (x < lane.x || x + width > lane.x + lane.width || target.y + height > lane.y + lane.height - LANE_MARGIN) {
       throw new Error(`With the label "${label}", ${named(node)} would not fit its lane: use a shorter label, or draw the swimlane again with layout_diagram`);
@@ -438,6 +472,14 @@ export async function updateDiagram(args: unknown) {
     const others = [...shapesOn.filter(e => (e.frameId ?? null) === frame).map(boxOf), ...[...placed.values()].map(p => p.box)];
     return others.every(shape => centreIn(shape, zones.get(id)!) || !centreIn(shape, next));
   });
+  // The frames a node must not be put over, nor the frame stretched over: those it does not already overlap.
+  const others = scope ? scope.frames.filter(f => f.id !== scope.frame.id && !overlappingFrames(scope.frame, [f], scope.frame.id).length) : [];
+  const stretchedOver = (boxes: Box[]): string[] => {
+    const grown = scope && frameToFit(scope.frame, boxes.map(box => ({ type: 'rectangle', ...box }) as ServerElement));
+    return grown ? overlappingFrames(grown, others, scope!.frame.id) : [];
+  };
+  // A frame clips what is above or left of its corner.
+  const offCorner = (box: Box): boolean => !!scope && (box.x < scope.frame.x || box.y < scope.frame.y);
   const boxOfEnd = (end: End): Box | undefined => (end.fresh ? placed.get(end.id)?.box : boxOf(byElement.get(end.node!.element)!));
   // A node inside nested groups belongs to the innermost, the smallest.
   const groupOfEnd = (end: End): string | undefined => end.fresh
@@ -461,7 +503,7 @@ export async function updateDiagram(args: unknown) {
     const sized = built.get(node.id)!;
     const taken = [...obstacles, ...[...placed.values()].map(p => p.box)];
     const place = (extra: { within?: Box; accept?: (box: Box) => boolean }): Box => ({
-      ...placeNode(sized, { anchors: anchors.map(a => a.anchor), direction: canvas.direction, obstacles: taken, ...extra, ...(scope ? { frame: { x: scope.frame.x, y: scope.frame.y, width: scope.frame.width, height: scope.frame.height } } : {}) }),
+      ...placeNode(sized, { anchors: anchors.map(a => a.anchor), direction: canvas.direction, obstacles: taken, ...extra, accept: at => !offCorner(at) && !stretchedOver([...[...placed.values()].map(p => p.box), at]).length && (extra.accept?.(at) ?? true), ...(scope ? { frame: { x: scope.frame.x, y: scope.frame.y, width: scope.frame.width, height: scope.frame.height } } : {}) }),
       width: sized.width, height: sized.height
     });
     const parent = mapped.has(node.id) ? anchors.find(a => a.anchor.after)?.anchor.box : undefined;
@@ -501,6 +543,10 @@ export async function updateDiagram(args: unknown) {
     }
   }
 
+  const boxes = [...placed.values()].map(p => p.box);
+  const covered = stretchedOver(boxes);
+  if (covered.length || boxes.some(offCorner)) throw new Error(`Nothing was changed: there is no room for these nodes on frame "${scope!.frame.name}"${covered.length ? ` without stretching it over ${covered.map(n => `"${n}"`).join(', ')}` : ' below and right of its corner'}. update_diagram cannot make a frame: to draw them as a diagram of their own, make one with add_frame and use layout_diagram on it`);
+
   if (dryRun) return { success: true, dryRun: true, summary, ...(warnings.length ? { warnings } : {}) };
 
   // Writes: what is removed is saved first, then removed, changed and added.
@@ -514,13 +560,13 @@ export async function updateDiagram(args: unknown) {
     await updateElementStrict(bound ? { id: bound.id, text, originalText: text } as never : prepareElementUpdate(target.id, { text }, target.type) as never);
   };
   const fit: string[] = [];
-  const resizedDecisions: ServerElement[] = [];
-  // A decision is wrapped and sized as layout_diagram does it, in one update: left to the text alone, the diamond would only grow taller.
-  const redrawDecision = async (target: ServerElement, label: string): Promise<void> => {
+  const resizedWrapped: ServerElement[] = [];
+  // A decision or terminator is wrapped and sized as layout_diagram does it, in one update: left to the text alone, it would only grow one way.
+  const redrawWrapped = async (target: ServerElement, label: string, wrap: typeof wrapDecision): Promise<void> => {
     const bound = boundText.get(target.id);
     // A shape with no font size of its own is drawn at the editor's 20.
     const drawnAt = bound?.fontSize ?? target.fontSize ?? (target as { label?: { fontSize?: number } }).label?.fontSize ?? 20;
-    const { text, width, height } = wrapDecision(label, Number(drawnAt));
+    const { text, width, height } = wrap(label, Number(drawnAt));
     const { label: _was, ...intent } = (target.customData?.intent ?? {}) as Record<string, string>;
     const size = { width: Math.max(target.width ?? 0, width), height: Math.max(target.height ?? 0, height) };
     // It grows to both sides, so the arrows above and below stay straight; on a frame, not past the frame's left edge.
@@ -533,7 +579,7 @@ export async function updateDiagram(args: unknown) {
     if (size.width !== target.width || size.height !== target.height) {
       const [before, after] = [boxOf(target), { x, y: target.y, ...size }];
       if (solid.some(o => o.id !== target.id && meets(after, boxOf(o)) && !meets(before, boxOf(o)))) warnings.push(`"${label}" is bigger now and is up against another shape`);
-      resizedDecisions.push({ ...target, x, ...size });
+      resizedWrapped.push({ ...target, x, ...size });
     }
     // Later changes in this request write customData from this copy.
     target.customData = customData;
@@ -547,7 +593,8 @@ export async function updateDiagram(args: unknown) {
   for (const { node, label } of labelChanges) {
     if (node.labelElement) { await updateElementStrict({ id: node.labelElement, text: label, originalText: label } as never); continue; }
     const target = byElement.get(node.parts ? node.parts.header ?? node.element : node.element)!;
-    if (target.type === 'diamond') { await redrawDecision(target, label); continue; }
+    const wrap = wrapperOf(target, node);
+    if (wrap) { await redrawWrapped(target, label, wrap); continue; }
     await retext(target, node.kind === 'step' && node.number !== undefined ? `${node.number}. ${label}` : label);
     if (!node.parts) fit.push(target.id);
   }
@@ -643,7 +690,7 @@ export async function updateDiagram(args: unknown) {
     const container = byElement.get(id)!;
     if (container.frameId) holds(container.frameId, { ...container, ...size });
   }
-  for (const diamond of resizedDecisions) if (diamond.frameId) holds(diamond.frameId, diamond);
+  for (const shape of resizedWrapped) if (shape.frameId) holds(shape.frameId, shape);
   let frameGrew;
   for (const [frameId, held] of inFrame) frameGrew = await growFrame(scope?.frame.id === frameId ? scope : await frameScope(frameId), held) ?? frameGrew;
 

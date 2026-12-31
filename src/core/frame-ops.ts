@@ -23,12 +23,52 @@ export async function frameScope(ref: string): Promise<FrameScope> {
   return { frame: findFrame(frames, ref), frames };
 }
 
+/**
+ * A caller that names the frame element and also passes that frame means the frame itself. It may be read and resized so; a
+ * position could be meant either way, and moving a frame leaves its contents behind, so anything else is refused.
+ */
+export function ownFrame(id: string, scope: FrameScope | undefined, updates: object = {}): { scope: FrameScope | undefined; note?: string } {
+  if (!scope || scope.frame.id !== id) return { scope };
+  const other = Object.keys(updates).find(key => !['width', 'height'].includes(key));
+  if (other) throw new Error(`${id} is the frame "${scope.frame.name}" itself: with "frame" only its width and height can be changed, not "${other}". Leave out "frame" to change that; x and y are then canvas coordinates, and what is on the frame does not move with it`);
+  return { scope: undefined, note: `${id} is the frame "${scope.frame.name}" itself, so "frame" was ignored: its x and y are canvas coordinates` };
+}
+
+/** The note on a resized frame, with the frames it now overlaps. */
+export function resizedNote(note: string, frames: readonly Frame[], frame: ServerElement): string {
+  const covered = overlappingFrames({ x: frame.x, y: frame.y, width: frame.width ?? 0, height: frame.height ?? 0 }, frames, frame.id);
+  return covered.length ? `${note}. It now overlaps ${covered.map(n => `"${n}"`).join(', ')}` : note;
+}
+
 export function assertOnFrame(element: ServerElement, frame: Frame): void {
   if (element.frameId !== frame.id) {
     throw new Error(element.id === frame.id
       ? `${element.id} is the frame "${frame.name}" itself; it is positioned in canvas coordinates, so leave out the frame option (the frame itself can be resized or moved with update_element without it)`
       : `Element ${element.id} is not on frame "${frame.name}"`);
   }
+}
+
+/**
+ * What to tell a caller whose positions took shapes off their frame: most often frame coordinates sent as canvas ones.
+ * `before` is the scene as it was, `after` as it is now.
+ */
+export function strayWarning(before: readonly ServerElement[], after: readonly ServerElement[], ids: readonly string[]): string | undefined {
+  const [was, now] = [before, after].map(scene => new Map(scene.map(e => [e.id, e])));
+  const touches = (e: ServerElement, f: ServerElement): boolean =>
+    e.x <= f.x + (f.width ?? 0) && e.x + (e.width ?? 0) >= f.x && e.y <= f.y + (f.height ?? 0) && e.y + (e.height ?? 0) >= f.y;
+  const frames = listFrames(after);
+  const gone = ids.flatMap(id => {
+    const [old, next] = [was!.get(id), now!.get(id)];
+    // An arrow follows its shapes, and a label its shape.
+    if (!old?.frameId || !next || next.frameId !== old.frameId || ['arrow', 'line', 'frame'].includes(next.type) || (next.type === 'text' && next.containerId)) return [];
+    const [from, to] = [was!.get(old.frameId), now!.get(old.frameId)];
+    const frame = frames.find(f => f.id === old.frameId);
+    return from && to && frame && touches(old, from) && !touches(next, to) ? [{ id, frame }] : [];
+  });
+  if (!gone.length) return undefined;
+  const { frame } = gone[0]!;
+  const these = gone.filter(g => g.frame.id === frame.id).map(g => g.id);
+  return `${these.join(', ')} ${these.length > 1 ? 'are' : 'is'} now outside the frame "${frame.name}", which clips what lies outside it. x and y are canvas coordinates unless "frame" is passed (this frame's top-left corner is at x ${Math.round(frame.x)}, y ${Math.round(frame.y)}): to place a shape on it, use update_element with frame "${frame.name}" and positions from that corner`;
 }
 
 export const intoFrame = (el: any, { frame }: FrameScope): any =>

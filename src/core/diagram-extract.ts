@@ -1,5 +1,5 @@
 import type { ServerElement } from '../types.js';
-import { CARDINALITIES, isCard, wrapDecision } from './diagram-layout.js';
+import { CARDINALITIES, isCard, wrapDecision, wrapTerminator } from './diagram-layout.js';
 import type { Cardinality, EdgeCardinality, Relation } from './diagram-layout.js';
 import { LEFT_SYMBOL, RIGHT_SYMBOL } from './mermaid-er.js';
 import { arrowEnds } from './layout-check.js';
@@ -113,7 +113,7 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
   const textOf = (element: Loose): string => {
     const text = String(typed(boundText.get(element.id)) ?? element.label?.text ?? element.text ?? '').trim();
     const given = intentOf(element).label;
-    return given && text === wrapDecision(given).text ? given : text;
+    return given && text === (element.type === 'ellipse' ? wrapTerminator : wrapDecision)(given).text ? given : text;
   };
   const frameNames = new Map(elements.filter(e => e.type === 'frame').map(e => [e.id, String(e.name ?? '')]));
 

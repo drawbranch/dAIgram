@@ -77,9 +77,18 @@ export function placeNode(
 ): { x: number; y: number } {
   const { anchors, direction, obstacles, within, frame, accept = () => true } = options;
   const free = (box: Box): boolean => clear(box, obstacles) && accept(box);
+  // Where nothing fits beside a shape: on a frame, under what it holds, not past the far side of the whole canvas.
+  const elsewhere = (): { x: number; y: number } => {
+    if (!frame) return rightOfAll(size, obstacles);
+    const held = obstacles.filter(o => centreIn(o, frame));
+    if (!held.length) return { x: frame.x + GROUP_PAD, y: frame.y + ZONE_TITLE };
+    const [x0, y0] = [Math.min(...held.map(o => o.x)), Math.min(...held.map(o => o.y))];
+    const content = { x: x0, y: y0, width: Math.max(...held.map(o => o.x + o.width)) - x0, height: Math.max(...held.map(o => o.y + o.height)) - y0 };
+    return besideZone(size, content, free) ?? { x: content.x, y: content.y + content.height + GAP };
+  };
   // The source of an arrow into the new node leads: the node goes after it.
   const lead = anchors.find(a => a.after) ?? anchors[0];
-  if (!lead) return (within && (insideZone(size, within, free) || besideZone(size, within, free))) || rightOfAll(size, obstacles);
+  if (!lead) return (within && (insideZone(size, within, free) || besideZone(size, within, free))) || (frame && insideZone(size, frame, free)) || elsewhere();
 
   const down = direction === 'down';
   const [alongSize, acrossSize] = down ? [size.height, size.width] : [size.width, size.height];
@@ -95,11 +104,10 @@ export function placeNode(
   };
   const sidesInOrder = [0, ...Array.from({ length: SIDEWAYS }, (_, i) => [i + 1, -(i + 1)]).flat()];
   // A frame clips what is above or left of its corner, which is the origin of its coordinates and does not move: inside it,
-  // with room on the anchor's other side too, then anywhere below and right of that corner (the frame grows), and only then free.
+  // with room on the anchor's other side too, then anywhere below and right of that corner (the frame grows). Off a frame, free.
   const tiers: Array<[Box | undefined, number[]]> = [
     ...(within ? [[within, [sign]] as [Box, number[]]] : []),
-    ...(frame ? [[frame, [sign, -sign]] as [Box, number[]], [{ ...frame, width: Infinity, height: Infinity }, [sign, -sign]] as [Box, number[]]] : []),
-    [undefined, [sign]]
+    ...(frame ? [[frame, [sign, -sign]], [{ ...frame, width: Infinity, height: Infinity }, [sign, -sign]]] as Array<[Box, number[]]> : [[undefined, [sign]] as [undefined, number[]]])
   ];
   for (const [limit, signs] of tiers) {
     for (const direction of signs) {
@@ -111,7 +119,7 @@ export function placeNode(
       }
     }
   }
-  return (within && besideZone(size, within, free)) || rightOfAll(size, obstacles);
+  return (within && besideZone(size, within, free)) || elsewhere();
 }
 
 export const GANTT_UNSUPPORTED = 'update_diagram does not change Gantt charts: draw it again with layout_diagram (type "gantt"), or drag and resize the bars';
@@ -128,7 +136,7 @@ export function placeInLane(size: { width: number; height: number }, lane: Box, 
 export const SEQUENCE_UNSUPPORTED = 'update_diagram does not change sequence diagrams yet: draw it again with layout_diagram (type "sequence"), or edit the shapes with the element tools';
 
 /** A node of the canvas by its id, or by its label when only one has it. A miss says what is there. */
-export function findNode(canvas: ExtractedDiagram, ref: string): ExtractedNode {
+export function findNode(canvas: ExtractedDiagram, ref: string, hint = ''): ExtractedNode {
   const byLabel = canvas.nodes.filter(node => norm(node.label) === norm(ref));
   const found = canvas.nodes.find(node => node.id === ref) ?? (byLabel.length === 1 ? byLabel[0] : undefined);
   if (found) {
@@ -139,7 +147,7 @@ export function findNode(canvas: ExtractedDiagram, ref: string): ExtractedNode {
   }
   const list = (nodes: readonly ExtractedNode[]): string => nodes.slice(0, 12).map(node => `${node.id} ("${node.label}")`).join(', ');
   if (byLabel.length > 1) throw new Error(`"${ref}" is more than one node: ${list(byLabel)}. Use the id.`);
-  throw new Error(`There is no node "${ref}" on the canvas. It has: ${list(canvas.nodes)}${canvas.nodes.length > 12 ? ', …' : ''}`);
+  throw new Error(`There is no node "${ref}" on the canvas. It has: ${list(canvas.nodes)}${canvas.nodes.length > 12 ? ', …' : ''}${hint}`);
 }
 
 /** Whether a node is named by `ref`, by its id or its label (findNode then says which, or that it is more than one). */

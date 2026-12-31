@@ -50,7 +50,7 @@ import { diffAgainstCanvas, drawDiagram, extractFromCanvas, importMermaid } from
 import { updateDiagram } from './diagram-update-ops.js';
 import { createContainer } from './container-ops.js';
 import { addFrameAround, cloneElements, fitToText, sceneSummary, deleteElements, moveElements, moveElementsToFrame, reorderElements } from './bulk-ops.js';
-import { addFrame, assertOnFrame, describeFrameScene, frameScope, growFrame, intoFrame, listFrameSummaries, reorderFrame } from './frame-ops.js';
+import { addFrame, assertOnFrame, describeFrameScene, frameScope, growFrame, intoFrame, listFrameSummaries, reorderFrame, strayWarning, ownFrame, resizedNote } from './frame-ops.js';
 import { describeComments, resolveComments } from './comment-ops.js';
 import { fromFrameSpace, toFrameSpace } from './frames.js';
 import { exportToExcalidrawUrl } from './share-url.js';
@@ -210,12 +210,15 @@ export async function callExcalidrawTool(
         // Fetch the element's actual type so text→label conversion only
         // applies to non-text shapes (update payloads rarely carry `type`)
         const existing = await getElementFromCanvas(id);
-        const scope = frameRef === undefined ? undefined : await frameScope(frameRef);
+        const named = frameRef === undefined ? undefined : await frameScope(frameRef);
+        const { scope, note } = ownFrame(id, named, updates);
         if (scope) {
           if (!existing) throw new Error(`Element ${id} not found`);
           assertOnFrame(existing, scope.frame);
         }
         const excalidrawElement = prepareElementUpdate(id, scope ? fromFrameSpace(updates, scope.frame) : updates, existing?.type);
+        // Only a change of place or size can take a shape off its frame; with `frame` the frame grows to hold it.
+        const before = !scope && existing?.frameId && [updates.x, updates.y, updates.width, updates.height].some(v => v !== undefined) ? await getElements() : undefined;
 
         // Update element directly on HTTP server (no local storage)
         const canvasElement = await updateElementOnCanvas(excalidrawElement);
@@ -231,11 +234,17 @@ export async function callExcalidrawTool(
         
         const frameGrew = scope ? await growFrame(scope, [canvasElement]) : undefined;
         const shown = compactElement(scope ? toFrameSpace(canvasElement, scope.frame) : canvasElement);
+        const warning = before && strayWarning(before, await getElements(), [id]);
+        const said = {
+          ...(note ? { note: resizedNote(note, named!.frames, canvasElement) } : {}),
+          ...(warning ? { warning } : {}),
+          ...(frameGrew ? { frameGrew } : {})
+        };
 
         return {
           content: [{ 
             type: 'text', 
-            text: `Element updated successfully!\n\n${JSON.stringify(frameGrew ? { frameGrew, element: shown } : shown, null, 2)}\n\n✅ Synced to canvas` 
+            text: `Element updated successfully!\n\n${JSON.stringify(Object.keys(said).length ? { ...said, element: shown } : shown, null, 2)}\n\n✅ Synced to canvas` 
           }]
         };
       }
@@ -494,11 +503,11 @@ export async function callExcalidrawTool(
         if (!element) {
           throw new Error(`Element ${id} not found`);
         }
-        const scope = frameRef === undefined ? undefined : await frameScope(frameRef);
+        const { scope, note } = ownFrame(id, frameRef === undefined ? undefined : await frameScope(frameRef));
         if (scope) assertOnFrame(element, scope.frame);
 
         return {
-          content: [{ type: 'text', text: JSON.stringify(scope ? toFrameSpace(element, scope.frame) : element, null, 2) }]
+          content: [{ type: 'text', text: JSON.stringify(scope ? toFrameSpace(element, scope.frame) : note ? { ...element, note } : element, null, 2) }]
         };
       }
 
@@ -638,8 +647,10 @@ export async function callExcalidrawTool(
       }
       case 'move_elements': {
         const { ids, dx, dy } = z.object({ ids: z.array(z.string()).min(1), dx: z.number().finite().default(0), dy: z.number().finite().default(0) }).parse(args);
+        const before = await getElements();
         const moved = await moveElements(ids, dx, dy);
-        return json({ success: true, moved: moved.length, ids: moved });
+        const warning = strayWarning(before, await getElements(), moved);
+        return json({ success: true, moved: moved.length, ids: moved, ...(warning ? { warning } : {}) });
       }
       case 'check_layout': {
         const { frame } = z.object({ frame: z.string().optional() }).parse(args ?? {});

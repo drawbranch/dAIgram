@@ -425,6 +425,21 @@ await check('the toolkit refuses a tool outside its allowlist by itself', async 
   await assert.rejects(createToolkit('Alpha').call('add_frame', { name: 'x' }), /not available/);
 });
 
+await check('a run held to a frame can resize that frame, but not move or rename it', async () => {
+  await reset([{ id: 'fa', type: 'frame', name: 'Alpha', x: 100, y: 0, width: 8000, height: 500 }]);
+  const calls = [{ id: 'fa', width: 900 }, { id: 'fa', x: 0 }, { id: 'fa', name: 'Other' }];
+  const mock = await mockModel('openai', n => (calls[n - 1] ? { tool: { name: 'update_element', input: calls[n - 1] } } : { text: 'ok' }));
+  const out = await cli(['ai', 'ask', 'go', '--frame', 'Alpha'], openaiEnv(mock.url));
+  mock.close();
+  assert.equal(out.code, 0, out.stderr);
+  const results = mock.seen.at(-1).body.messages.filter(m => m.role === 'tool').map(m => m.content);
+  assert.match(results[0], /is the frame \\?"Alpha\\?" itself/);
+  assert.match(results[1], /Only the width and height.*not "x"/);
+  assert.match(results[2], /Only the width and height.*not "name"/);
+  const [frame] = await live();
+  assert.deepEqual([frame.x, frame.width, frame.name], [100, 900, 'Alpha']);
+});
+
 await check('tool calls numbered from 1 are assembled, not split', async () => {
   const mock = await mockModel('openai', n => n === 1
     ? { chunks: [

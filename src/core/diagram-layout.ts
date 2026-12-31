@@ -89,6 +89,8 @@ export const DEFAULT_COLOR: Record<NodeKind, ColorName> = { box: 'blue', decisio
 const FONT = 16;
 const SMALL = 14;
 const MONO = 3;
+// The flattest oval a terminator's label is left on one line in (about 16 characters).
+const MAX_OVAL = 5.5;
 const MAX_JSON_LINES = 40;
 const MONO_EM = 0.6;
 const LINE_EM = 1.25;
@@ -146,6 +148,17 @@ export function wrapDecision(label: string, fontSize = FONT): { text: string; wi
   const off = (lines: string[]): number => Math.abs(size(lines)[0] / size(lines)[1] - 2);
   const typed = linesOf(label);
   const lines = typed.length > 1 ? typed : [1, 2, 3].map(n => wrapWords(label, n)).reduce((best, next) => (off(next) < off(best) ? next : best));
+  const [width, height] = size(lines, fontSize);
+  return { text: lines.join('\n'), width, height };
+}
+
+/** A terminator's label and ellipse: one line while the oval stays reasonably round, else wrapped to about 2.5:1. */
+export function wrapTerminator(label: string, fontSize = FONT): { text: string; width: number; height: number } {
+  const size = (lines: string[], font = FONT): [number, number] => [Math.max(120, Math.ceil(widest(lines) * font * CHAR_EM / 0.55 + 40)), Math.max(60, Math.ceil(lines.length * font * LINE_EM / 0.7 + 20))];
+  const ratio = (lines: string[]): number => size(lines)[0] / size(lines)[1];
+  const typed = linesOf(label);
+  const off = (lines: string[]): number => Math.abs(ratio(lines) - 2.5);
+  const lines = typed.length > 1 || ratio(typed) <= MAX_OVAL ? typed : [2, 3, 4, 5, 6].map(n => wrapWords(label, n)).reduce((best, next) => (off(next) < off(best) ? next : best), typed);
   const [width, height] = size(lines, fontSize);
   return { text: lines.join('\n'), width, height };
 }
@@ -247,8 +260,8 @@ export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Size
     return { width, height, build: (x, y) => [{ id, type: 'diamond', x, y, width, height, text, ...base, ...intent({ id: node.id, kind, ...(text === label ? {} : { label }) }) }] };
   }
   if (kind === 'terminator') {
-    const [width, height] = [Math.max(120, Math.ceil(textW / 0.55 + 40)), Math.max(60, Math.ceil(textH / 0.7 + 20))];
-    return { width, height, build: (x, y) => [{ id, type: 'ellipse', x, y, width, height, text: label, ...base, ...intent({ id: node.id, kind }) }] };
+    const { text, width, height } = wrapTerminator(label);
+    return { width, height, build: (x, y) => [{ id, type: 'ellipse', x, y, width, height, text, ...base, ...intent({ id: node.id, kind, ...(text === label ? {} : { label }) }) }] };
   }
   const [width, height] = [Math.max(120, Math.ceil(textW + 40)), Math.max(60, Math.ceil(textH + 36))];
   const extra = kind === 'note' ? { strokeStyle: 'dashed', fontSize: SMALL } : kind === 'state' ? { roundness: { type: 3 } } : {};
