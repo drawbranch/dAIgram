@@ -11,6 +11,8 @@ import type { DurableStateStatus } from './canvas-persistence.js';
 const MAX_NAME_CHARS = 80;
 const META_FILE = 'canvas.json';
 const CANVASES_DIR = 'canvases';
+const ORDER_FILE = 'order.json';
+const MAX_ORDERED = 10_000;
 const TRASH_DIR = '.trash';
 // The name `discard` gives: the time in it is when the canvas was removed, which the folder's own times do not say.
 const TRASH_ENTRY = /^[a-z0-9-]+-(\d{13})-[0-9a-f]{8}$/;
@@ -28,6 +30,12 @@ export class CanvasError extends Error {
   constructor(readonly status: number, message: string) {
     super(message);
   }
+}
+
+/** The order the list and its folders were put in; what is not named comes after, oldest first. */
+export interface CanvasOrder {
+  canvases: string[];
+  folders: string[];
 }
 
 export interface CanvasSummary {
@@ -53,6 +61,8 @@ const slugify = (name: string): string =>
 // multiple canvases keeps its saved scene where it is. The others live in canvases/<id>.
 export class CanvasRegistry {
   private readonly canvases = new Map<string, Canvas>();
+
+  private unsavedOrder: CanvasOrder = { canvases: [], folders: [] };
 
   constructor(private readonly root: string | null) {}
 
@@ -93,7 +103,52 @@ export class CanvasRegistry {
         if (entry.isDirectory() && isCanvasId(entry.name)) ids.add(entry.name);
       }
     }
-    return [...ids].map(id => this.summary(id)).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    const place = new Map(this.order().canvases.map((id, index) => [id, index]));
+    const at = (id: string): number => place.get(id) ?? place.size;
+    return [...ids].map(id => this.summary(id)).sort((a, b) => at(a.id) - at(b.id) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  }
+
+  order(): CanvasOrder {
+    if (!this.root) return this.unsavedOrder;
+    const names = (value: unknown): string[] => Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+    try {
+      const saved = JSON.parse(readFileSync(join(this.root, ORDER_FILE), 'utf8'));
+      return { canvases: names(saved?.canvases), folders: names(saved?.folders) };
+    } catch {
+      return { canvases: [], folders: [] };
+    }
+  }
+
+  // Either list may be given on its own; the other keeps what it was.
+  reorder(changes: { canvases?: unknown; folders?: unknown }): CanvasOrder {
+    const clean = (value: unknown, what: string, ok: (item: string) => boolean): string[] => {
+      if (!Array.isArray(value) || value.length > MAX_ORDERED || !value.every((v) => typeof v === 'string' && ok(v))) {
+        throw new CanvasError(400, `${what} is a list of ${what === 'canvases' ? 'canvas ids' : 'folder names'}`);
+      }
+      return [...new Set(value as string[])];
+    };
+    if (changes.canvases === undefined && changes.folders === undefined) throw new CanvasError(400, 'canvases or folders is required');
+    const now = this.order();
+    const next = {
+      canvases: changes.canvases === undefined ? now.canvases : clean(changes.canvases, 'canvases', isCanvasId),
+      folders: changes.folders === undefined ? now.folders : clean(changes.folders, 'folders', (name) => name.length > 0 && name.length <= MAX_NAME_CHARS),
+    };
+    if (!this.root) return this.unsavedOrder = next;
+    const temporary = join(this.root, `.tmp-${randomUUID()}.json`);
+    writeFileSync(temporary, JSON.stringify(next), { mode: 0o600 });
+    renameSync(temporary, join(this.root, ORDER_FILE));
+    return next;
+  }
+
+  // A later canvas can be given the same id, and must not take this one's place.
+  private forgetPlace(id: string): void {
+    const { canvases } = this.order();
+    if (!canvases.includes(id)) return;
+    try {
+      this.reorder({ canvases: canvases.filter((other) => other !== id) });
+    } catch (error) {
+      logger.warn(`Could not take "${id}" out of the saved order: ${(error as Error).message}`);
+    }
   }
 
   create(name: unknown): Canvas {
@@ -142,6 +197,7 @@ export class CanvasRegistry {
     if (id === MAIN_CANVAS_ID) throw new CanvasError(400, 'The main canvas cannot be deleted');
     const canvas = this.require(id);
     this.discard(canvas, purge);
+    this.forgetPlace(id);
     return canvas;
   }
 

@@ -19,7 +19,10 @@ async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T>
   return data as T
 }
 
-export const listCanvases = async (): Promise<CanvasInfo[]> => (await call<{ canvases: CanvasInfo[] }>('')).canvases
+/** `folders` is the order the folders were put in; one it does not name has not been moved. */
+export const listWithFolders = (): Promise<{ canvases: CanvasInfo[]; folders?: string[] }> => call('')
+export const listCanvases = async (): Promise<CanvasInfo[]> => (await listWithFolders()).canvases
+export const saveOrder = async (order: { canvases?: string[]; folders?: string[] }): Promise<void> => { await call('', 'PUT', order) }
 export const createCanvas = async (name: string): Promise<CanvasInfo> => (await call<{ canvas: CanvasInfo }>('', 'POST', { name })).canvas
 export const renameCanvas = async (id: string, name: string): Promise<CanvasInfo> => (await call<{ canvas: CanvasInfo }>(`/${id}`, 'PUT', { name })).canvas
 export const moveCanvas = async (id: string, folder: string): Promise<void> => { await call(`/${id}`, 'PUT', { folder }) }
