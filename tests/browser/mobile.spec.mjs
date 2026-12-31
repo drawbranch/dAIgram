@@ -147,3 +147,24 @@ test('More stays on a 320 px screen with a two-digit comment count', async ({ pa
   expect(more.x + more.width).toBeLessThanOrEqual(320);
   for (const id of made) await request.delete(`/api/comments/${id}`);
 });
+
+test.describe('a phone held sideways', () => {
+  test.use({ viewport: { width: 844, height: 390 } });
+
+  test('a card of element actions taller than the screen stays on it and scrolls', async ({ page, request }) => {
+    await request.post('/api/elements/sync', { data: { elements: [{ id: 'box', type: 'rectangle', x: 300, y: 80, width: 160, height: 80, backgroundColor: '#a5d8ff' }] } });
+    await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], name: 'Acme board' } }));
+    await page.route('**/api/nav?canvas=main', route => route.fulfill({ json: { success: true,
+      elements: [{ element: 'box', actions: [1, 2, 3, 4, 5, 6].map(i => ({ label: `Action ${i}`, href: `/a${i}` })) }] } }));
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    const canvas = await page.locator('.excalidraw canvas.interactive').boundingBox();
+    await page.touchscreen.tap(canvas.x + 380, canvas.y + 120);
+    const card = page.getByRole('group', { name: 'Element actions' });
+    await expect(card.getByRole('button', { name: 'Action 6' })).toBeAttached();
+    expect((await card.boundingBox()).y).toBeGreaterThanOrEqual(canvas.y);
+    await card.getByRole('button', { name: 'Add description' }).click({ trial: true });
+    await card.getByRole('button', { name: 'Copy link to this' }).click({ trial: true });
+  });
+});

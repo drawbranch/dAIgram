@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { PanelRow } from './PanelRow'
 
 /** Copies the link that jumps to an element of the open canvas. */
 export function CopyLinkButton({ id }: { id: string }): JSX.Element {
@@ -12,5 +13,5 @@ export function CopyLinkButton({ id }: { id: string }): JSX.Element {
     void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?element=${id}`)
     setCopied(id)
   }
-  return <button className="btn-secondary" onClick={copy} title="Copy a link that jumps to this element">{copied === id ? 'Copied' : 'Copy link to this'}</button>
+  return <PanelRow icon={copied === id ? 'check' : 'link'} onClick={copy} title="Copy a link that jumps to this element">{copied === id ? 'Copied' : 'Copy link to this'}</PanelRow>
 }

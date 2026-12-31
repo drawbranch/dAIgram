@@ -140,7 +140,8 @@ test('a host\'s note, details and actions for a frame are in its panel, and an a
   await page.route('**/api/nav?canvas=main', route => { asked++; return route.fulfill({ json: { success: true, links: [], frames: [
     { frame: 'fr', note, details: [{ label: 'Tracks', value: 'docs/models.md' }, { label: 'Bad' }, ...[2, 3, 4, 5, 6, 7].map(i => ({ label: `L${i}`, value: `v${i}` }))],
       actions: [{ label: 'Elsewhere', href: 'https://evil.example' }, { label: 'Protocol', href: '//evil.example' }, { label: 'Update', href: '/host-update', primary: true },
-        { label: 'History', href: '/host-history' }, { label: 'Three', href: '/3' }, { label: 'Four', href: '/4' }, { label: 'Five', href: '/5' }] },
+        { label: 'History', href: '/host-history', group: 'frame', icon: 'history' }, { label: 'Three', href: '/3', group: 'Sync', icon: 'swap' },
+        { label: 'Four', href: '/4', primary: true, icon: 'nope' }, { label: 'Five', href: '/5', group: 'sync' }, { label: 'Six', href: '/6' }, { label: 'Seven', href: '/7' }] },
     { frame: 'fo', label: 'Old form', href: '/old' },
   ] } }); });
   await page.route('**/host-update**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>host</title><p id="host">updating</p>' }));
@@ -160,8 +161,12 @@ test('a host\'s note, details and actions for a frame are in its panel, and an a
   await open.click();
   await expect(panel(page)).toContainText('Source changed');
   await expect(panel(page).locator('dt')).toHaveText(['Tracks', 'L2', 'L3', 'L4', 'L5', 'L6']);
-  await expect(panel(page).getByRole('button')).toHaveText(['Update', 'History', 'Three', 'Four', ...BUILT_IN]);
-  await expect(panel(page).getByRole('button', { name: 'Update' })).toHaveClass('btn-primary');
+  // One filled button, the rows without a group, the host's groups, then the built-in section.
+  await expect(panel(page).getByRole('button')).toHaveText(['Update', 'Four', 'Six', 'Three', 'Five', 'History', ...BUILT_IN]);
+  await expect(panel(page).locator('.btn-primary')).toHaveText(['Update']);
+  await expect(panel(page).getByRole('group', { name: 'Sync' }).getByRole('button')).toHaveText(['Three', 'Five']);
+  await expect(panel(page).getByRole('group', { name: 'Frame', exact: true }).getByRole('button')).toHaveText(['History', ...BUILT_IN]);
+  await expect(panel(page).getByRole('button', { name: 'Four' }).locator('path')).toHaveCount(0);
 
   await panel(page).getByRole('button', { name: 'Update' }).click();
   const dialog = page.getByRole('dialog', { name: 'Update' });

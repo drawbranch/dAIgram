@@ -308,7 +308,7 @@
         .app[data-theme="dark"] .frame-open { background: var(--ui-button, #2b2b33); color: var(--ui-button-ink, #e3e3e8); border-color: var(--ui-line, #4a4a55); }
         .frame-panel { position: absolute; z-index: 5; display: flex; flex-direction: column; gap: 8px; width: 240px; max-height: 60%; overflow-y: auto; box-sizing: border-box; padding: 10px; border: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da); border-radius: var(--ui-radius-panel, 10px); background: var(--ui-surface, #fff); color: var(--ui-ink, #1b1b1f); font-family: var(--ui-font, inherit); font-size: 13px; box-shadow: var(--ui-shadow, 0 4px 16px rgba(0, 0, 0, 0.2)); }
         .frame-panel.docked { right: 16px; bottom: 64px; }
-        .frame-panel.sheet { left: 8px; right: 8px; width: auto; max-height: 45%; }
+        .frame-panel.sheet { left: 8px; right: 8px; width: auto; max-height: 55%; }
         .app[data-theme="dark"] .frame-panel { background: var(--ui-surface, #2b2b33); border-color: var(--ui-line, #4a4a55); color: var(--ui-ink, #e3e3e8); }
         .frame-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
         .frame-panel-head strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -319,8 +319,17 @@
         .host-says dl { display: grid; grid-template-columns: fit-content(45%) 1fr; gap: 3px 10px; margin: 0; }
         .host-says dt { opacity: 0.65; }
         .host-says dt, .host-says dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-        .panel-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
-        .panel-buttons button { flex: 1 1 auto; padding: 6px 10px; font-size: 13px; }
+        .panel-primary { width: 100%; padding: 8px 10px; font-weight: 600; overflow-wrap: anywhere; }
+        .panel-rows { display: flex; flex-direction: column; }
+        .panel-heading { margin: 6px 0 2px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.65; }
+        .app .panel-rows .panel-row, .app .element-actions > .panel-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px; border: 0; border-radius: var(--ui-radius, 6px); background: transparent; color: inherit; font-family: var(--ui-font, inherit); font-size: 13px; text-align: left; }
+        .app .panel-row:hover:not(:disabled) { background: var(--quiet-hover); }
+        .app .panel-row:active:not(:disabled) { background: var(--quiet-press); }
+        .app .panel-rows .panel-row[aria-expanded="true"] { background: var(--ui-selected, var(--quiet-on)); color: var(--ui-ink, var(--quiet-on-ink)); }
+        .panel-row:disabled { opacity: 0.45; cursor: default; }
+        .panel-row svg { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: 0.7; }
+        .panel-row span { min-width: 0; overflow-wrap: anywhere; }
+        @media (pointer: coarse) { .app .panel-rows .panel-row, .app .element-actions > .panel-row { padding-top: 7px; padding-bottom: 7px; } }
         /* Under the editor's own toolbar and panels, over its canvas. */
         .evidence-layer { z-index: 3; }
         .evidence-card-layer { z-index: 10; }
@@ -555,7 +564,8 @@
         .excalidraw .ToolIcon:has([data-testid="toolbar-line"]) { order: 20; }
         .excalidraw .App-toolbar__extra-tools-trigger { order: 21; }
 
-        .element-actions { position: absolute; left: 16px; bottom: 108px; z-index: 6; display: flex; flex-direction: column; gap: 6px; width: 190px; padding: 8px; border-radius: 10px; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,0.18); }
+        .element-actions { position: absolute; left: 16px; bottom: 108px; z-index: 6; display: flex; flex-direction: column; gap: 6px; width: 190px; max-height: calc(100% - 132px); overflow-y: auto; padding: 8px; border-radius: 10px; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,0.18); }
+        .element-actions > * { flex-shrink: 0; }
         .element-actions button, .element-actions input, .element-actions select { padding: 7px 8px; font-size: 14px; }
         .tutorial-hint { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 6; display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 10px; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,0.18); font-size: 15px; }
         .tutorial-hint button { padding: 6px 10px; font-size: 14px; }
@@ -577,13 +587,16 @@
         /* Border, not padding: a clamped fifth line shows through bottom padding. */
         .evidence-card .evidence-quote { margin: 0; padding: 0 6px; border: solid transparent; border-width: 4px 0 4px 3px; border-left-color: #adb5bd; border-radius: 4px; background: rgba(127, 127, 127, 0.12); font: 11px/1.4 monospace; tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
         .evidence-card .evidence-open { display: block; padding: 6px 8px; border-radius: var(--ui-radius, 6px); text-align: center; text-decoration: none; }
+        .element-actions input:not([type="checkbox"]), .element-actions select { border: 1px solid var(--ui-line, rgba(127, 127, 127, 0.4)); border-radius: 6px; background: transparent; color: inherit; }
+        .app[data-theme="dark"] .element-actions select { background: var(--ui-card, #1f1f25); color: var(--ui-ink, #e3e3e8); }
         .element-link-form { display: flex; flex-direction: column; gap: 6px; }
         .element-link-buttons { display: flex; gap: 6px; }
         .app[data-theme="dark"] .element-actions:not(.in-panel) { background: #2b2b33; }
-        .element-actions.in-panel { position: static; width: auto; padding: 0; background: none; box-shadow: none; gap: 8px; }
-        .element-actions.in-panel h3:not(:first-child) { margin-top: 10px; }
+        .element-actions.in-panel { position: static; width: auto; max-height: none; overflow: visible; padding: 0; background: none; box-shadow: none; gap: 8px; }
+        .element-actions.in-panel > .host-says + .panel-rows { margin-top: 2px; }
         .element-actions.in-panel button, .element-actions.in-panel input, .element-actions.in-panel select { padding: 6px 8px; font-size: 13px; border-radius: 6px; }
         .element-actions.in-panel .btn-primary { background: var(--ui-accent, var(--color-primary, #6965db)); color: var(--ui-accent-ink, #fff); border: 0; }
+        .app[data-theme="dark"] .element-actions.in-panel .btn-primary { color: var(--ui-accent-ink, #121212); }
         .dialog-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.4); }
         .dialog { display: flex; flex-direction: column; width: min(560px, 100%); max-height: min(720px, 100%); border: var(--ui-line-width, 0px) solid var(--ui-line, transparent); border-radius: var(--ui-radius-panel, 12px); background: var(--ui-surface, #fff); color: var(--ui-ink, #1b1b1f); box-shadow: var(--ui-shadow, 0 12px 40px rgba(0,0,0,0.3)); overflow: hidden; }
         .dialog-ask { width: min(420px, 100%); }

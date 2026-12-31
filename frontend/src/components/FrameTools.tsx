@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { CopyLinkButton } from './CopyLinkButton'
 import { HostSection } from './HostSays'
+import { PanelRow } from './PanelRow'
 import type { HostAction, HostSays } from '../utils/navLinks'
 import type { Frame } from '../utils/frames'
 import { toolbarBox } from '../utils/toolbarOffsets'
@@ -104,17 +105,18 @@ export function FrameTools({ ready, frames, selected, appState, toScreen, compac
     return () => window.removeEventListener('keydown', onKey, true)
   })
 
-  const info = shown && hostOf(shown.id)
   const body = shown && (
-    <>
-      {info && <HostSection says={info} onAction={(action) => onAction(action, shown.id)} />}
-      <div className="panel-buttons">
-        <button className="btn-secondary" onClick={() => onZoom(shown.id)}>Zoom to frame</button>
-        {onResize && <button className="btn-secondary" disabled={!canResize} title={canResize ? undefined : 'Nothing to resize: the frame is empty, locked or already fits'} onClick={() => onResize(shown.id)}>Resize to contents</button>}
-        <button className="btn-secondary" disabled={!onExport} onClick={() => onExport?.(shown.id)}>Export</button>
-        <CopyLinkButton id={shown.id} />
-      </div>
-    </>
+    <HostSection says={hostOf(shown.id)} onAction={(action) => onAction(action, shown.id)} own={{
+      heading: 'Frame',
+      rows: (
+        <>
+          <PanelRow icon="zoom" onClick={() => onZoom(shown.id)}>Zoom to frame</PanelRow>
+          {onResize && <PanelRow icon="resize" disabled={!canResize} title={canResize ? undefined : 'Nothing to resize: the frame is empty, locked or already fits'} onClick={() => onResize(shown.id)}>Resize to contents</PanelRow>}
+          <PanelRow icon="download" disabled={!onExport} onClick={() => onExport?.(shown.id)}>Export</PanelRow>
+          <CopyLinkButton id={shown.id} />
+        </>
+      )
+    }} />
   )
 
   return (
@@ -131,7 +133,6 @@ export function FrameTools({ ready, frames, selected, appState, toScreen, compac
       </div>
       {shown && slot && createPortal(
         <div className="element-actions in-panel" role="region" aria-label="Frame panel">
-          <h3 aria-hidden="true">Frame</h3>
           {body}
         </div>, slot)}
       {floating && (
