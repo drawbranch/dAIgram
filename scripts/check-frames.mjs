@@ -222,9 +222,6 @@ await check('update, get and query with --frame read and write frame-relative po
   assert.deepEqual(all.map(e => e.id).sort(), ['far-b', 'in-b']);
 
   assert.equal((await cli(['update', 'in-a', '--frame', 'Beta', '--set', '{"x":1}'])).code, 1, 'an element of another frame');
-  const frameItself = await cli(['get', 'b', '--frame', 'Beta']);
-  assert.equal(frameItself.code, 1);
-  assert.match(frameItself.stderr, /positioned in canvas coordinates/);
 
   const plain = JSON.parse((await cli(['get', 'in-b'])).stdout);
   assert.deepEqual([plain.x, plain.y], [2300, 550], 'without --frame nothing is translated');
@@ -366,12 +363,11 @@ await check('MCP: update_element, get_element and query_elements take a frame', 
   assert.match(moved.text, /frameGrew/);
   assert.equal((await live()).find(e => e.id === 'box').x, 2900);
   assert.equal((await mcp('update_element', { id: 'box', frame: 'Beta', x: -5 })).isError, true, 'negative frame positions are refused');
-  assert.equal((await mcp('get_element', { id: 'b', frame: 'Beta' })).isError, true, 'the frame itself is not on the frame');
 });
 
 await check('a position that takes a shape off its frame is warned about, by the tools and the CLI', async () => {
   await reset([frame('far', 'Far', 6000, -80), { id: 'repo', type: 'rectangle', x: 6100, y: 0, width: 200, height: 80, frameId: 'far' }]);
-  const warned = /repo is now far outside the frame .{0,2}Far.*canvas coordinates unless/;
+  const warned = /repo is now outside the frame .{0,2}Far.*canvas coordinates unless/;
   assert.match((await mcp('update_element', { id: 'repo', x: 100 })).text, warned);
   assert.doesNotMatch((await mcp('update_element', { id: 'repo', x: 100, frame: 'Far' })).text, /warning/);
   assert.match((await mcp('move_elements', { ids: ['repo'], dx: -5000 })).text, warned);
@@ -379,6 +375,20 @@ await check('a position that takes a shape off its frame is warned about, by the
   assert.match((await cli(['arrange', 'move', '--ids', 'repo', '--dy', '9000'])).stdout, warned);
   assert.match((await cli(['update', 'repo', '--set', '{"y":0}'])).stdout, /"success": true/);
   assert.match((await cli(['update', 'repo', '--set', '{"x":0}'])).stdout, warned);
+  await reset([frame('far', 'Far', 6000, -80), frame('near', 'Near', 0, 0), { id: 'repo', type: 'rectangle', x: 6100, y: 0, width: 200, height: 80, frameId: 'far' }]);
+  assert.doesNotMatch((await cli(['update', 'repo', '--set', '{"x":100,"frameId":"near"}'])).stdout, /warning/);
+});
+
+await check('the frame element is read and resized when its own frame is passed too', async () => {
+  await reset([frame('wide', 'Wide', 100, 50), frame('next', 'Next', 1200, 50)]);
+  const read = (await mcp('get_element', { id: 'wide', frame: 'Wide' })).json();
+  assert.deepEqual([read.x, read.y], [100, 50]);
+  assert.match(read.note, /is the frame .{0,2}Wide.{0,2} itself.*canvas coordinates/);
+  assert.match((await mcp('update_element', { id: 'wide', frame: 'Wide', width: 1500 })).text, /canvas coordinates. It now overlaps .{0,2}Next/);
+  assert.doesNotMatch((await mcp('update_element', { id: 'wide', frame: 'Wide', width: 600 })).text, /overlaps/);
+  assert.equal((await live()).find(e => e.id === 'wide').width, 600);
+  assert.match((await cli(['update', 'wide', '--frame', 'Wide', '--set', '{"height":300}'])).stdout, /is the frame/);
+  assert.match((await cli(['get', 'wide', '--frame', 'Wide'])).stdout, /"height": 300[\s\S]*is the frame/);
 });
 
 await check('MCP: comments can be listed, added, replied to, resolved and reopened', async () => {

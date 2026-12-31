@@ -18,7 +18,7 @@ import { centreIn, crowding, findNode, meets, placeInLane, GROUP_PAD, inside, me
 import type { Anchor, Box } from './diagram-update.js';
 import { around, isContainer, makeRoom, type Shift } from './diagram-room.js';
 import { frameScope, growFrame } from './frame-ops.js';
-import { listFrames } from './frames.js';
+import { frameToFit, listFrames, overlappingFrames } from './frames.js';
 import { asMapNode, asPlanned, branchColor, placeOutward } from './mindmap-layout.js';
 import { arrowEnds, fittedSize, pathOf } from './layout-check.js';
 import { prepareElement, prepareElementUpdate } from './normalize.js';
@@ -115,20 +115,13 @@ export async function updateDiagram(args: unknown) {
     removedArrows.add(found.element);
   }
 
-  const live = (ref: string): ExtractedNode => {
-    const node = findNode(canvas, ref);
+  const live = (ref: string, hint?: string): ExtractedNode => {
+    const node = findNode(canvas, ref, hint);
     if (removedNodes.has(node.id)) throw new Error(`${named(node)} is being removed in the same request`);
     return node;
   };
   // A node asked to be changed that is not there is most likely a new one put in the wrong block.
-  const changing = (ref: string): ExtractedNode => {
-    if (mentions(whole, ref)) return live(ref);
-    try {
-      return live(ref);
-    } catch (error) {
-      throw new Error(`${(error as Error).message}. A node that is not on the canvas yet belongs in add.nodes, with its label, colour and description there, not in change`);
-    }
-  };
+  const changing = (ref: string): ExtractedNode => live(ref, mentions(whole, ref) ? undefined : '. A node that is not on the canvas yet belongs in add.nodes, with its label, colour and description there, not in change');
   const labelChanges: Array<{ node: ExtractedNode; label: string }> = [];
   const colourChanges: Array<{ node: ExtractedNode; color: ColorName }> = [];
   const linkChanges: Array<{ node: ExtractedNode; link: string | null }> = [];
@@ -183,6 +176,7 @@ export async function updateDiagram(args: unknown) {
     ].filter(Boolean).join('; ');
     summary.push(`Set the columns of ${named(node)}${said ? `: ${said}` : ''}`);
   }
+  const replaced = new Set<object>();
   const edgeChanges: Array<{ edge: ExtractedEdge; label?: string; style?: 'solid' | 'dashed' | 'dotted' }> = [];
   for (const edit of change?.edges ?? []) {
     const [from, to] = [changing(edit.from), changing(edit.to)];
@@ -192,9 +186,15 @@ export async function updateDiagram(args: unknown) {
       // Removed and added again in one request: the change is meant for the new arrow.
       const is = (ref: string, node: ExtractedNode): boolean => ref === node.id || norm(ref) === norm(node.label);
       const added = add?.edges ?? [];
-      const next = added.find(e => is(e.from, from) && is(e.to, to)) ?? added.find(e => is(e.from, to) && is(e.to, from));
+      const forward = added.filter(e => is(e.from, from) && is(e.to, to));
+      const between = forward.length ? forward : added.filter(e => is(e.from, to) && is(e.to, from));
+      // Of several, only the one that keeps the old label says it is the replacement.
+      const alike = between.length > 1 && edit.current !== undefined ? between.filter(e => norm(e.label) === norm(edit.current)) : between;
+      const [next] = alike;
+      if (between.length && (alike.length !== 1 || replaced.has(next!))) throw new Error(`Which new arrow from ${named(from)} to ${named(to)} takes the change is not clear: leave it out of change and give its label, style and evidence in add.edges`);
       if (!next) throw new Error(`The arrow ${named(from)} → ${named(to)} is being removed in the same request: leave it out of change, or give the arrow that replaces it in add.edges`);
       const { label, style, evidence } = edit;
+      replaced.add(next);
       Object.assign(next, { ...(label ? { label } : {}), ...(style ? { style } : {}), ...(evidence ? { evidence } : {}) });
       continue;
     }
@@ -472,6 +472,12 @@ export async function updateDiagram(args: unknown) {
     const others = [...shapesOn.filter(e => (e.frameId ?? null) === frame).map(boxOf), ...[...placed.values()].map(p => p.box)];
     return others.every(shape => centreIn(shape, zones.get(id)!) || !centreIn(shape, next));
   });
+  // The frames a node must not be put over, nor the frame stretched over: those it does not already overlap.
+  const others = scope ? scope.frames.filter(f => f.id !== scope.frame.id && !overlappingFrames(scope.frame, [f], scope.frame.id).length) : [];
+  const stretchedOver = (boxes: Box[]): string[] => {
+    const grown = scope && frameToFit(scope.frame, boxes.map(box => ({ type: 'rectangle', ...box }) as ServerElement));
+    return grown ? overlappingFrames(grown, others, scope!.frame.id) : [];
+  };
   const boxOfEnd = (end: End): Box | undefined => (end.fresh ? placed.get(end.id)?.box : boxOf(byElement.get(end.node!.element)!));
   // A node inside nested groups belongs to the innermost, the smallest.
   const groupOfEnd = (end: End): string | undefined => end.fresh
@@ -495,7 +501,7 @@ export async function updateDiagram(args: unknown) {
     const sized = built.get(node.id)!;
     const taken = [...obstacles, ...[...placed.values()].map(p => p.box)];
     const place = (extra: { within?: Box; accept?: (box: Box) => boolean }): Box => ({
-      ...placeNode(sized, { anchors: anchors.map(a => a.anchor), direction: canvas.direction, obstacles: taken, ...extra, ...(scope ? { frame: { x: scope.frame.x, y: scope.frame.y, width: scope.frame.width, height: scope.frame.height } } : {}) }),
+      ...placeNode(sized, { anchors: anchors.map(a => a.anchor), direction: canvas.direction, obstacles: taken, ...extra, accept: at => !stretchedOver([{ ...at }]).length && (extra.accept?.(at) ?? true), ...(scope ? { frame: { x: scope.frame.x, y: scope.frame.y, width: scope.frame.width, height: scope.frame.height } } : {}) }),
       width: sized.width, height: sized.height
     });
     const parent = mapped.has(node.id) ? anchors.find(a => a.anchor.after)?.anchor.box : undefined;
@@ -534,6 +540,9 @@ export async function updateDiagram(args: unknown) {
       }
     }
   }
+
+  const covered = stretchedOver([...placed.values()].map(p => p.box));
+  if (covered.length) throw new Error(`Nothing was changed: there is no room for these nodes on frame "${scope!.frame.name}" without stretching it over ${covered.map(n => `"${n}"`).join(', ')}. update_diagram cannot make a frame: to draw them as a diagram of their own, make one with add_frame and use layout_diagram on it`);
 
   if (dryRun) return { success: true, dryRun: true, summary, ...(warnings.length ? { warnings } : {}) };
 

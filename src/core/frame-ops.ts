@@ -23,6 +23,15 @@ export async function frameScope(ref: string): Promise<FrameScope> {
   return { frame: findFrame(frames, ref), frames };
 }
 
+/**
+ * A caller that names the frame element and also passes that frame means the frame itself: it has no position on itself, so
+ * what it gives is read as canvas coordinates. The note says so.
+ */
+export function ownFrame(id: string, scope: FrameScope | undefined): { scope: FrameScope | undefined; note?: string } {
+  if (!scope || scope.frame.id !== id) return { scope };
+  return { scope: undefined, note: `${id} is the frame "${scope.frame.name}" itself, so "frame" was ignored: its x and y are canvas coordinates` };
+}
+
 export function assertOnFrame(element: ServerElement, frame: Frame): void {
   if (element.frameId !== frame.id) {
     throw new Error(element.id === frame.id
@@ -43,7 +52,7 @@ export function strayWarning(before: readonly ServerElement[], after: readonly S
   const gone = ids.flatMap(id => {
     const [old, next] = [was!.get(id), now!.get(id)];
     // An arrow follows its shapes, and a label its shape.
-    if (!old?.frameId || !next || ['arrow', 'line', 'frame'].includes(next.type) || (next.type === 'text' && next.containerId)) return [];
+    if (!old?.frameId || !next || next.frameId !== old.frameId || ['arrow', 'line', 'frame'].includes(next.type) || (next.type === 'text' && next.containerId)) return [];
     const [from, to] = [was!.get(old.frameId), now!.get(old.frameId)];
     const frame = frames.find(f => f.id === old.frameId);
     return from && to && frame && touches(old, from) && !touches(next, to) ? [{ id, frame }] : [];
@@ -51,7 +60,7 @@ export function strayWarning(before: readonly ServerElement[], after: readonly S
   if (!gone.length) return undefined;
   const { frame } = gone[0]!;
   const these = gone.filter(g => g.frame.id === frame.id).map(g => g.id);
-  return `${these.join(', ')} ${these.length > 1 ? 'are' : 'is'} now far outside the frame "${frame.name}", which clips what lies outside it. x and y are canvas coordinates unless "frame" is passed (this frame's top-left corner is at x ${Math.round(frame.x)}, y ${Math.round(frame.y)}): to place a shape on it, use update_element with frame "${frame.name}" and positions from that corner`;
+  return `${these.join(', ')} ${these.length > 1 ? 'are' : 'is'} now outside the frame "${frame.name}", which clips what lies outside it. x and y are canvas coordinates unless "frame" is passed (this frame's top-left corner is at x ${Math.round(frame.x)}, y ${Math.round(frame.y)}): to place a shape on it, use update_element with frame "${frame.name}" and positions from that corner`;
 }
 
 export const intoFrame = (el: any, { frame }: FrameScope): any =>

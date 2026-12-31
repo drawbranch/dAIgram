@@ -250,6 +250,20 @@ try {
     assert.deepEqual(between.map(e => [e.from, e.to, e.label]), [['db', 'api', 'rows']]);
   });
 
+  await check('with parallel arrows, a change to a removed one goes to the replacement of the same label, or is refused', async () => {
+    await fresh();
+    await tool('update_diagram', { add: { edges: [{ from: 'api', to: 'db', label: 'writes' }] } });
+    const remove = { edges: ['reads', 'writes'].map(current => ({ from: 'api', to: 'db', current })) };
+    const add = { edges: ['reads', 'writes'].map(label => ({ from: 'api', to: 'db', label })) };
+    const before = JSON.stringify(await scene());
+    await assert.rejects(tool('update_diagram', { remove, add, change: { edges: [{ from: 'api', to: 'db', style: 'dashed' }] } }), /not clear/);
+    await assert.rejects(tool('update_diagram', { remove, add: { edges: [{ from: 'api', to: 'db', label: 'all' }] }, change: { edges: ['reads', 'writes'].map(current => ({ from: 'api', to: 'db', current, style: 'dashed' })) } }), /not clear/);
+    assert.equal(JSON.stringify(await scene()), before);
+    await tool('update_diagram', { remove, add, change: { edges: [{ from: 'api', to: 'db', current: 'writes', style: 'dashed' }] } });
+    const edges = (await tool('extract_diagram', {})).edges.filter(e => e.from === 'api' && e.to === 'db');
+    assert.deepEqual(edges.map(e => [e.label, e.style ?? 'solid']).sort(), [['reads', 'solid'], ['writes', 'dashed']]);
+  });
+
   await check('a new node put in change is pointed to add, and a clash of ids says which frame holds it', async () => {
     await clear();
     await tool('add_frame', { name: 'First', width: 900, height: 500 });
@@ -278,6 +292,40 @@ try {
     assert.ok(grown.width / grown.height < 3.5, `${grown.width}x${grown.height}`);
     assert.equal(await label('s'), renamed);
     assert.deepEqual((await tool('check_layout', {})).issues, []);
+  });
+
+  await check('nodes added to a frame with neighbours stay by its content, connected or not', async () => {
+    await clear();
+    for (const name of ['One', 'Two', 'Three']) await tool('add_frame', { name, width: 1600, height: 900 });
+    await tool('layout_diagram', { frame: 'One', nodes: [{ id: 'bob' }, { id: 'doc' }], edges: [{ from: 'bob', to: 'doc' }] });
+    await tool('layout_diagram', { frame: 'Three', nodes: [{ id: 'role' }] });
+    const nodes = ['title', 'left', 'fix', 'note'].map(id => ({ id, label: `${id}: a breaking point` }));
+    const out = await tool('update_diagram', { frame: 'One', add: { nodes, edges: [{ from: 'left', to: 'fix' }, { from: 'doc', to: 'left' }] } });
+    assert.ok(!out.frameGrew, JSON.stringify(out.frameGrew));
+    const all = await scene();
+    const frame = all.find(e => e.name === 'One');
+    for (const node of all.filter(e => nodes.some(n => n.id === e.id))) assert.ok(node.x >= frame.x && node.y >= frame.y && node.x + node.width <= frame.x + frame.width && node.y + node.height <= frame.y + frame.height, `${node.id} at ${node.x},${node.y}`);
+  });
+
+  await check('a full frame grows downwards rather than over its neighbour, and is refused when hemmed in', async () => {
+    await clear();
+    const put = (id, type, x, y, width, height, extra = {}) => tool('create_element', { id, type, x, y, width, height, ...extra });
+    await put('full', 'frame', 0, 0, 300, 200);
+    await put('east', 'frame', 340, 0, 600, 600);
+    await put('a', 'rectangle', 20, 20, 260, 160, { text: 'a' });
+    await tool('move_elements_to_frame', { ids: ['a'], frame: 'full' });
+    const grew = await tool('update_diagram', { frame: 'full', add: { nodes: [{ id: 'b' }] } });
+    assert.ok(grew.frameGrew && !grew.frameGrew.overlaps, JSON.stringify(grew.frameGrew));
+    // A frame right under it leaves nowhere to grow.
+    await clear();
+    await put('full', 'frame', 0, 0, 300, 200);
+    await put('east', 'frame', 310, -2000, 600, 9000);
+    await put('south', 'frame', -2000, 210, 2300, 9000);
+    await put('a', 'rectangle', 20, 20, 260, 160, { text: 'a' });
+    await tool('move_elements_to_frame', { ids: ['a'], frame: 'full' });
+    const before = JSON.stringify(await scene());
+    await assert.rejects(tool('update_diagram', { frame: 'full', add: { nodes: [{ id: 'b' }] } }), /Nothing was changed.*stretching it over .*layout_diagram/);
+    assert.equal(JSON.stringify(await scene()), before);
   });
 
   await check('a node put in a group with nothing to connect to goes inside the group, which keeps its size when there is room', async () => {

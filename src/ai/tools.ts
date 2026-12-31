@@ -170,6 +170,11 @@ export function createToolkit(frame?: string, reach?: CanvasReach): Toolkit {
     }
     if (name === 'batch_create_elements') await assertCreatableIn(batch, scoped.id);
     if (name === 'update_element') await assertBindingsIn([args], new Set(), scoped.id);
+    // Its own frame may be resized, which changes no other element; moving it would leave what is on it behind.
+    if (name === 'update_element' && args.id === scoped.id) {
+      const other = Object.keys(args).find(key => !['id', 'frame', 'width', 'height'].includes(key));
+      if (other) throw new Error(`Only the width and height of the frame "${scoped.name}" can be changed here, not "${other}"`);
+    }
     let byIds = BY_IDS[name]?.(args);
     // No ids means every elbow arrow on the canvas; in a frame it means the frame's.
     if (name === 'route_arrows' && idList(args.ids).length === 0) {
