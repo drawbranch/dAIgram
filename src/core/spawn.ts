@@ -6,6 +6,7 @@ import { getHealth, CANVAS_SERVICE_NAME, foreignServiceError, markCanvasIdentity
 
 export { foreignServiceError };
 import { readPidFile, removePidFile } from './pidfile.js';
+import { findExistingLoopbackListener } from './loopback.js';
 import { packageVersion, versionMismatch } from './version.js';
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
@@ -47,6 +48,19 @@ function unreachableError(reason: string): Error {
   const error = new Error(
     `Canvas server is not reachable at ${EXPRESS_SERVER_URL} (${reason}). ` +
     `Start it with \`daigram start\` or \`node dist/server.js\`.`
+  );
+  (error as any).code = 'CANVAS_UNREACHABLE';
+  return error;
+}
+
+function portTakenError(): Error {
+  const port = canvasPort();
+  const free = new URL(EXPRESS_SERVER_URL);
+  free.port = String(port < 65535 ? port + 1 : port - 1);
+  const error = new Error(
+    `Port ${port} is already in use by another program, so the canvas server cannot start at ${EXPRESS_SERVER_URL}. ` +
+    `Pick another port: set EXPRESS_SERVER_URL=${free.origin} for \`daigram start\` and every later command or MCP client ` +
+    `(PORT applies only to a server you run yourself).`
   );
   (error as any).code = 'CANVAS_UNREACHABLE';
   return error;
@@ -96,7 +110,12 @@ export interface EnsureResult {
 export async function ensureCanvasRunning(options: { timeoutMs?: number; force?: boolean } = {}): Promise<EnsureResult> {
   const timeoutMs = options.timeoutMs ?? 8000;
 
-  const existing = await healthOrNull();
+  let existing = await healthOrNull();
+  if (!existing && isLoopbackUrl() && await findExistingLoopbackListener(canvasPort())) {
+    // A busy canvas may miss the first short probe.
+    existing = await healthOrNull(2000);
+    if (!existing) throw portTakenError();
+  }
   if (existing) {
     if (!isCanvasHealth(existing)) {
       throw foreignServiceError();

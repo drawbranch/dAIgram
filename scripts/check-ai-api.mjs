@@ -98,6 +98,13 @@ await check('a request can bring its own model and key: the run uses them, the s
   assert.ok(!JSON.stringify(seen).includes(OWN_KEY) && !JSON.stringify(status).includes(OWN_KEY));
 });
 
+await check('a local openai-compatible model needs no key: none is sent', async () => {
+  const headers = ownHeaders({ 'x-ai-key': '' });
+  const { runId } = await (await post(on.base, '/api/ai/runs', { message: 'hello' }, headers)).json();
+  assert.equal((await events(on.base, runId)).at(-1).type, 'done');
+  assert.equal(own.seen.at(-1).headers.authorization, undefined);
+});
+
 await check('an incomplete or invalid set of AI headers is refused, never run on the server\'s model', async () => {
   const serverCalls = mock.seen.length;
   for (const bad of [{ 'x-ai-model': '' }, { 'x-ai-provider': 'other' }, { 'x-ai-base-url': 'file:///etc/passwd' }, { 'x-ai-base-url': '' }, { 'x-ai-key': 'k'.repeat(501) }]) {

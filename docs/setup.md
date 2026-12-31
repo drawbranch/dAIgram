@@ -11,7 +11,7 @@ The canvas server starts itself: canvas-driving CLI commands (and the MCP server
 
 ## Install
 
-The only prerequisite is **Node.js ≥ 20.3**.
+The only prerequisite is **Node.js 20.19+, 22.13+ or 24+**.
 
 ### Let your agent install it
 
@@ -354,7 +354,7 @@ The data-directory lock grants one process exclusive ownership of that durable s
 
 ## From source
 
-Needs Node 20.3 or newer.
+Needs Node 20.19+, 22.13+ or 24+.
 
 ```bash
 npm ci
@@ -390,6 +390,7 @@ Your app must load `#json=` links from that same backend (for the alswl fork: `V
 
 ## Troubleshooting
 
+- **Port already in use** (another program holds 3000): pick a free one with `EXPRESS_SERVER_URL=http://127.0.0.1:3001`, set for `start` and every later command and in the MCP client's `env`. `PORT` only moves a server you run yourself (`node dist/server.js`), so set `EXPRESS_SERVER_URL` to match.
 - **CLI exit code 3** (canvas unreachable): the server is not running for an inspecting command such as `status`, auto-start is disabled (`DAIGRAM_NO_AUTOSTART=1`), or `EXPRESS_SERVER_URL` points at a non-loopback host. Run `start` explicitly or fix the env.
 - **CLI exit code 4** (browser required): only `screenshot --renderer browser` needs an open tab — open `http://127.0.0.1:3000` in a browser and retry, or drop `--renderer browser` to render headless.
 - **Headless PNG shows boxes instead of CJK/emoji text**: the bundled fonts cover Latin scripts; for other scripts resvg falls back to the machine's fonts (a warning is printed). Install a CJK font on the machine running the canvas server; the canvas Docker image brings fonts for CJK, Thai, Arabic, symbols and most emoji. Colour emoji fonts do not draw.

@@ -2336,7 +2336,8 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
           onRunEnd={() => setRunsDone((done) => done + 1)}
           canvasId={canvasId}
           open={aiOpen}
-          activeFrame={frames.find((f) => f.id === activeFrame) ?? null}
+          activeFrame={selectedFrame ?? frames.find((f) => f.id === activeFrame) ?? null}
+          frameSelected={!!selectedFrame}
           request={aiRequest}
           scene={(frame) => {
             const api = excalidrawAPIRef.current

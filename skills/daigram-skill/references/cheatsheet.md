@@ -1,4 +1,4 @@
-# Excalidraw Skill Cheatsheet
+# daigram Cheatsheet
 
 ## Defaults
 

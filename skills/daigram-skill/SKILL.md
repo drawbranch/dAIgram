@@ -1,15 +1,15 @@
 ---
 name: daigram-skill
-description: Excalidraw canvas toolkit for creating, editing, and refining diagrams on a live canvas. Use when an agent needs to (1) draw or lay out diagrams, (2) iteratively refine them by describing the scene and screenshotting its own work, (3) export/import .excalidraw files or PNG/SVG images, (4) save/restore canvas snapshots, (5) convert Mermaid to Excalidraw, (6) read and resolve comments the user pinned on the canvas, or (7) perform element-level CRUD, alignment, distribution, grouping, duplication, and locking. Primary interface is the bundled CLI (npx -y daigram <command>) which auto-starts the canvas server; MCP tools and a REST API are equivalent alternatives.
+description: daigram canvas toolkit for creating, editing, and refining diagrams on a live canvas. Use when an agent needs to (1) draw or lay out diagrams, (2) iteratively refine them by describing the scene and screenshotting its own work, (3) export/import .excalidraw files or PNG/SVG images, (4) save/restore canvas snapshots, (5) convert Mermaid to Excalidraw, (6) read and resolve comments the user pinned on the canvas, or (7) perform element-level CRUD, alignment, distribution, grouping, duplication, and locking. Primary interface is the bundled CLI (npx -y daigram <command>) which auto-starts the canvas server; MCP tools and a REST API are equivalent alternatives.
 ---
 
-# Excalidraw Skill
+# daigram
 
 ## Step 0: Pick an Interface
 
 Three interfaces drive the same live canvas. Pick the first one that applies:
 
-1. **MCP tools** — if `excalidraw/*` tools (e.g. `batch_create_elements`) are in your tool list, prefer them: results land directly in your context, and screenshots come back as images without touching disk.
+1. **MCP tools** — if the daigram server's tools (e.g. `batch_create_elements`, listed as `daigram/*` or `mcp__daigram__*`) are in your tool list, prefer them: results land directly in your context, and screenshots come back as images without touching disk.
 2. **CLI** (default when no MCP tools are present):
    ```bash
    npx -y daigram <command>

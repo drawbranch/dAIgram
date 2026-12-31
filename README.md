@@ -36,7 +36,7 @@ Open a citation to read it:
 
 ## Quickstart: your coding agent
 
-Your agent brings its own model, so **daigram needs no API key**. You need Node.js 20.3 or newer. Paste this into Claude Code, Codex or another coding agent:
+Your agent brings its own model, so **daigram needs no API key**. You need Node.js 20.19 or newer. Paste this into Claude Code, Codex or another coding agent:
 
 ```text
 Install daigram so you can draw diagrams for me:
@@ -63,7 +63,9 @@ No coding agent needed, but **you do need a model**: an API key from Anthropic, 
 npx -y daigram start    # open http://127.0.0.1:3000, then Chat
 ```
 
-In the chat, choose **Connect**, then **My own key**, and enter the provider, model and key. The key is kept in your browser. To set one model for the server instead, see [Built-in AI](https://github.com/drawbranch/dAIgram/blob/main/docs/ai.md).
+Port 3000 taken? Set `EXPRESS_SERVER_URL=http://127.0.0.1:3001` ([troubleshooting](https://github.com/drawbranch/dAIgram/blob/main/docs/setup.md#troubleshooting)).
+
+In the chat, choose **Connect**, then **My own key**, and enter the provider, model and key (a local server may need no key). The key is kept in your browser. To set one model for the server instead, see [Built-in AI](https://github.com/drawbranch/dAIgram/blob/main/docs/ai.md).
 
 <img src="https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/demo-own-key.gif" width="300" alt="Entering a provider, model and API key in the chat panel, sending Ping and getting a reply">
 

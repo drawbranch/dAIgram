@@ -2,7 +2,6 @@ import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import { WebSocketServer } from 'ws';
 import { createServer, IncomingHttpHeaders, IncomingMessage } from 'http';
-import net from 'net';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
@@ -45,6 +44,7 @@ import { bindingsOf, followEnds, followShape, reconcileBindings } from './core/b
 import { arrowEnds, estimatedTextSize } from './core/layout-check.js';
 import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
+import { findExistingLoopbackListener } from './core/loopback.js';
 import { writePidFile, removePidFile } from './core/pidfile.js';
 import { isReadOnly, readOnlyAllows, shownFiles, liveElements, viewerMessages } from './core/read-only.js';
 import { applySceneChanges } from './core/scene-merge.js';
@@ -2168,38 +2168,9 @@ app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const HOST = process.env.HOST || '127.0.0.1';
 const LOOPBACK_GUARD_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '0.0.0.0', '::']);
-const LOOPBACK_ADDRESSES = ['127.0.0.1', '::1'];
 
 function formatHostForUrl(host: string): string {
   return host.includes(':') ? `[${host}]` : host;
-}
-
-function canConnect(host: string, port: number): Promise<boolean> {
-  return new Promise(resolve => {
-    let settled = false;
-    const socket = net.createConnection({ host, port });
-
-    const finish = (isOpen: boolean): void => {
-      if (settled) return;
-      settled = true;
-      socket.destroy();
-      resolve(isOpen);
-    };
-
-    socket.setTimeout(250);
-    socket.once('connect', () => finish(true));
-    socket.once('timeout', () => finish(false));
-    socket.once('error', () => finish(false));
-  });
-}
-
-async function findExistingLoopbackListener(port: number): Promise<string | null> {
-  for (const host of LOOPBACK_ADDRESSES) {
-    if (await canConnect(host, port)) {
-      return host;
-    }
-  }
-  return null;
 }
 
 function releaseDurableStateLockSafely(): void {
@@ -2277,7 +2248,8 @@ async function startServer(): Promise<void> {
       logger.error(
         `Refusing to start canvas server on ${formatHostForUrl(HOST)}:${PORT}: ` +
         `${formatHostForUrl(existingHost)}:${PORT} is already listening. ` +
-        'This prevents duplicate IPv4/IPv6 canvas servers from splitting state.'
+        'This prevents duplicate IPv4/IPv6 canvas servers from splitting state. ' +
+        'Set PORT to a free port to run another (and EXPRESS_SERVER_URL to match).'
       );
       releaseDurableStateLockSafely();
       process.exit(1);

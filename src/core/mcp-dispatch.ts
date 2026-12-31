@@ -141,7 +141,7 @@ const QuerySchema = z.object({
   offset: z.number().int().min(0).optional(),
   fields: z.array(z.string()).optional(),
   type: z.enum(Object.values(EXCALIDRAW_ELEMENT_TYPES) as [ExcalidrawElementType, ...ExcalidrawElementType[]]).optional(),
-  filter: z.record(z.any()).optional(),
+  filter: z.record(z.string(), z.any()).optional(),
   bbox: z.object({
     x_min: z.number().optional(),
     x_max: z.number().optional(),

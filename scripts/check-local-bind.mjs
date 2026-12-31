@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freePort } from './lib/free-port.mjs';
@@ -105,11 +106,35 @@ async function killChild(child) {
   }
 }
 
+async function checkTakenPort() {
+  const other = createServer((_request, response) => { response.statusCode = 404; response.end(); });
+  await new Promise(resolve => other.listen(0, '127.0.0.1', resolve));
+  const taken = other.address().port;
+  const start = spawn(runtime, [...runtimeArgs.slice(0, -1), join(repoRoot, 'dist', 'bin.js'), 'start'], {
+    cwd: repoRoot,
+    env: { ...process.env, EXPRESS_SERVER_URL: `http://127.0.0.1:${taken}`, LOG_LEVEL: 'error' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const output = collectOutput(start);
+  try {
+    const exit = await waitForExit(start, startupTimeoutMs);
+    const expected = `Port ${taken} is already in use`;
+    if (exit?.code !== 3 || !output().includes(expected) || !output().includes('EXPRESS_SERVER_URL=')) {
+      throw new Error(`start on a taken port should exit 3 saying "${expected}", got ${JSON.stringify(exit)}: ${output()}`);
+    }
+  } finally {
+    await killChild(start);
+    other.closeAllConnections();
+    other.close();
+  }
+}
+
 let first;
 let second;
 let bindAll;
 
 try {
+  await checkTakenPort();
   first = spawnCanvas();
   const firstOutput = collectOutput(first);
 
