@@ -45,16 +45,16 @@ export function useHost(canvasId: string, askHost: boolean, runsDone: number): H
 
   let dialog: JSX.Element | null = null
   if (shown) {
-    const { label, href } = shown.action
+    const { label, href, title = label } = shown.action
     const query = new URLSearchParams({ canvas: canvasId, ...shown.target, embed: '1' })
     dialog = (
       <div className="dialog-backdrop" onClick={close}>
-        <div className="dialog" role="dialog" aria-label={label} onClick={(event) => event.stopPropagation()}>
+        <div className="dialog" role="dialog" aria-label={title} onClick={(event) => event.stopPropagation()}>
           <div className="dialog-head">
-            <strong>{label}</strong>
+            <strong>{title}</strong>
             <button className="btn-secondary" onClick={close} aria-label="Close">×</button>
           </div>
-          <iframe className="dialog-panel" title={label} src={`${href}${href.includes('?') ? '&' : '?'}${query}`} sandbox="allow-forms allow-same-origin allow-popups allow-popups-to-escape-sandbox" />
+          <iframe className="dialog-panel" title={title} src={`${href}${href.includes('?') ? '&' : '?'}${query}`} sandbox="allow-forms allow-same-origin allow-popups allow-popups-to-escape-sandbox" />
         </div>
       </div>
     )
@@ -91,7 +91,7 @@ export function HostSection({ says, onAction, own }: SectionProps): JSX.Element 
   const ownKey = own?.heading.toLowerCase()
   const joined = (ownKey && sections.get(ownKey)?.actions) || []
   if (ownKey) sections.delete(ownKey)
-  const rows = (list: HostAction[]): JSX.Element[] => list.map((action, i) => <PanelRow key={i} icon={action.icon} onClick={() => onAction(action)}>{action.label}</PanelRow>)
+  const rows = (list: HostAction[]): JSX.Element[] => list.map((action, i) => <PanelRow key={i} icon={action.icon} note={action.note} onClick={() => onAction(action)}>{action.label}</PanelRow>)
   return (
     <div className="host-says">
       {note && <p className="host-note">{note}</p>}

@@ -135,13 +135,14 @@ test('a link copied from a frame opens at that frame', async ({ page, context, r
 test('a host\'s note, details and actions for a frame are in its panel, and an action opens its page', async ({ page }) => {
   let note = 'Source changed';
   let asked = 0;
+  let asks = '';
   await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], name: 'Acme board', stylesheet: '/acme.css' } }));
   await page.route('**/acme.css', route => route.fulfill({ contentType: 'text/css', body: '.app { --ui-button: rgb(1, 2, 3); --ui-button-ink: rgb(250, 250, 250); --ui-surface: rgb(4, 5, 6); }' }));
-  await page.route('**/api/nav?canvas=main', route => { asked++; return route.fulfill({ json: { success: true, links: [], frames: [
+  await page.route('**/api/nav?canvas=main&*', route => { asked++; asks = route.request().url(); return route.fulfill({ json: { success: true, links: [], frames: [
     { frame: 'fr', note, details: [{ label: 'Tracks', value: 'docs/models.md' }, { label: 'Bad' }, ...[2, 3, 4, 5, 6, 7].map(i => ({ label: `L${i}`, value: `v${i}` }))],
       actions: [{ label: 'Elsewhere', href: 'https://evil.example' }, { label: 'Protocol', href: '//evil.example' }, { label: 'Update', href: '/host-update', primary: true },
-        { label: 'History', href: '/host-history', group: 'frame', icon: 'history' }, { label: 'Three', href: '/3', group: 'Sync', icon: 'swap' },
-        { label: 'Four', href: '/4', primary: true, icon: 'nope' }, { label: 'Five', href: '/5', group: 'sync' }, { label: 'Six', href: '/6' }, { label: 'Seven', href: '/7' }] },
+        { label: 'History', href: '/host-history', group: 'frame', icon: 'history', note: 'a note far too long to fit here', title: 'Past of Models' }, { label: 'Three', href: '/3', group: 'Sync', icon: 'swap' },
+        { label: 'Four', href: '/4', primary: true, icon: 'nope' }, { label: 'Five', href: '/5', group: 'sync' }, { label: 'Six', href: '/6' }, ...[7, 8, 9, 10, 11, 12].map(i => ({ label: `More ${i}`, href: `/${i}` })), { label: 'Thirteen', href: '/13' }] },
     { frame: 'fo', label: 'Old form', href: '/old' },
   ] } }); });
   await page.route('**/host-update**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>host</title><p id="host">updating</p>' }));
@@ -162,10 +163,13 @@ test('a host\'s note, details and actions for a frame are in its panel, and an a
   await expect(panel(page)).toContainText('Source changed');
   await expect(panel(page).locator('dt')).toHaveText(['Tracks', 'L2', 'L3', 'L4', 'L5', 'L6']);
   // One filled button, the rows without a group, the host's groups, then the built-in section.
-  await expect(panel(page).getByRole('button')).toHaveText(['Update', 'Four', 'Six', 'Three', 'Five', 'History', ...BUILT_IN]);
+  // Twelve of the host's are shown, the two refused addresses aside; the thirteenth is not.
+  await expect(panel(page).getByRole('button')).toHaveText(['Update', 'Four', 'Six', 'More 7', 'More 8', 'More 9', 'More 10', 'More 11', 'More 12', 'Three', 'Five', /^History/, ...BUILT_IN]);
+  expect(asks).toContain('actions=12');
+  await expect(panel(page).locator('.panel-note')).toHaveText(['a note far too long']);
   await expect(panel(page).locator('.btn-primary')).toHaveText(['Update']);
   await expect(panel(page).getByRole('group', { name: 'Sync' }).getByRole('button')).toHaveText(['Three', 'Five']);
-  await expect(panel(page).getByRole('group', { name: 'Frame', exact: true }).getByRole('button')).toHaveText(['History', ...BUILT_IN]);
+  await expect(panel(page).getByRole('group', { name: 'Frame', exact: true }).getByRole('button')).toHaveText([/^History/, ...BUILT_IN]);
   await expect(panel(page).getByRole('button', { name: 'Four' }).locator('path')).toHaveCount(0);
 
   await panel(page).getByRole('button', { name: 'Update' }).click();
@@ -183,6 +187,11 @@ test('a host\'s note, details and actions for a frame are in its panel, and an a
   await expect.poll(() => asked).toBeGreaterThan(before);
   await expect(open).not.toHaveAttribute('data-noted');
 
+  await open.click();
+  await panel(page).getByRole('button', { name: /^History/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Past of Models' })).toContainText('Past of Models');
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+
   // A frame the host says nothing usable about has only the built-in buttons.
   await page.getByRole('button', { name: 'Open the panel of Other' }).click();
   await expect(panel(page).getByRole('button')).toHaveText(BUILT_IN);
@@ -190,7 +199,7 @@ test('a host\'s note, details and actions for a frame are in its panel, and an a
 
 test('a host\'s buttons for an element are in the panel while it is selected, and open its page for that element', async ({ page }) => {
   await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], name: 'Acme board' } }));
-  await page.route('**/api/nav?canvas=main', route => route.fulfill({ json: { success: true,
+  await page.route('**/api/nav?canvas=main&*', route => route.fulfill({ json: { success: true,
     elements: [{ element: 'box', note: 'Watched', details: [{ label: 'Since', value: 'May' }], actions: [{ label: 'Stop watching', href: '/host-stop' }] }],
     otherElements: { actions: [{ label: 'Watch this', href: '/host-watch?from=panel' }] } } }));
   await page.route('**/host-watch**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>host</title>' }));
@@ -214,7 +223,7 @@ test('a viewer selects a frame by its name, and is offered nothing that writes',
   const view = await context.newPage();
   let asked = 0;
   await view.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], name: 'Acme board' } }));
-  await view.route('**/api/nav?canvas=main', route => { asked++; return route.fulfill({ json: { success: true, frames: [] } }); });
+  await view.route('**/api/nav?canvas=main&*', route => { asked++; return route.fulfill({ json: { success: true, frames: [] } }); });
   await view.goto('/');
   await expect(view.getByText('Read-only')).toBeVisible();
   await expect(nameOf(view, 'fr')).toBeVisible();
@@ -296,7 +305,7 @@ test('a page opened at a frame shows its name and button below the toolbar', asy
 
 test('a frame the host did not list shows what it offers for other frames', async ({ page }) => {
   await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], name: 'Acme board' } }));
-  await page.route('**/api/nav?canvas=main', route => route.fulfill({ json: { success: true,
+  await page.route('**/api/nav?canvas=main&*', route => route.fulfill({ json: { success: true,
     frames: [{ frame: 'fr', actions: [] }], otherFrames: { actions: [{ label: 'Start here', href: '/host-start' }] } } }));
   await page.goto('/');
   await ready(page);
