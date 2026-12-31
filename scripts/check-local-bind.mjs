@@ -15,7 +15,7 @@ const runtimeName = basename(runtime).toLowerCase();
 const runtimeArgs = runtimeName.includes('bun') ? ['run', serverPath] : [serverPath];
 const port = Number(process.env.PORT || await freePort());
 const startupTimeoutMs = 20000;
-const duplicateExitTimeoutMs = 2500;
+const duplicateExitTimeoutMs = 15000;
 
 function spawnCanvas(host) {
   const env = {

@@ -90,6 +90,10 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const server = createServer(app);
+// Node's 5 s drops an idle connection a client is about to reuse, when that client was busy for a moment. The headers
+// timeout has to be the longer of the two.
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 66_000;
 const allowedOrigins = parseAllowedOrigins(process.env.ALLOWED_ORIGINS);
 const trashDays = parseTrashDays(process.env.DAIGRAM_TRASH_DAYS);
 const isTrusted = (headers: IncomingHttpHeaders): boolean => isTrustedRequest(headers, HOST, allowedOrigins);
