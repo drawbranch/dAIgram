@@ -44,6 +44,10 @@ export interface HostAction {
   /** The heading the button is listed under; in a frame's panel, "Frame" joins the built-in buttons. */
   group?: string
   icon?: IconName
+  /** A few muted words at the right end of the row, such as a time or a count. */
+  note?: string
+  /** The dialog's heading, where the label is not it. */
+  title?: string
 }
 
 export interface Host {
@@ -63,7 +67,7 @@ export interface Host {
 const sitePath = (value: unknown): value is string => typeof value === 'string' && /^\/(?![/\\])/.test(value)
 
 const MAX_DETAILS = 6
-const MAX_ACTIONS = 6
+const MAX_ACTIONS = 12
 
 const listOf = <T>(value: unknown, valid: (item: Partial<T>) => boolean): T[] =>
   Array.isArray(value) ? value.filter((item): item is T => !!item && valid(item as Partial<T>)) : []
@@ -72,7 +76,8 @@ const listOf = <T>(value: unknown, valid: (item: Partial<T>) => boolean): T[] =>
 // Null when the host could not be asked, which says nothing about what it offers.
 export async function fetchHostAnswers(canvasId: string): Promise<HostAnswers | null> {
   try {
-    const response = await fetch(`/api/nav?canvas=${encodeURIComponent(canvasId)}`, { signal: AbortSignal.timeout(5000) })
+    // `actions` tells the host how many are shown, so that it can list more where there is room.
+    const response = await fetch(`/api/nav?canvas=${encodeURIComponent(canvasId)}&actions=${MAX_ACTIONS}`, { signal: AbortSignal.timeout(5000) })
     const data = await response.json()
     if (!response.ok) return null
     const said = ({ note, details, actions }: Partial<HostSays>): HostSays => ({
@@ -80,11 +85,13 @@ export async function fetchHostAnswers(canvasId: string): Promise<HostAnswers | 
       details: listOf<{ label: string; value: string }>(details, (d) => typeof d.label === 'string' && typeof d.value === 'string')
         .slice(0, MAX_DETAILS).map(({ label, value }) => ({ label: label.slice(0, 30), value: value.slice(0, 200) })),
       actions: listOf<HostAction>(actions, (a) => typeof a.label === 'string' && sitePath(a.href))
-        .slice(0, MAX_ACTIONS).map(({ label, href, primary, group, icon }) => ({
+        .slice(0, MAX_ACTIONS).map(({ label, href, primary, group, icon, note, title }) => ({
           label: label.slice(0, 30), href,
           ...(primary === true ? { primary } : {}),
           ...(typeof group === 'string' && group.trim() ? { group: group.trim().slice(0, 20) } : {}),
-          ...(isIconName(icon) ? { icon } : {})
+          ...(isIconName(icon) ? { icon } : {}),
+          ...(typeof note === 'string' && note.trim() ? { note: note.trim().slice(0, 20) } : {}),
+          ...(typeof title === 'string' && title.trim() ? { title: title.trim().slice(0, 60) } : {})
         }))
     })
     const other = (value: unknown): HostSays | undefined => (value && typeof value === 'object' ? said(value) : undefined)

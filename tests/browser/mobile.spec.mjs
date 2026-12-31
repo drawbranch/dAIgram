@@ -154,7 +154,7 @@ test.describe('a phone held sideways', () => {
   test('a card of element actions taller than the screen stays on it and scrolls', async ({ page, request }) => {
     await request.post('/api/elements/sync', { data: { elements: [{ id: 'box', type: 'rectangle', x: 300, y: 80, width: 160, height: 80, backgroundColor: '#a5d8ff' }] } });
     await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], name: 'Acme board' } }));
-    await page.route('**/api/nav?canvas=main', route => route.fulfill({ json: { success: true,
+    await page.route('**/api/nav?canvas=main&*', route => route.fulfill({ json: { success: true,
       elements: [{ element: 'box', actions: [1, 2, 3, 4, 5, 6].map(i => ({ label: `Action ${i}`, href: `/a${i}` })) }] } }));
     await page.goto('/');
     await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
