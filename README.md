@@ -3,9 +3,11 @@
 [![NPM Version](https://img.shields.io/npm/v/daigram)](https://www.npmjs.com/package/daigram)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only%20AND%20MIT-blue.svg)](https://github.com/drawbranch/dAIgram/blob/main/LICENSE)
 
-**Don't just generate diagrams with AI. Build and refine them together.**
+**A whiteboard you and your AI agent share.**
 
-An AI-generated diagram is often a snapshot: you spot something wrong, ask again, and get a different picture that has lost your changes. daigram is a whiteboard you and your AI agent share. It stays, you both edit it, and each change starts from what is there now.
+Ask your agent to draw a diagram. Move a box, pin a question, or draw something yourself. Your agent sees your changes and builds on them instead of starting over.
+
+**Don't just generate diagrams with AI. Build and refine them together.**
 
 ![In the built-in chat: a checkout architecture is drawn from one sentence, then two comments pinned on it are worked through](https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/demo-chat.gif)
 
