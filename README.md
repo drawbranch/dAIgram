@@ -9,6 +9,8 @@ An AI-generated diagram is often a snapshot: you spot something wrong, ask again
 
 ![In the built-in chat: a checkout architecture is drawn from one sentence, then two comments pinned on it are worked through](https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/demo-chat.gif)
 
+**[Get started with your coding agent](#quickstart-your-coding-agent)** or **[with the built-in chat](#quickstart-the-built-in-chat)**.
+
 It runs on your machine, draws on a live [Excalidraw](https://excalidraw.com) canvas and needs no account. Say it like "diagram" without the middle syllable: /ˈdaɪ.ɡræm/.
 
 ## Why daigram
@@ -20,9 +22,15 @@ It runs on your machine, draws on a live [Excalidraw](https://excalidraw.com) ca
 
 ## Understand a codebase
 
-Ask your coding agent how something works and get a diagram you can check: each box cites its source. When a question comes up, pin it to the box and the answer lands on the diagram.
+Ask your coding agent how something works and get a diagram you can check: its boxes and arrows can cite the file, lines and quote they came from. When a question comes up, pin it to the box and the answer lands on the diagram.
 
 ![A coding agent in a terminal clones this repository and draws how its AI chat works; a comment pinned to a box asks what happens on failure, and the agent adds that path](https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/demo-agent.gif)
+
+Open a citation to read it:
+
+![The card for a cited source: file, lines, quote and an Open source button](https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/evidence.png)
+
+(**Open source** appears once you set [`DAIGRAM_EVIDENCE_URL`](https://github.com/drawbranch/dAIgram/blob/main/docs/diagrams.md#evidence).)
 
 ## Quickstart: your coding agent
 
@@ -85,8 +93,6 @@ npx -y daigram export --out architecture.excalidraw
 
 In the browser, click the badge on **API** to read its description and the `</>` badge on **SQL** to see the source. Move a box, then Ctrl+right-click (Cmd on a Mac) to leave a comment, and ask your agent to resolve the open comments.
 
-(**Open source** appears once you set [`DAIGRAM_EVIDENCE_URL`](https://github.com/drawbranch/dAIgram/blob/main/docs/diagrams.md#evidence).)
-
 ## How it compares
 
 Each of these is good at something; pick by how the diagram will be used. This is how their own documentation described them in December 2026.
@@ -95,7 +101,7 @@ Each of these is good at something; pick by how the diagram will be used. This i
 |---|---|---|
 | [Mermaid](https://github.com/mermaid-js/mermaid) | Diagrams written as text, reviewed in a diff and rendered in Markdown | You move and draw shapes by hand, and comment on them. The cost: a canvas file is harder to diff than text. daigram imports Mermaid |
 | [draw.io](https://www.drawio.com) or [Excalidraw](https://excalidraw.com) by hand | Full manual control and, in draw.io, a very large shape library | An agent edits the same canvas, shape by shape. daigram draws with Excalidraw and reads its files |
-| [draw.io MCP](https://github.com/jgraph/drawio-mcp) | Generating a diagram in your chat and opening or saving it as a draw.io file | A running canvas that you and the agent keep working on, with comments and source citations |
+| [draw.io MCP](https://github.com/jgraph/drawio-mcp) | Generating a diagram in your chat, marking shapes to ask about them (a prototype), and opening or saving it as a draw.io file | A canvas that stays, with comment threads pinned to shapes that the agent can answer and resolve later, and source citations |
 | [Excalidraw MCP](https://github.com/excalidraw/excalidraw-mcp) (official) | A diagram drawn inside your chat app, with nothing to run yourself | A canvas that stays outside the chat, that a coding agent can change element by element and check |
 | [mcp_excalidraw](https://github.com/yctimlin/mcp_excalidraw) | A live canvas for coding agents: CLI, MCP, REST, screenshots, under the MIT licence | daigram is built on it and adds comments, source citations, layout from a description and a built-in chat, under the AGPL |
 
