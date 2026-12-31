@@ -28,3 +28,4 @@ canvas-state.lock
 # Browser regression artifacts
 test-results/
 playwright-report/
+eval-diagrams-out/
