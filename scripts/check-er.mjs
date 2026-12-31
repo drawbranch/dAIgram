@@ -81,7 +81,7 @@ try {
     const all = await scene();
     const arrows = all.filter(e => e.type === 'arrow');
     assert.equal(arrows.length, 3);
-    const places = arrows.find(a => a.customData.intent.cardinalityTo === 'zero-or-many' && a.customData.intent.cardinalityFrom === 'one' && a.start.id === 'CUSTOMER');
+    const places = arrows.find(a => a.customData.intent.cardinalityTo === 'zero-or-many' && a.customData.intent.cardinalityFrom === 'one' && a.start.id === 'CUSTOMER-header');
     assert.deepEqual([places.startArrowhead, places.endArrowhead], ['crowfoot_one', 'crowfoot_many']);
     assert.ok(arrows.every(a => a.start?.id && a.end?.id));
     assert.ok(all.find(e => e.id === 'p').customData.intent.kind === 'table');

@@ -2,13 +2,13 @@
 
 ## Layout
 
-`layout_diagram` (CLI: `layout`) takes nodes, edges and groups and places, sizes and joins them with right-angled arrows (layered layout, up to 100 nodes). Kinds `state`, `start` and `end` draw a state machine, `class` draws a UML class (with a `relation` on the edge: inheritance, implementation, composition, aggregation), and groups may hold groups (C4-style boundaries). Set `type: "swimlane"` for a lane per group across a flow, or `type: "gantt"` for tasks with `start` and `days` (the dates are read back from where the bars are). Set `type: "mindmap"` for a mind map: a tree drawn round its centre, a colour for each branch, dashed for what is planned. Set `type: "sequence"` for a sequence diagram: participants with lifelines and messages that stay attached when a participant moves.
+`layout_diagram` (CLI: `layout`) takes nodes, edges and groups and places, sizes and joins them with right-angled arrows (layered layout, up to 100 nodes). Kinds `state`, `start` and `end` draw a state machine, `class` draws a UML class (with a `relation` on the edge: inheritance, implementation, composition, aggregation), and groups may hold groups (C4-style boundaries). Set `type: "swimlane"` for a lane per group across a flow, or `type: "gantt"` for tasks with `start` and `days` (the dates are read back from where the bars are). Set `type: "mindmap"` for a mind map: a tree drawn round its centre, a colour for each branch, dashed for what is planned. Set `type: "sequence"` for a sequence diagram: participants with lifelines and messages that stay attached when a participant moves; one from a participant to itself loops beside its lifeline.
 
 `daigram extract [--mermaid]` reads the diagram back, `daigram update-diagram` changes it without moving other shapes, and `daigram diff` compares a definition with the canvas.
 
 ## ER diagrams and tables
 
-Edges take a `cardinality` (`one`, `zero-or-one`, `one-or-many`, `zero-or-many` at each end) for ER relationships, drawn as crow's feet (Excalidraw has no zero, so an optional end looks like the plain one; `extract_diagram` still reports it). A table is drawn as one group (outline, coloured title bar, a left-aligned row for each column and thin rules between them), and an edge between tables can name a column at each end (`fromColumn`, `toColumn`): its arrow then joins that row.
+Edges take a `cardinality` (`one`, `zero-or-one`, `one-or-many`, `zero-or-many` at each end) for ER relationships, drawn as crow's feet (Excalidraw has no zero, so an optional end looks like the plain one; `extract_diagram` still reports it). A table is drawn as one group (outline, coloured title bar, a left-aligned row for each column and thin rules between them), and an edge between tables can name a column at each end (`fromColumn`, `toColumn`): its arrow then joins that row. An arrow that means the whole table joins its title row, also one bound by hand to the table's id (made right-angled if straight would cross the rows; `route_arrows` moves older ones). A field the diagram type cannot draw is listed in `warnings`.
 
 ## Shapes
 

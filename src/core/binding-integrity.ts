@@ -76,6 +76,17 @@ export function reconcileBindings(elements: Map<string, ServerElement>, scope?: 
   return [...changed];
 }
 
+/** Takes a deleted element off the lists of those that remain, so none still claims its arrow or label. Returns those changed. */
+export function unlist(elements: Map<string, ServerElement>, id: string): ServerElement[] {
+  const changed: ServerElement[] = [];
+  for (const shape of elements.values()) {
+    if (!listed(shape).some(b => b.id === id)) continue;
+    shape.boundElements = listed(shape).filter(b => b.id !== id) as ServerElement['boundElements'];
+    changed.push(shape);
+  }
+  return changed;
+}
+
 const CENTRED = 1;
 const boxed = (e: ServerElement): Box => ({ x: e.x, y: e.y, width: e.width ?? 0, height: e.height ?? 0 });
 

@@ -1,4 +1,5 @@
-import { CHAR_EM } from './layout-check.js';
+import { arrowLabel, CHAR_EM } from './layout-check.js';
+import type { ServerElement } from '../types.js';
 import { choosePrefix, DEFAULT_COLOR, intent, PALETTE, sizeNode } from './diagram-layout.js';
 import type { DiagramElement, DiagramSpec, LaidOutDiagram } from './diagram-layout.js';
 
@@ -14,6 +15,17 @@ const GAP = 40;
 const FIRST = 50;
 const STEP = 60;
 const TAIL = 40;
+// A message to itself: how far its loop runs beside the lifeline and drops.
+const LOOP = 40;
+const LOOP_DROP = 32;
+const LOOP_PAD = 12;
+
+// The loop is wide enough that the label, centred on its far run, stays off the lifeline.
+function loopOf(label: string | undefined): { out: number; drop: number; reach: number } {
+  const size = label ? arrowLabel({ type: 'arrow', label: { text: label, fontSize: LABEL_FONT } } as unknown as ServerElement) : null;
+  const out = Math.max(LOOP, Math.ceil((size?.w ?? 0) / 2) + LOOP_PAD);
+  return { out, drop: Math.max(LOOP_DROP, Math.ceil(size?.h ?? 0) + 2 * LOOP_PAD), reach: LIFELINE / 2 + out + Math.ceil((size?.w ?? 0) / 2) };
+}
 
 /** Draws the nodes as participants and the edges, in the order given, as the messages between them. */
 export function layoutSequence(spec: DiagramSpec, taken: ReadonlySet<string> = new Set()): LaidOutDiagram {
@@ -28,7 +40,6 @@ export function layoutSequence(spec: DiagramSpec, taken: ReadonlySet<string> = n
   const messages = (spec.edges ?? []).filter(edge => {
     const missing = [edge.from, edge.to].find(end => !known.has(end));
     if (missing) { warnings.push(`A message from "${edge.from}" to "${edge.to}" was left out: "${missing}" is not a participant`); return false; }
-    if (edge.from === edge.to) { warnings.push(`A message from "${edge.from}" to itself was left out`); return false; }
     return true;
   });
   if (spec.groups?.length) warnings.push('Groups are not drawn in a sequence diagram');
@@ -43,8 +54,13 @@ export function layoutSequence(spec: DiagramSpec, taken: ReadonlySet<string> = n
   const sized = participants.map(p => sizeNode({ ...p, kind: 'box' }, prefix));
   const column = new Map(participants.map((p, i) => [p.id, i]));
   const gaps = sized.slice(1).map((s, i) => sized[i]!.width / 2 + s.width / 2 + GAP);
+  const loops = messages.map(m => (m.from === m.to ? loopOf(m.label) : undefined));
+  messages.forEach((m, i) => {
+    const at = column.get(m.from)!;
+    if (loops[i] && at < gaps.length) gaps[at] = Math.max(gaps[at]!, loops[i].reach + GAP / 2);
+  });
   // A message that spans several lifelines needs room for its label across all of them.
-  const spans = messages.map(m => [Math.min(column.get(m.from)!, column.get(m.to)!), Math.max(column.get(m.from)!, column.get(m.to)!), m.label] as const);
+  const spans = messages.filter(m => m.from !== m.to).map(m => [Math.min(column.get(m.from)!, column.get(m.to)!), Math.max(column.get(m.from)!, column.get(m.to)!), m.label] as const);
   for (const [from, to, label] of [...spans].sort((a, b) => a[1] - a[0] - (b[1] - b[0]))) {
     const need = Math.ceil((label ?? '').length * LABEL_FONT * CHAR_EM) + 2 * GAP;
     const have = gaps.slice(from, to).reduce((sum, g) => sum + g, 0);
@@ -54,8 +70,13 @@ export function layoutSequence(spec: DiagramSpec, taken: ReadonlySet<string> = n
   sized.forEach((s, i) => centers.push(i === 0 ? s.width / 2 : centers[i - 1]! + gaps[i - 1]!));
 
   const headerHeight = Math.max(...sized.map(s => s.height));
-  const messageY = (i: number): number => headerHeight + FIRST + i * STEP;
-  const lifelineEnd = messageY(Math.max(0, messages.length - 1)) + TAIL;
+  const rows: number[] = [];
+  let below = headerHeight + FIRST;
+  for (const loop of loops) {
+    rows.push(below);
+    below += (loop?.drop ?? 0) + STEP;
+  }
+  const lifelineEnd = (rows.at(-1) ?? headerHeight + FIRST) + (loops.at(-1)?.drop ?? 0) + TAIL;
 
   const elements: DiagramElement[] = [];
   const shapes: Record<string, string> = {};
@@ -64,19 +85,24 @@ export function layoutSequence(spec: DiagramSpec, taken: ReadonlySet<string> = n
 
   messages.forEach((m, i) => {
     const [a, b] = [column.get(m.from)!, column.get(m.to)!];
-    const y = messageY(i);
+    const y = rows[i]!;
+    const loop = loops[i];
     const id = `${prefix}message:${i + 1}`;
     const ports = [a, b].map((at, end) => {
+      const portY = y + (end ? loop?.drop ?? 0 : 0);
       const color = PALETTE[participants[at]!.color ?? DEFAULT_COLOR.box];
-      const port: DiagramElement = { id: `${prefix}${participants[at]!.id}:port-${i * 2 + end + 1}`, type: 'rectangle', x: centers[at]! - LIFELINE / 2, y: y - PORT / 2, width: LIFELINE, height: PORT, strokeColor: 'transparent', backgroundColor: color.fill, fillStyle: 'solid', roughness: 0, groupIds: [`${prefix}${participants[at]!.id}:lane`], boundElements: [{ type: 'arrow', id }], ...intent({ id: participants[at]!.id, part: 'port' }) };
+      const port: DiagramElement = { id: `${prefix}${participants[at]!.id}:port-${i * 2 + end + 1}`, type: 'rectangle', x: centers[at]! - LIFELINE / 2, y: portY - PORT / 2, width: LIFELINE, height: PORT, strokeColor: 'transparent', backgroundColor: color.fill, fillStyle: 'solid', roughness: 0, groupIds: [`${prefix}${participants[at]!.id}:lane`], boundElements: [{ type: 'arrow', id }], ...intent({ id: participants[at]!.id, part: 'port' }) };
       portOf[at]!.push(port);
       return port;
     });
     const rightwards = centers[a]! < centers[b]!;
-    const startX = centers[a]! + (rightwards ? LIFELINE / 2 : -LIFELINE / 2);
-    const endX = centers[b]! + (rightwards ? -LIFELINE / 2 : LIFELINE / 2);
+    const startX = centers[a]! + (loop || rightwards ? LIFELINE / 2 : -LIFELINE / 2);
+    const endX = loop ? startX : centers[b]! + (rightwards ? -LIFELINE / 2 : LIFELINE / 2);
+    const path = loop
+      ? { width: loop.out, height: loop.drop, points: [[0, 0], [loop.out, 0], [loop.out, loop.drop], [0, loop.drop]], roundness: null }
+      : { width: Math.abs(endX - startX), height: 0, points: [[0, 0], [endX - startX, 0]] };
     arrows.push({
-      id, type: 'arrow', x: startX, y, width: Math.abs(endX - startX), height: 0, points: [[0, 0], [endX - startX, 0]], endArrowhead: 'arrow', roughness: 0,
+      id, type: 'arrow', x: startX, y, ...path, endArrowhead: 'arrow', roughness: 0,
       startBinding: { elementId: ports[0]!.id, focus: 0, gap: 0 }, endBinding: { elementId: ports[1]!.id, focus: 0, gap: 0 },
       ...(m.label ? { text: m.label, fontSize: LABEL } : {}),
       ...(m.style && m.style !== 'solid' ? { strokeStyle: m.style } : {}),
@@ -95,7 +121,7 @@ export function layoutSequence(spec: DiagramSpec, taken: ReadonlySet<string> = n
     elements.push({ id: `${prefix}${p.id}:lifeline`, type: 'rectangle', x: centers[i]! - LIFELINE / 2, y: sized[i]!.height, width: LIFELINE, height: lifelineEnd - sized[i]!.height, strokeColor: color.stroke, backgroundColor: color.fill, fillStyle: 'solid', strokeStyle: 'dashed', roughness: 0, groupIds: group, ...intent({ id: p.id, part: 'lifeline' }) });
   });
 
-  return { warnings, idPrefix: prefix, elements: [...elements, ...arrows], shapes, width: Math.ceil(centers.at(-1)! + sized.at(-1)!.width / 2), height: lifelineEnd };
+  return { warnings, idPrefix: prefix, elements: [...elements, ...arrows], shapes, width: Math.ceil(Math.max(centers.at(-1)! + sized.at(-1)!.width / 2, ...messages.map((m, i) => centers[column.get(m.from)!]! + (loops[i]?.reach ?? 0)))), height: lifelineEnd };
 }
 
 /** One participant alone, for the Library: its header and a lifeline, in one group. */

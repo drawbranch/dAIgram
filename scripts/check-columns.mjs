@@ -67,7 +67,7 @@ try {
     assert.equal(arrows.length, 3);
     const byColumn = (from, to) => arrows.find(a => all.find(e => e.id === a.start.id).customData.intent.column === from && all.find(e => e.id === a.end.id).customData.intent.column === to);
     assert.ok(byColumn('user_id', 'id') && byColumn('manager_id', 'id'));
-    const typo = arrows.find(a => a.start.id === 'orders' || a.end.id === 'orders');
+    const typo = arrows.find(a => a.start.id === 'orders-header' || a.end.id === 'orders-header');
     assert.ok(typo, 'the edge with the unknown column joins the table');
   });
 

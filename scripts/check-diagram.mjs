@@ -236,8 +236,8 @@ try {
     const result = await tool('layout_diagram', erd);
     assert.deepEqual(Object.keys(result.shapes).sort(), ['orders', 'sample', 'users']);
     const els = await scene();
-    const arrow = els.find(e => e.type === 'arrow' && e.start?.id === 'orders');
-    assert.equal(arrow.end.id, 'users');
+    const arrow = els.find(e => e.type === 'arrow' && e.start?.id === 'orders-header');
+    assert.equal(arrow.end.id, 'users-header');
     assert.equal(arrow.elbowed, true);
     assert.equal(arrow.label?.text, 'many-to-one');
     assert.deepEqual(result.issues ?? [], []);

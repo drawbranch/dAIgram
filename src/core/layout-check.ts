@@ -358,7 +358,8 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
       : problem.kind === 'missing-back-reference'
         ? `arrow ${arrow} is bound to ${shape}, but ${shape} does not list it, so it will not follow ${shape} when that moves`
         : `${shape} lists arrow ${arrow}, which is not bound to it (or is gone), so moving ${shape} may pull on nothing`;
-    add('broken-binding', [arrow, shape], `${text}: update_element on the arrow repairs both records`);
+    const fix = byId.has(arrow) ? 'update_element on the arrow repairs both records' : `update_element on ${shape} clears it`;
+    add('broken-binding', [arrow, shape], `${text}: ${fix}`);
   }
 
   // 4. Neighbours too close, and anything outside the frame it belongs to.

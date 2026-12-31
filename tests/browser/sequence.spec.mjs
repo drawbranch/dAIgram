@@ -17,7 +17,7 @@ test('messages stay level and attached to their ports when a participant is drag
   await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await drawSequence(request, {
     nodes: [{ id: 'client', label: 'Client' }, { id: 'api', label: 'API', color: 'green' }],
-    edges: [{ from: 'client', to: 'api', label: 'request' }, { from: 'api', to: 'client', label: 'reply', style: 'dashed' }]
+    edges: [{ from: 'client', to: 'api', label: 'request' }, { from: 'api', to: 'api', label: 'validate' }, { from: 'api', to: 'client', label: 'reply', style: 'dashed' }]
   });
   await expect.poll(() => paintedBox(page, GREEN)).not.toBeNull();
   const lane = await paintedBox(page, GREEN);
@@ -35,9 +35,15 @@ test('messages stay level and attached to their ports when a participant is drag
   await expect.poll(async () => {
     const all = (await (await request.get('/api/elements')).json()).elements;
     const byId = new Map(all.map(e => [e.id, e]));
-    return all.filter(e => e.type === 'arrow').every(arrow => arrow.points.every(p => Math.abs(p[1]) < 0.5) && [[arrow.startBinding, arrow.x], [arrow.endBinding, arrow.x + arrow.points.at(-1)[0]]].every(([binding, tip]) => {
-      const port = byId.get(binding.elementId);
-      return tip >= port.x - 6 && tip <= port.x + port.width + 6 && Math.abs(port.y + port.height / 2 - arrow.y) < 1;
-    }));
+    return all.filter(e => e.type === 'arrow').every(arrow => {
+      // A message is one level line; one to itself is a loop of three, out, down and back.
+      const loop = arrow.startBinding.elementId.split(':')[0] === arrow.endBinding.elementId.split(':')[0];
+      const last = arrow.points.at(-1);
+      if (arrow.points.length !== (loop ? 4 : 2) || (!loop && Math.abs(last[1]) >= 0.5)) return false;
+      return [[arrow.startBinding, arrow.x, arrow.y], [arrow.endBinding, arrow.x + last[0], arrow.y + last[1]]].every(([binding, x, y]) => {
+        const port = byId.get(binding.elementId);
+        return x >= port.x - 6 && x <= port.x + port.width + 6 && Math.abs(port.y + port.height / 2 - y) < 1;
+      });
+    });
   }).toBe(true);
 });
