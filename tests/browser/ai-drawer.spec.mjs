@@ -125,6 +125,31 @@ test('the current frame is the default scope, and it can be switched off', async
   expect(ai.runs[1].frame).toBeUndefined();
 });
 
+test('a frame merely in view does not limit the chat until it is ticked', async ({ page, request }) => {
+  const ai = await mockAi(page);
+  await panelOpen(page);
+  await open(page, request, [frame('fa', 'Alpha', 0, 'a0'), frame('fb', 'Beta', 1200, 'a1')]);
+  await page.getByRole('treeitem', { name: /^Alpha/ }).click();
+  await chat(page).click();
+  await expect(page.getByLabel('Only change “Alpha”')).toBeChecked();
+  // Escape on the canvas drops the selection; the frame stays in view.
+  await page.locator('.excalidraw canvas.interactive').click({ position: { x: 5, y: 300 } });
+  await page.keyboard.press('Escape');
+  const scope = page.getByLabel('Only change “Alpha”');
+  await expect(scope).not.toBeChecked();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scope-unticked.png` });
+  await message(page).fill('what is in Beta?');
+  await send(page).click();
+  await expect.poll(() => ai.runs.length).toBe(1);
+  expect(ai.runs[0].frame).toBeUndefined();
+
+  await scope.check();
+  await message(page).fill('tidy');
+  await send(page).click();
+  await expect.poll(() => ai.runs.length).toBe(2);
+  expect(ai.runs[1].frame).toBe('fa');
+});
+
 test('a run under way shows it is working, until it ends', async ({ page, request }) => {
   const hold = gate();
   await mockAi(page, { hold });
@@ -421,6 +446,24 @@ test('a key with characters a header cannot carry is not accepted', async ({ pag
   await expect(connect(page).getByRole('button', { name: 'Use this key' })).toBeDisabled();
   await connect(page).getByLabel('API key', { exact: true }).fill('sk-clean');
   await expect(connect(page).getByRole('button', { name: 'Use this key' })).toBeEnabled();
+});
+
+test('your own OpenAI-compatible server may take no key; the hosted providers need one', async ({ page, request }) => {
+  const ai = await mockAi(page, { status: { enabled: false, reason: 'Set AI_PROVIDER.', busy: false } });
+  await open(page, request);
+  await chat(page).click();
+  const use = connect(page).getByRole('button', { name: 'Use this key' });
+  await connect(page).getByRole('textbox', { name: 'Model' }).fill('llama3');
+  await expect(use).toBeDisabled();
+  await connect(page).getByRole('combobox', { name: 'Provider' }).selectOption('custom');
+  await connect(page).getByRole('textbox', { name: 'Base URL' }).fill('http://127.0.0.1:11434/v1');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/key-optional.png` });
+  await use.click();
+  await message(page).fill('draw a box');
+  await send(page).click();
+  await expect.poll(() => ai.runs.length).toBe(1);
+  expect(ai.runHeaders[0]).toMatchObject({ 'x-ai-base-url': 'http://127.0.0.1:11434/v1', 'x-ai-model': 'llama3' });
+  expect(ai.runHeaders[0]['x-ai-key'] ?? '').toBe('');
 });
 
 test('choosing the server\'s model shows no key form; choosing My own key does', async ({ page, request }) => {

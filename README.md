@@ -1,9 +1,20 @@
-# daigram
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/daigram-mark-dark.svg">
+  <img src="https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/daigram-mark.svg" alt="" width="80">
+</picture>
+
+# dAIgram
+
+Pronounced “DYE-gram” (/ˈdaɪ.ɡræm/)
+
+**A whiteboard you and your AI agent share.**
+
+</div>
 
 [![NPM Version](https://img.shields.io/npm/v/daigram)](https://www.npmjs.com/package/daigram)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only%20AND%20MIT-blue.svg)](https://github.com/drawbranch/dAIgram/blob/main/LICENSE)
-
-**A whiteboard you and your AI agent share.**
 
 Ask your agent to draw a diagram. Move a box, pin a question, or draw something yourself. Your agent sees your changes and builds on them instead of starting over.
 
@@ -13,7 +24,7 @@ Ask your agent to draw a diagram. Move a box, pin a question, or draw something 
 
 **[Get started with your coding agent](#quickstart-your-coding-agent)** or **[with the built-in chat](#quickstart-the-built-in-chat)**.
 
-It runs on your machine, draws on a live [Excalidraw](https://excalidraw.com) canvas and needs no account. Say it like "diagram" without the middle syllable: /ˈdaɪ.ɡræm/.
+It runs on your machine, draws on a live [Excalidraw](https://excalidraw.com) canvas and needs no account.
 
 ## Why daigram
 
@@ -36,7 +47,7 @@ Open a citation to read it:
 
 ## Quickstart: your coding agent
 
-Your agent brings its own model, so **daigram needs no API key**. You need Node.js 20.3 or newer. Paste this into Claude Code, Codex or another coding agent:
+Your agent brings its own model, so **daigram needs no API key**. You need Node.js 20.19+, 22.13+ or 24+. Paste this into Claude Code, Codex or another coding agent:
 
 ```text
 Install daigram so you can draw diagrams for me:
@@ -63,7 +74,9 @@ No coding agent needed, but **you do need a model**: an API key from Anthropic, 
 npx -y daigram start    # open http://127.0.0.1:3000, then Chat
 ```
 
-In the chat, choose **Connect**, then **My own key**, and enter the provider, model and key. The key is kept in your browser. To set one model for the server instead, see [Built-in AI](https://github.com/drawbranch/dAIgram/blob/main/docs/ai.md).
+Port 3000 taken? Set `EXPRESS_SERVER_URL=http://127.0.0.1:3001` ([troubleshooting](https://github.com/drawbranch/dAIgram/blob/main/docs/setup.md#troubleshooting)).
+
+In the chat, choose **Connect**, then **My own key**, and enter the provider, model and key (a local server may need no key). The key is kept in your browser. To set one model for the server instead, see [Built-in AI](https://github.com/drawbranch/dAIgram/blob/main/docs/ai.md).
 
 <img src="https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/demo-own-key.gif" width="300" alt="Entering a provider, model and API key in the chat panel, sending Ping and getting a reply">
 

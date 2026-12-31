@@ -27,11 +27,14 @@ export default function Root(): JSX.Element | null {
   useEffect(() => { void fetchHost().then(setHost) }, [])
   useEffect(() => {
     if (!host?.icon) return
+    // In place of the page's own, or the browser would choose between them.
+    const own = [...document.querySelectorAll('link[rel="icon"]')]
+    own.forEach((icon) => icon.remove())
     const link = document.createElement('link')
     link.rel = 'icon'
     link.href = host.icon
     document.head.append(link)
-    return () => link.remove()
+    return () => { link.remove(); document.head.append(...own) }
   }, [host])
   const themeChoice = useThemeChoice()
   const ownLook = host?.themes?.some((t) => t.id === themeChoice[0] && t.stylesheet === false)

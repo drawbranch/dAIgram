@@ -6,6 +6,7 @@ import { getHealth, CANVAS_SERVICE_NAME, foreignServiceError, markCanvasIdentity
 
 export { foreignServiceError };
 import { readPidFile, removePidFile } from './pidfile.js';
+import { findExistingLoopbackListener } from './loopback.js';
 import { packageVersion, versionMismatch } from './version.js';
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
@@ -52,12 +53,45 @@ function unreachableError(reason: string): Error {
   return error;
 }
 
+function portTakenError(): Error {
+  const port = canvasPort();
+  const free = new URL(EXPRESS_SERVER_URL);
+  free.port = String(port < 65535 ? port + 1 : port - 1);
+  const error = new Error(
+    `Port ${port} is already in use by another program, so the canvas server cannot start at ${EXPRESS_SERVER_URL}. ` +
+    `Pick another port: set EXPRESS_SERVER_URL=${free.origin} for \`daigram start\` and every later command or MCP client ` +
+    `(PORT applies only to a server you run yourself).`
+  );
+  (error as any).code = 'CANVAS_UNREACHABLE';
+  return error;
+}
+
 async function healthOrNull(timeoutMs = 500) {
   try {
     return await getHealth(timeoutMs);
   } catch {
     return null;
   }
+}
+
+// An HTTP error, a body that is not JSON or bytes that are not HTTP: something answered, and it is not a canvas.
+const answeredOtherwise = (error: unknown): boolean =>
+  error instanceof SyntaxError ||
+  (error as Error).message.startsWith('Health check failed') ||
+  String((error as { cause?: { code?: string } }).cause?.code).startsWith('HPE_');
+
+// The port is open. Silence may be a canvas whose event loop is blocked by a large export, so it gets the whole timeout.
+async function healthFromListener(timeoutMs: number) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      return await getHealth(Math.max(1, Math.min(2000, deadline - Date.now())));
+    } catch (error) {
+      if (answeredOtherwise(error)) break;
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  throw portTakenError();
 }
 
 // True only for a /health payload from OUR canvas server (v1.1+ identity
@@ -96,7 +130,10 @@ export interface EnsureResult {
 export async function ensureCanvasRunning(options: { timeoutMs?: number; force?: boolean } = {}): Promise<EnsureResult> {
   const timeoutMs = options.timeoutMs ?? 8000;
 
-  const existing = await healthOrNull();
+  let existing = await healthOrNull();
+  if (!existing && isLoopbackUrl() && await findExistingLoopbackListener(canvasPort())) {
+    existing = await healthFromListener(timeoutMs);
+  }
   if (existing) {
     if (!isCanvasHealth(existing)) {
       throw foreignServiceError();

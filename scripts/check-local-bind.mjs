@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freePort } from './lib/free-port.mjs';
@@ -14,7 +15,7 @@ const runtimeName = basename(runtime).toLowerCase();
 const runtimeArgs = runtimeName.includes('bun') ? ['run', serverPath] : [serverPath];
 const port = Number(process.env.PORT || await freePort());
 const startupTimeoutMs = 20000;
-const duplicateExitTimeoutMs = 2500;
+const duplicateExitTimeoutMs = 15000;
 
 function spawnCanvas(host) {
   const env = {
@@ -105,15 +106,67 @@ async function killChild(child) {
   }
 }
 
+function startCli(url) {
+  return spawn(runtime, [...runtimeArgs.slice(0, -1), join(repoRoot, 'dist', 'bin.js'), 'start'], {
+    cwd: repoRoot,
+    env: { ...process.env, EXPRESS_SERVER_URL: url, LOG_LEVEL: 'error' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
+// A stopped process still accepts connections and answers nothing, as a canvas busy with a large export does.
+async function checkBusyCanvas(server) {
+  if (process.platform === 'win32') return;
+  server.kill('SIGSTOP');
+  const resume = setTimeout(() => server.kill('SIGCONT'), 4000);
+  const start = startCli(`http://127.0.0.1:${port}`);
+  const output = collectOutput(start);
+  try {
+    const exit = await waitForExit(start, startupTimeoutMs);
+    if (exit?.code !== 0 || !output().includes('"spawned": false')) {
+      throw new Error(`start on a canvas busy for 4s should wait for it, got ${JSON.stringify(exit)}: ${output()}`);
+    }
+  } finally {
+    clearTimeout(resume);
+    server.kill('SIGCONT');
+    await killChild(start);
+  }
+}
+
+async function checkTakenPort() {
+  const other = createServer((_request, response) => { response.statusCode = 404; response.end(); });
+  await new Promise(resolve => other.listen(0, '127.0.0.1', resolve));
+  const taken = other.address().port;
+  const began = Date.now();
+  const start = startCli(`http://127.0.0.1:${taken}`);
+  const output = collectOutput(start);
+  try {
+    const exit = await waitForExit(start, startupTimeoutMs);
+    // Well under the 8s wait that a silent port gets.
+    if (Date.now() - began > 6000) throw new Error('start should fail at once when another program answers');
+    const expected = `Port ${taken} is already in use`;
+    if (exit?.code !== 3 || !output().includes(expected) || !output().includes('EXPRESS_SERVER_URL=')) {
+      throw new Error(`start on a taken port should exit 3 saying "${expected}", got ${JSON.stringify(exit)}: ${output()}`);
+    }
+  } finally {
+    await killChild(start);
+    other.closeAllConnections();
+    other.close();
+  }
+}
+
 let first;
 let second;
 let bindAll;
 
 try {
+  await checkTakenPort();
   first = spawnCanvas();
   const firstOutput = collectOutput(first);
 
   await waitForHealth(`http://127.0.0.1:${port}/health`, startupTimeoutMs, first, firstOutput);
+
+  await checkBusyCanvas(first);
 
   if (await endpointResponds(`http://[::1]:${port}/health`)) {
     throw new Error('Default canvas server should not listen on IPv6 loopback.');

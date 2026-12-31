@@ -228,17 +228,6 @@ try {
     assert.equal((await compare({ maxSize: 10 })).status, 400);
   });
 
-  await check('the CLI compares a snapshot or a file with the canvas and writes both pictures', () => {
-    const out = cli(['compare', 'v1', '--out', 'new/diff']);
-    assert.equal(out.same, false);
-    assert.deepEqual(out.pictures, ['new/diff-before.png', 'new/diff-after.png']);
-    assert.ok(out.pictures.every(file => existsSync(join(dir, file))));
-    writeFileSync(join(dir, 'old.excalidraw'), JSON.stringify({ type: 'excalidraw', elements: before }));
-    assert.deepEqual(cli(['compare', 'old.excalidraw']).added.nodes, ['Payments']);
-    assert.equal(cli(['compare', 'v1', '--to', 'v1']).same, true);
-    assert.throws(() => cli(['compare', 'v1', '--frame', 'nowhere']), /No frame/);
-  });
-
   await check('with focus, a sequence diagram keeps the lifelines of its participants', async () => {
     const sequence = label => ({ type: 'sequence', nodes: ['u', 'v', 'w', 'far'].map(id => ({ id, label: id })), edges: [{ from: 'u', to: 'v', label }, { from: 'v', to: 'w', label: 'b' }, { from: 'w', to: 'far', label: 'c' }] });
     const drawn = async definition => {
@@ -255,7 +244,21 @@ try {
     const copy = was.map(e => ({ ...e, id: `d2-${e.id}`, x: e.x + 3000, containerId: e.containerId && `d2-${e.containerId}`, groupIds: (e.groupIds ?? []).map(g => `d2-${g}`), ...(e.start ? { start: { id: `d2-${e.start.id}` } } : {}), ...(e.end ? { end: { id: `d2-${e.end.id}` } } : {}), ...(e.startBinding ? { startBinding: { ...e.startBinding, elementId: `d2-${e.startBinding.elementId}` } } : {}), ...(e.endBinding ? { endBinding: { ...e.endBinding, elementId: `d2-${e.endBinding.elementId}` } } : {}) }));
     const two = compareDiagrams([...was, ...copy], [...is, ...copy], { focus: true }).scenes.after;
     assert.equal(lifelines(two), 3, 'none of the other drawing');
+    // The CLI check below compares with the canvas as it was.
+    await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: after }) });
   });
+
+  await check('the CLI compares a snapshot or a file with the canvas and writes both pictures', () => {
+    const out = cli(['compare', 'v1', '--out', 'new/diff']);
+    assert.equal(out.same, false);
+    assert.deepEqual(out.pictures, ['new/diff-before.png', 'new/diff-after.png']);
+    assert.ok(out.pictures.every(file => existsSync(join(dir, file))));
+    writeFileSync(join(dir, 'old.excalidraw'), JSON.stringify({ type: 'excalidraw', elements: before }));
+    assert.deepEqual(cli(['compare', 'old.excalidraw']).added.nodes, ['Payments']);
+    assert.equal(cli(['compare', 'v1', '--to', 'v1']).same, true);
+    assert.throws(() => cli(['compare', 'v1', '--frame', 'nowhere']), /No frame/);
+  });
+
 
   // After the last fetch: it blocks this process for long enough that the server drops the idle connection.
   await check('thousands of groups over the same nodes are compared in seconds, with short member lists', () => {

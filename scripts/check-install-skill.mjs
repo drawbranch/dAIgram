@@ -32,6 +32,15 @@ await check('the skill is installed as daigram-skill, and its front matter names
   assert.equal(/^name:\s*(\S+)/m.exec(readFileSync(installed, 'utf8'))[1], 'daigram-skill');
 });
 
+await check('the installed skill is titled daigram and names daigram\'s MCP tools', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'skills-'));
+  run('--dir', dir);
+  const text = readFileSync(join(dir, 'daigram-skill', 'SKILL.md'), 'utf8');
+  assert.match(text, /^# daigram$/m);
+  assert.match(text, /mcp__daigram__/);
+  assert.doesNotMatch(text, /excalidraw\/\*|Excalidraw Skill/);
+});
+
 await check('installing again replaces the skill without leaving old files behind', () => {
   const dir = mkdtempSync(join(tmpdir(), 'skills-'));
   run('--dir', dir);

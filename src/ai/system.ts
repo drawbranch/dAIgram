@@ -12,7 +12,7 @@ export const systemPrompt = (scope?: string, hostTools = false, attached?: 'pict
   'Never remove, rename or rewire a node, label or connection to make the picture look better: only when the user asks for that.',
   `Prefer one bulk call (batch_create_elements, move_elements, delete_elements, duplicate_elements${scope ? '' : ', move_elements_to_frame'}) to many single ones.`,
   scope
-    ? `Work only in the frame "${scope}": pass frame: "${scope}" to describe_scene, batch_create_elements, update_element, get_element, query_elements, check_layout, extract_diagram, diff_diagram and update_diagram, and use positions relative to its top-left corner. Tools refuse anything outside that frame.`
+    ? `Work only in the frame "${scope}": pass frame: "${scope}" to describe_scene, batch_create_elements, update_element, get_element, query_elements, check_layout, extract_diagram, diff_diagram and update_diagram, and use positions relative to its top-left corner. Tools refuse anything outside that frame. The canvas may have other frames, which describe_scene names: never say that one, or what is on it, does not exist. Asked about something outside your frame, say that this chat is limited to this frame and that unticking "Only change" lets you reach the rest.`
     : 'Positions are canvas coordinates unless a tool is given a frame.',
   ...(otherCanvases ? [scope
     ? 'Other canvases cannot be reached while the chat is limited to a frame; say so if the user asks for one.'

@@ -311,6 +311,19 @@ await check('with --frame the model is held to that frame: it cannot delete outs
   assert.equal(mine.x, 10, 'positions are relative to Alpha, which sits at 0');
 });
 
+await check('a run held to a frame is told which other frames exist, by name only', async () => {
+  const f = (id, name, x) => ({ id, type: 'frame', name, x, y: 0, width: 800, height: 500 });
+  await reset([f('fa', 'Alpha', 0), f('fb', 'Billing', 1200), { id: 'in-b', type: 'rectangle', x: 1300, y: 100, width: 50, height: 50, frameId: 'fb' }]);
+  const mock = await mockModel('openai', n => n === 1 ? { tool: { name: 'describe_scene', input: {} } } : { text: 'ok' });
+  const out = await cli(['ai', 'ask', '--frame', 'Alpha', 'what is in Billing?'], openaiEnv(mock.url));
+  mock.close();
+  assert.equal(out.code, 0, out.stderr);
+  const seen = mock.seen[1].body.messages.find(m => m.role === 'tool').content;
+  assert.match(seen, /Other frames on this canvas.*"Billing"\./);
+  assert.ok(!seen.includes('in-b'), 'nothing on the other frame is shown');
+  assert.match(mock.seen[0].body.messages[0].content, /never say that one.*does not exist/);
+});
+
 await check('the canvas server an ai ask starts does not inherit the model key', async () => {
   const { serverEnvironment } = await import('../dist/core/spawn.js');
   process.env.AI_API_KEY = KEY;

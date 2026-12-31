@@ -52,7 +52,9 @@ export function AiConnect({ status, source, own, mcpUrl, onSource, onOwn, onDone
   const showForm = mineSelected && (own === null || editing)
   // They travel as header values, which accept only visible ASCII; anything else would fail every message.
   const visible = (text: string): boolean => /^[\x21-\x7e]+$/.test(text)
-  const complete = visible(model.trim()) && visible(apiKey.trim()) && (chosen.provider === 'anthropic' || visible(baseUrl.trim()))
+  // Local servers (Ollama, LM Studio) take no key; only the hosted providers are known to need one.
+  const keyOptional = chosen.id === 'custom' && !apiKey.trim()
+  const complete = visible(model.trim()) && (keyOptional || visible(apiKey.trim())) && (chosen.provider === 'anthropic' || visible(baseUrl.trim()))
 
   return (
     <section className="ai-connect" aria-label="Connect an AI">
@@ -95,7 +97,7 @@ export function AiConnect({ status, source, own, mcpUrl, onSource, onOwn, onDone
             <input value={model} onChange={(event) => setModel(event.target.value)} placeholder="the model's name, from your provider" autoComplete="off" />
           </label>
           <label>API key
-            <input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} autoComplete="off" />
+            <input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder={chosen.id === 'custom' ? 'empty if your server needs none' : ''} autoComplete="off" />
           </label>
           {!complete && (model || apiKey) && <small>Use plain letters, digits and symbols, with no spaces or line breaks.</small>}
           <button className="btn-secondary" disabled={!complete}>Use this key</button>

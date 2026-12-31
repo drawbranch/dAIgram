@@ -37,7 +37,9 @@ interface Props {
   onRunEnd: () => void
   canvasId: string
   open: boolean
+  /** The frame the chat can be limited to: the selected one, else the one in view. */
   activeFrame: { id: string; name: string } | null
+  frameSelected: boolean
   /** Something to run in the chat as soon as it can: a comment's "Ask AI". Each request has a new id. */
   request: { id: number; text: string } | null
   /** A copy of the canvas, or of one frame, for the pictures a rating can carry; null while it loads or updates wait. */
@@ -141,7 +143,7 @@ const endRun = (run: LiveRun): void => { void run.started.then(({ runId }) => st
 // A closed or reloaded tab must not leave a run spending tokens.
 window.addEventListener('pagehide', () => liveRuns.forEach(endRun))
 
-export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, request, scene, onClose }: Props): JSX.Element {
+export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, frameSelected, request, scene, onClose }: Props): JSX.Element {
   const base = canvasBaseOf(canvasId)
   const [status, setStatus] = useState<AiStatus | null>(null)
   const [items, setItems] = useState<Item[]>(() => loadChat(canvasId))
@@ -151,7 +153,9 @@ export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, request, scene
   const [handed, setHanded] = useState(() => handedMessage(canvasId))
   const [input, setInput] = useState(handed ?? '')
   const [running, setRunning] = useState(() => liveRuns.has(canvasId))
-  const [onlyFrame, setOnlyFrame] = useState(true)
+  // A frame merely in view does not limit the chat: a question about another one would be answered as if it were not there.
+  const [scopeChoice, setScopeChoice] = useState<{ id: string; on: boolean } | null>(null)
+  const onlyFrame = activeFrame !== null && (scopeChoice?.id === activeFrame.id ? scopeChoice.on : frameSelected)
   const [attachment, setAttachment] = useState<Attached | null>(null)
   // Added to the run and not yet given to the model.
   const [waiting, setWaiting] = useState<string[]>([])
@@ -289,7 +293,7 @@ export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, request, scene
     const asked: Item = { id: nextId.current++, kind: 'user', text: said, ...(attached ? 'picture' in attached ? { picture: true } : { file: attached.file.name } : {}) }
     setItems((all) => [...all, asked])
     saveChat(canvasId, [...items, asked])
-    const frame = override === undefined && onlyFrame && activeFrame ? activeFrame.id : undefined
+    const frame = override === undefined && onlyFrame ? activeFrame!.id : undefined
     const sent = { request: said, model: (useOwn ? own?.model : status?.model) ?? '', frame, before: scene(frame) }
     turn.current += 1
     setRated(null)
@@ -395,7 +399,7 @@ export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, request, scene
       <div className="ai-composer">
         {activeFrame && (
           <label className="ai-scope">
-            <input type="checkbox" checked={onlyFrame} onChange={(event) => setOnlyFrame(event.target.checked)} /> Only change “{activeFrame.name}”
+            <input type="checkbox" checked={onlyFrame} onChange={(event) => setScopeChoice({ id: activeFrame.id, on: event.target.checked })} /> Only change “{activeFrame.name}”
           </label>
         )}
         {attachment && (
