@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { zipSync } from 'fflate'
 import { download } from '../utils/fileActions'
 import { WATERMARK_MAX_LENGTH } from '../../../src/core/watermark'
@@ -35,10 +35,11 @@ const PREVIEW_LIMIT = 12
 
 const slug = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
-async function render(base: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<Blob> {
+async function render(base: string, body: Record<string, unknown>, signal?: AbortSignal, warned?: Set<string>): Promise<Blob> {
   const response = await fetch(`${base}/api/export/image`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal })
-  const data = await response.json().catch(() => null) as { success?: boolean; data?: string; format?: string; error?: string } | null
+  const data = await response.json().catch(() => null) as { success?: boolean; data?: string; format?: string; error?: string; warnings?: string[] } | null
   if (!response.ok || !data?.success || !data.data) throw new Error(data?.error ?? 'Could not render the picture')
+  data.warnings?.forEach((warning) => warned?.add(warning))
   // SVG comes as text, PNG as base64.
   if (data.format === 'svg') return new Blob([data.data], { type: 'image/svg+xml' })
   return new Blob([Uint8Array.from(atob(data.data), (c) => c.charCodeAt(0))], { type: 'image/png' })
@@ -66,7 +67,7 @@ function Preview({ base, shots }: { base: string; shots: Shot[] }): JSX.Element 
     void (async () => {
       // One at a time, so a canvas with many frames does not queue them all on the server.
       for (const shot of shown) {
-        const picture = await render(base, shot.body, controller.signal)
+        const picture = await render(base, shot.body, controller.signal).catch((error: Error) => { throw shots.length > 1 ? new Error(`Frame "${shot.name}": ${error.message}`) : error })
         if (controller.signal.aborted) return
         made.push(URL.createObjectURL(picture))
         setUrls([...made])
@@ -93,13 +94,15 @@ function Preview({ base, shots }: { base: string; shots: Shot[] }): JSX.Element 
 }
 
 // The picture is drawn by the server, so one that carries its scene also names the canvas (and frame) it came from.
-export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, activeFrame, chosenFrame, dark, panels, revision, sceneFile, save, onClose }: Props): JSX.Element {
+export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, activeFrame, chosenFrame, dark: editorDark, panels, revision, sceneFile, save, onClose }: Props): JSX.Element {
   const [tab, setTab] = useState<string>('export')
   const [scope, setScope] = useState<Scope>(chosenFrame ? 'frame' : selectedIds.length ? 'selection' : activeFrame ? 'frame' : 'canvas')
   const [frameId, setFrameId] = useState<string>(chosenFrame ?? activeFrame ?? frames[0]?.id ?? '')
   const [format, setFormat] = useState<'png' | 'svg' | 'excalidraw'>('png')
   const [embedScene, setEmbedScene] = useState(true)
   const [background, setBackground] = useState(true)
+  const [dark, setDark] = useState(editorDark)
+  const [scale, setScale] = useState(2)
   const [eachFrame, setEachFrame] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null)
@@ -118,6 +121,14 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
     }).catch(() => {})
   }, [base])
 
+  const box = useRef<HTMLDivElement>(null)
+  // Keys must not reach the canvas behind. Before the save, so that it has a text still being typed: the text editor
+  // does not always submit on blur and takes the focus back, but it does submit on Escape.
+  useEffect(() => {
+    document.querySelector('textarea.excalidraw-wysiwyg')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    box.current?.focus()
+  }, [])
+
   useEffect(() => { void save().finally(() => setSaved(true)) }, [])
 
   useEffect(() => {
@@ -131,7 +142,7 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
   const zipped = scope === 'canvas' && eachFrame && frames.length > 0
   const file = format === 'excalidraw'
   const request = (): Record<string, unknown> => ({
-    format: file ? 'png' : format, background, dark, scale: 2,
+    format: file ? 'png' : format, background, dark, scale,
     embedScene: embedded,
     ...(watermark === null ? {} : { watermark }),
     ...(scope === 'frame' ? { frameId } : scope === 'selection' ? { elementIds: selectedIds } : {})
@@ -147,11 +158,11 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
     : [{ name: scope === 'frame' && frame ? frame.name : scope === 'selection' ? 'the selection' : 'the whole canvas', body: preview(request()) }]
 
   // One picture for each frame, numbered in the order the frames are listed in.
-  const zipFrames = async (): Promise<Blob> => {
-    const draw = (id: string): Promise<Blob> | Blob => (file ? sceneFile([id]) : render(base, { ...request(), frameId: id }))
+  const zipFrames = async (warned: Set<string>): Promise<Blob> => {
+    const draw = (id: string): Promise<Blob> | Blob => (file ? sceneFile([id]) : render(base, { ...request(), frameId: id }, undefined, warned))
     const files: Record<string, Uint8Array> = {}
     for (const [i, f] of frames.entries()) {
-      const picture = await draw(f.id)
+      const picture = await Promise.resolve(draw(f.id)).catch((error: Error) => { throw new Error(`Frame "${f.name}": ${error.message}`) })
       files[`${String(i + 1).padStart(2, '0')}-${slug(f.name) || 'frame'}${embedded ? '.excalidraw' : ''}.${format}`] = new Uint8Array(await picture.arrayBuffer())
     }
     // Stored, not deflated: PNG is compressed already.
@@ -164,13 +175,15 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
     try {
       // The .excalidraw file comes from the page, so it is there even when saving is not.
       if (!file) await save()
-      const blob = zipped ? await zipFrames() : file ? sceneFile(scope === 'frame' ? [frameId] : scope === 'selection' ? selectedIds : undefined) : await render(base, request())
+      const warned = new Set<string>()
+      const blob = zipped ? await zipFrames(warned) : file ? sceneFile(scope === 'frame' ? [frameId] : scope === 'selection' ? selectedIds : undefined) : await render(base, request(), undefined, warned)
+      const notes = [...warned].map((warning) => ` Note: ${warning}.`).join('')
       if (action === 'copy') {
         await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })])
-        setMessage({ text: 'Copied to the clipboard.', failed: false })
+        setMessage({ text: `Copied to the clipboard.${notes}`, failed: false })
       } else {
         download(blob, filename)
-        setMessage({ text: `Saved ${filename}.`, failed: false })
+        setMessage({ text: `Saved ${filename}.${notes}`, failed: false })
       }
     } catch (error) {
       setMessage({ text: (error as Error).message, failed: true })
@@ -184,7 +197,7 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
 
   return (
     <div className="dialog-backdrop" onClick={onClose}>
-      <div className="dialog" role="dialog" aria-label="Export and share" onClick={(event) => event.stopPropagation()}>
+      <div className="dialog" role="dialog" aria-label="Export and share" ref={box} tabIndex={-1} onClick={(event) => event.stopPropagation()}>
         <div className="dialog-head">
           <div className="dialog-tabs" role="tablist">
             <button role="tab" aria-selected={tab === 'export'} className="btn-secondary" onClick={() => setTab('export')}>Export image</button>
@@ -221,6 +234,12 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
               <label><input type="radio" name="format" checked={file} onChange={() => setFormat('excalidraw')} /> Excalidraw file (.excalidraw)</label>
               <label><input type="checkbox" checked={embedScene} disabled={format !== 'png'} onChange={(event) => setEmbedScene(event.target.checked)} /> Embed scene (the picture can be opened and edited again)</label>
               <label><input type="checkbox" checked={background} disabled={file} onChange={(event) => setBackground(event.target.checked)} /> Background</label>
+              <label><input type="checkbox" checked={dark} disabled={file} onChange={(event) => setDark(event.target.checked)} /> Dark</label>
+              <label className="dialog-field">Size
+                <select value={scale} disabled={format !== 'png'} onChange={(event) => setScale(Number(event.target.value))}>
+                  {[1, 2, 3].map((times) => <option key={times} value={times}>{times}×</option>)}
+                </select>
+              </label>
               {!file && configured && !configured.fixed && (
                 <label className="dialog-field">Watermark
                   <input type="text" value={watermark ?? configured.watermark} maxLength={WATERMARK_MAX_LENGTH} placeholder="None" onChange={(event) => setWatermark(event.target.value)} />
@@ -230,7 +249,7 @@ export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, 
             <div className="dialog-actions">
               <button className="btn-primary" disabled={busy} onClick={() => void run('download')}>Download</button>
               <button className="btn-secondary" disabled={busy || format !== 'png' || zipped} onClick={() => void run('copy')}>Copy</button>
-              {message && <span className={message.failed ? 'dialog-error' : 'dialog-note'} role="status">{message.text}</span>}
+              {message && <span className={message.failed ? 'dialog-error' : 'dialog-note'} role="status" ref={(line) => line?.scrollIntoView({ block: 'nearest' })}>{message.text}</span>}
             </div>
           </div>
         )}

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 
 const size = png => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) });
@@ -21,7 +22,86 @@ test('a browser PNG export honours the scale', async ({ page, request }) => {
 
   await request.post('/api/elements/batch', { data: { elements: [{ id: 'far', type: 'rectangle', x: 20000, y: 100, width: 200, height: 100 }] } });
   await page.waitForTimeout(1500);
-  expect((await render(1)).width).toBe(8192);
+  expect((await render(1)).width).toBe(4096);
+  const res = await request.post('/api/export/image', { data: { format: 'png', renderer: 'browser', scale: 2 } });
+  expect((await res.json()).warnings.join()).toContain('within 4096px');
+
+  const dialog = await openExport(page);
+  await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download' }).click()]);
+  await expect(dialog.getByRole('status')).toContainText('stays within 4096px');
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+});
+
+test('an SVG over the size limit is refused, from the tab and in the dialog', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  const text = 'word '.repeat(20000);
+  for (const from of [0, 60]) {
+    const added = await request.post('/api/elements/batch', { data: { elements: Array.from({ length: 60 }, (_, i) => ({ id: `t${from + i}`, type: 'text', x: 0, y: (from + i) * 40, text, fontSize: 16 })) } });
+    expect(added.ok()).toBeTruthy();
+  }
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled({ timeout: 30000 });
+  await page.waitForTimeout(1500);
+  for (const renderer of ['node', 'browser']) {
+    const res = await request.post('/api/export/image', { data: { format: 'svg', renderer }, timeout: 60000 });
+    expect(res.status()).toBe(400);
+    expect((await res.json()).error).toMatch(/over the 10 MB limit: export one frame or a selection/);
+  }
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+});
+
+test('Ctrl+Shift+E opens the export dialog, not Excalidraw\'s own, and takes the keyboard', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [{ id: 'a', type: 'rectangle', x: 100, y: 100, width: 200, height: 100, backgroundColor: '#ffc9c9', fillStyle: 'solid' }] } });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+  const elements = async () => (await (await request.get('/api/elements')).json()).elements;
+  const dialog = page.getByRole('dialog', { name: 'Export and share' });
+
+  await page.mouse.click(700, 700);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+Shift+E');
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('.ImageExportModal')).toHaveCount(0);
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.waitForTimeout(2000);
+  expect((await elements()).map(e => e.id)).toEqual(['a']);
+
+  await page.mouse.click(700, 700);
+  await page.keyboard.press('t');
+  await page.mouse.click(700, 500);
+  await page.keyboard.type('half typed');
+  await page.keyboard.press('Control+Shift+E');
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('textarea.excalidraw-wysiwyg')).toHaveCount(0);
+  await expect.poll(async () => (await elements()).map(e => e.text)).toContain('half typed');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+});
+
+test('the dialog exports at the size and in the colours chosen', async ({ page, request }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await request.post('/api/elements', { data: { id: 'sized', type: 'rectangle', x: 0, y: 0, width: 200, height: 100 } });
+  await page.goto('/');
+  await openExport(page);
+  const dialog = page.getByRole('dialog', { name: 'Export and share' });
+  await expect(dialog.getByLabel('Dark')).not.toBeChecked();
+  await dialog.getByLabel('Dark').check();
+  const take = async times => {
+    await dialog.getByLabel('Size').selectOption(times);
+    const sent = page.waitForRequest(r => r.url().endsWith('/api/export/image') && !r.postDataJSON().maxSize);
+    const got = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Download' }).click();
+    expect((await sent).postDataJSON()).toMatchObject({ scale: Number(times), dark: true });
+    return size(await readFile(await (await got).path()));
+  };
+  const once = await take('1');
+  const thrice = await take('3');
+  expect(Math.abs(thrice.width - once.width * 3)).toBeLessThanOrEqual(3);
 });
 
 test('every frame can be downloaded as one zip', async ({ page, request }) => {

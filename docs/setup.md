@@ -238,14 +238,15 @@ The `AI_*` variables are listed in [Built-in AI](ai.md#configuration).
 | `DAIGRAM_HEADERS` | JSON object of extra HTTP headers sent on every request to the canvas server, e.g. `{"Authorization":"Bearer <secret>"}`. For a canvas behind a reverse proxy that expects a header. See [Extra request headers](#extra-request-headers) | (unset) |
 | `DAIGRAM_EXPORT_DIR` | Directory MCP file tools may read and write (symlinks resolved; `.excalidraw`, `.json`, `.md`, `.png`, `.svg` files only) | current working dir |
 | `DAIGRAM_MCP_HTTP_FILES` | `1` lets MCP over HTTP use `filePath` (shared by all canvases) | off |
-| `DAIGRAM_RENDER_MAX_DIM` | Largest side of a PNG export, in pixels | `8192` |
+| `DAIGRAM_RENDER_MAX_DIM` | Largest side of a PNG export, in pixels; a larger picture is scaled down | `4096` |
+| `DAIGRAM_SVG_MAX_MB` | Largest SVG export; a larger one is refused | `10` |
 | `DAIGRAM_PNG_WORKER_TIMEOUT_MS` | Timeout for the isolated PNG rasterizer, in milliseconds | `120000` |
 | `DAIGRAM_DATA_DIR` | Optional local durable-state directory | (unset; in-memory) |
 | `DAIGRAM_TRASH_DAYS` | With a data directory, permanently delete a removed canvas once it has been in `canvases/.trash/` this many days (checked at start and hourly). `/health` then reports `trash_days` | (unset or `0`: kept) |
 | `DAIGRAM_EVIDENCE_URL` | Where the page opens the source of evidence: a URL with `{file}`, `{start}`, `{end}`, `{commit}` | (none) |
 | `DAIGRAM_AI_RATING_URL` | Where the page posts a thumbs up or down on an AI chat run. After a run the chat offers both; a thumb at once POSTs JSON `{runId, rating: "up"\|"down", model}`, and **Send details** POSTs the same with `comment?, request?, reply?, before?, after?` (`before` and `after` are base64 PNGs of the canvas, or of the frame the run was held to, included only if ticked; `null` for an empty one). The host should let a later POST with the same `runId` replace the earlier one. `request` also holds, on further lines, the messages added during the run that it read. Same rules as `DAIGRAM_FEEDBACK_URL` | (none: no thumbs) |
 | `DAIGRAM_FEEDBACK_URL` | Where the Feedback dialog's **Send** posts a report (see [Menus and feedback](canvas.md#menus-and-feedback)) | (none: no Send button) |
-| `DAIGRAM_WATERMARK` | A line added under exported PNG and SVG pictures. One export can set its own or none (the **Watermark** field in Export & share, `--watermark`, `watermark` on `POST /api/export/image`); a read-only request cannot. Excalidraw's own copy-as-picture shortcuts do not add it | (none) |
+| `DAIGRAM_WATERMARK` | A line added under exported PNG and SVG pictures. One export can set its own or none (the **Watermark** field in Export & share, `--watermark`, `watermark` on `POST /api/export/image`); a read-only request cannot. Excalidraw's own copy-as-picture shortcuts do not add it, nor apply the size limits above | (none) |
 | `DAIGRAM_TUTORIAL` | `off` skips the Tutorial canvas of a first start | (on) |
 | `DAIGRAM_SHARE_UPLOAD_URL` | Where `share` uploads the encrypted scene (an excalidraw-json `POST` endpoint) | `https://json.excalidraw.com/api/v2/post/` |
 | `DAIGRAM_SHARE_BASE_URL` | Excalidraw app that share links open in | `https://excalidraw.com` |

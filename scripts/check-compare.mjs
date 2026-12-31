@@ -224,6 +224,8 @@ try {
     const [full, half] = [await width({}), await width({ scale: 1 })];
     assert.ok(Math.abs(full - 2 * half) <= 2, `${full} and ${half}`);
     for (const scale of [0.5, 9]) assert.equal((await compare({ scale })).status, 400);
+    assert.equal(await width({ maxSize: 200 }), 200);
+    assert.equal((await compare({ maxSize: 10 })).status, 400);
   });
 
   await check('the CLI compares a snapshot or a file with the canvas and writes both pictures', () => {

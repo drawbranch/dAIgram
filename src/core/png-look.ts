@@ -83,14 +83,10 @@ function geometries(png: Pixels, width: number, height: number, framed: boolean)
  * drawing the scene each likely way and keeping the one that matches. Throws when none does, or when two do.
  */
 export async function findLook(original: Buffer, scene: RenderableScene, frameIds: Array<string | undefined>): Promise<Look> {
-  const side = Math.max(original.readUInt32BE(16), original.readUInt32BE(20));
-  if (side > maxDimension()) {
-    throw new Error(`This picture is ${side}px on its longer side, over the ${maxDimension()}px daigram draws: saving would shrink it. Set DAIGRAM_RENDER_MAX_DIM=${side} to edit it`);
-  }
   const png = pixels(original);
   const candidates: Look[] = [];
   for (const frameId of frameIds) {
-    const size = await renderScene(scene, { format: 'svg', embedFonts: false, padding: 0, frameId, watermark: '' });
+    const size = await renderScene(scene, { format: 'svg', embedFonts: false, padding: 0, frameId, watermark: '', measureOnly: true });
     for (const geometry of geometries(png, size.width, size.height, frameId !== undefined)) {
       for (const background of [true, false]) {
         for (const dark of [false, true]) candidates.push({ ...geometry, background, dark, frameId, watermark: '' });
