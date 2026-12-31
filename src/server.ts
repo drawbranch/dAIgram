@@ -40,7 +40,7 @@ import { withCanvas } from './core/canvas-client.js';
 import { importScene, sceneFileOf } from './core/scene-io.js';
 import { decodeSceneInput } from './core/scene-input.js';
 import { routeArrowAround, spreadParallel } from './core/arrow-routing.js';
-import { bindingsOf, followEnds, followShape, reconcileBindings, unlist } from './core/binding-integrity.js';
+import { bindingsOf, followEnds, followShape, reconcileBindings, relist, unlist } from './core/binding-integrity.js';
 import { joinTitles, rejoin, titleOf } from './core/table-ends.js';
 import { arrowEnds, estimatedTextSize } from './core/layout-check.js';
 import { EXPRESS_SERVER_URL } from './core/config.js';
@@ -1163,9 +1163,13 @@ app.post('/api/elements/batch', (req: Request, res: Response) => {
     resolveArrowBindings(canvas, createdElements, !replace);
 
     const replacedCount = replace ? canvas.elements.size : 0;
-    commitCanvasMutation(canvas, () => {
+    const relisted = commitCanvasMutation(canvas, () => {
       if (replace) { keepSafetyCopy(canvas); canvas.elements.clear(); }
       createdElements.forEach(el => canvas.elements.set(el.id, el));
+      // Those in this batch are broadcast with it, as they now are.
+      const others = relist(canvas.elements, createdElements).filter(e => !createdElements.includes(e));
+      for (const e of others) Object.assign(e, { updatedAt: new Date().toISOString(), version: (e.version || 0) + 1 });
+      return others;
     });
 
     // Publish only after clear + replacement have reached one checkpoint.
@@ -1185,6 +1189,7 @@ app.post('/api/elements/batch', (req: Request, res: Response) => {
       elements: createdElements
     };
     broadcast(canvas, message);
+    for (const element of relisted) broadcast(canvas, { type: 'element_updated', element } as ElementUpdatedMessage);
 
     res.json({
       success: true,

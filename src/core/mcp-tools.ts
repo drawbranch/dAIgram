@@ -103,7 +103,7 @@ const allTools: Tool[] = [
         elbowed: { type: 'boolean', description: 'For arrows between two shapes (startElementId and endElementId): run at right angles round the other shapes instead of a straight line. Re-route later with route_arrows.' },
         customData: CUSTOM_DATA,
         startElementId: { type: 'string', description: 'For arrows: ID of the element to bind the arrow start to. Arrow auto-routes to element edge; a table is joined on its title row.' },
-        endElementId: { type: 'string', description: 'For arrows: ID of the element to bind the arrow end to. Arrow auto-routes to element edge.' },
+        endElementId: { type: 'string', description: 'For arrows: ID of the element to bind the arrow end to. Arrow auto-routes to element edge; a table is joined on its title row.' },
         endArrowhead: { type: 'string', description: 'Arrowhead style at end: arrow, bar, dot, triangle, or null' },
         startArrowhead: { type: 'string', description: 'Arrowhead style at start: arrow, bar, dot, triangle, or null' }
       },
@@ -543,8 +543,8 @@ const allTools: Tool[] = [
               fontFamily: { type: ['string', 'number'], description: 'Font family: virgil/hand/handwritten (1), helvetica/sans/sans-serif (2), cascadia/mono/monospace (3), excalifont (5), nunito (6), lilita/lilita one (7), comic shanns/comic (8), or numeric ID' },
               elbowed: { type: 'boolean', description: 'For arrows between two shapes (startElementId and endElementId): run at right angles round the other shapes instead of a straight line. Re-route later with route_arrows.' },
               customData: CUSTOM_DATA,
-              startElementId: { type: 'string', description: 'For arrows: ID of element to bind arrow start to' },
-              endElementId: { type: 'string', description: 'For arrows: ID of element to bind arrow end to' },
+              startElementId: { type: 'string', description: 'For arrows: ID of element to bind arrow start to (a table is joined on its title row)' },
+              endElementId: { type: 'string', description: 'For arrows: ID of element to bind arrow end to (a table is joined on its title row)' },
               endArrowhead: { type: 'string', description: 'Arrowhead style at end: arrow, bar, dot, triangle, or null' },
               startArrowhead: { type: 'string', description: 'Arrowhead style at start: arrow, bar, dot, triangle, or null' }
             },

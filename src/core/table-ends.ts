@@ -45,7 +45,9 @@ export function joinTitles(arrow: ServerElement, byId: ReadonlyMap<string, Serve
     // One the card already lists was drawn there: route_arrows moves it, lists and all.
     if (!card || !title || ((card.boundElements ?? []) as ReadonlyArray<{ id: string }>).some(b => b.id === a.id)) continue;
     const far = a[end === 'start' ? 'end' : 'start'];
-    if (a.elbowed !== true && overRows(a, end === 'start', card, title, far && byId.get(far.id))) {
+    const other = far && byId.get(far.id);
+    // A table at the far end is aimed at on its title too, whether or not that end has been turned yet.
+    if (a.elbowed !== true && overRows(a, end === 'start', card, title, other && (titleOf(other, byId.values()) ?? other))) {
       if (a.elbowed === false || (a.points?.length ?? 0) > 2) continue;
       a.elbowed = true;
     }

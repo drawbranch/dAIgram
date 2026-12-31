@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // An arrow that means a whole table joins its title row, however it was drawn; and deleting an arrow leaves no shape listing it.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freePort } from './lib/free-port.mjs';
@@ -155,6 +155,42 @@ try {
     const after = await scene();
     assert.deepEqual(after.filter(e => e.boundElements?.some(b => b.type === 'arrow')).map(e => e.id), []);
     assert.deepEqual((await tool('check_layout', {})).issues.filter(i => i.kind === 'broken-binding'), []);
+  });
+
+  const box = (id, x, more = {}) => ({ id, type: 'rectangle', x, y: 0, width: 100, height: 60, ...more });
+  const link = { id: 'link', type: 'arrow', x: 100, y: 30, width: 100, height: 0, points: [[0, 0], [100, 0]], startBinding: { elementId: 'l', focus: 0, gap: 0 }, endBinding: { elementId: 'r', focus: 0, gap: 0 } };
+  const listedOn = async id => (await scene()).find(e => e.id === id).boundElements;
+  const joined = async () => {
+    await clear();
+    const boundElements = [{ type: 'arrow', id: 'link' }];
+    await send('POST', '/api/elements/sync', { elements: [box('l', 0, { boundElements }), box('r', 200, { boundElements }), link] });
+  };
+  const apply = patch => spawnSync('node', [join(root, 'dist', 'bin.js'), 'apply', '-'], { env: { ...process.env, EXPRESS_SERVER_URL: base, DAIGRAM_NO_AUTOSTART: '1' }, input: JSON.stringify(patch), encoding: 'utf8' });
+  const whole = async () => {
+    for (const id of ['l', 'r']) assert.deepEqual(await listedOn(id), [{ type: 'arrow', id: 'link' }], id);
+    assert.deepEqual((await tool('check_layout', {})).issues.filter(i => i.kind === 'broken-binding'), []);
+  };
+
+  await check('a patch that deletes an arrow and creates it again leaves both shapes listing it', async () => {
+    await joined();
+    const run = apply({ delete: ['link'], create: [link] });
+    assert.equal(run.status, 0, run.stderr);
+    await whole();
+  });
+
+  await check('a patch that fails puts the deleted arrow back, listed', async () => {
+    await joined();
+    assert.notEqual(apply({ delete: ['link'], create: [{ id: 'link', type: 'arrow', x: 0, y: 0, endElementId: 'typo' }] }).status, 0);
+    await whole();
+  });
+
+  await check('a label or a shape created again under its id is joined up again', async () => {
+    await joined();
+    await send('POST', '/api/elements/batch', { elements: [{ id: 'name', type: 'text', x: 10, y: 10, text: 'L', containerId: 'l' }] });
+    assert.deepEqual(await listedOn('l'), [{ type: 'arrow', id: 'link' }, { id: 'name', type: 'text' }]);
+    await send('DELETE', '/api/elements/l');
+    await send('POST', '/api/elements/batch', { elements: [box('l', 0)] });
+    assert.deepEqual((await listedOn('l')).map(b => b.id).sort(), ['link', 'name']);
   });
 
   await check('a list naming an arrow already gone is cleared by an update of the shape', async () => {
