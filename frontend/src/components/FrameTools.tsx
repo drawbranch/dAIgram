@@ -49,6 +49,8 @@ const PANEL_WIDTH = 240
 // Where the editor's own format panel ends, and where its top right buttons do.
 const LEFT_PANEL = 232
 const TOP_BUTTONS = 56
+// A name's button and the gap before it.
+const BUTTON_ROOM = 30
 
 type Place = { className: string; style: { left?: number; top?: number; right?: number; bottom?: number } }
 
@@ -67,10 +69,14 @@ export function FrameTools({ ready, frames, selected, appState, toScreen, compac
   useLayoutEffect(() => {
     const stage = layer.current?.getBoundingClientRect()
     if (!stage) return
-    const found = !ready ? [] : frames.flatMap(({ id }) => {
-      const box = id === appState?.editingFrame ? undefined : nameOf(id)?.getBoundingClientRect()
-      return box ? [{ id, left: Math.round(box.right - stage.left + 6), top: Math.round(box.top - stage.top + box.height / 2) }] : []
+    const boxes = !ready ? [] : frames.flatMap(({ id }) => {
+      const box = nameOf(id)?.getBoundingClientRect()
+      return box ? [{ id, box }] : []
     })
+    // Zoomed out, a button would lie over the next frame's name; the name and the list still select its own frame.
+    const found = boxes.filter(({ id, box }) => id !== appState?.editingFrame && !boxes.some(({ box: other }) =>
+      other !== box && other.left < box.right + BUTTON_ROOM && other.right > box.right && other.top < box.bottom && other.bottom > box.top
+    )).map(({ id, box }) => ({ id, left: Math.round(box.right - stage.left + 6), top: Math.round(box.top - stage.top + box.height / 2) }))
     if (JSON.stringify(found) !== JSON.stringify(names)) setNames(found)
 
     if (!floating) return

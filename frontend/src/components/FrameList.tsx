@@ -17,6 +17,9 @@ export interface FrameListProps {
   onResize: (id: string) => void
   canResize: (id: string) => boolean
   onDelete: (id: string) => void
+  onShowAll: () => void
+  /** Absent while the canvas cannot be edited. */
+  onArrange?: () => void
   onAdd: () => void
   canMakeFrame: boolean
   onMakeFromSelection: () => void

@@ -1,3 +1,4 @@
+import { nextFrameRect as gridRect } from '../../../src/core/frame-layout'
 // Every top-level frame is listed in the side panel: nothing is stored beyond the frame element itself.
 export interface Frame {
   id: string
@@ -52,10 +53,6 @@ export function uniqueFrameName(frames: readonly Frame[], wanted?: string, excep
 
 // The same limit the server holds names to (MAX_FRAME_NAME in src/core/frames.ts): a long name is cut off in the side panel.
 export const MAX_FRAME_NAME = 24
-export const FRAME_WIDTH = 1600
-export const FRAME_HEIGHT = 1000
-// A frame has room to grow before it meets the next one, so frames start a good way apart.
-const GAP = 1600
 
 const orderOf = (e: Placed): number =>
   typeof e.customData?.frameOrder === 'number' && Number.isFinite(e.customData.frameOrder) ? e.customData.frameOrder : Infinity
@@ -88,8 +85,10 @@ interface Viewport {
   height: number
 }
 
-// The frame covering most of the view; none while zoomed out far enough that no frame dominates.
+// The frame covering most of the view; none while zoomed out far enough that no frame dominates, or to see them all.
 export function activeFrameId(frames: readonly Frame[], view: Viewport): string | null {
+  const whole = (p: Frame): boolean => p.x >= view.x && p.y >= view.y && p.x + p.width <= view.x + view.width && p.y + p.height <= view.y + view.height
+  if (frames.length > 1 && frames.every(whole)) return null
   let best: { id: string; share: number } | null = null
   for (const p of frames) {
     const w = Math.min(p.x + p.width, view.x + view.width) - Math.max(p.x, view.x)
@@ -101,25 +100,6 @@ export function activeFrameId(frames: readonly Frame[], view: Viewport): string 
   return best?.id ?? null
 }
 
-// Whole numbers: stored frame coordinates stay readable. Keep in step with src/core/frames.ts.
 export function nextFrameRect(frames: readonly Frame[], elements: readonly Placed[]): Viewport {
-  const live = elements.filter((e) => !e.isDeleted)
-  const last = frames[frames.length - 1]
-  const size = { width: FRAME_WIDTH, height: FRAME_HEIGHT }
-  let x: number
-  let y: number
-  if (last) {
-    x = Math.ceil(Math.max(...frames.map((p) => p.x + p.width)) + GAP)
-    y = Math.round(last.y)
-  } else if (live.length > 0) {
-    x = Math.ceil(Math.max(...live.map((e) => e.x + e.width)) + GAP)
-    y = Math.round(Math.min(...live.map((e) => e.y)))
-  } else {
-    x = 0
-    y = 0
-  }
-  const blocked = (rect: Viewport): boolean =>
-    live.some((e) => e.x < rect.x + rect.width && e.x + e.width > rect.x && e.y < rect.y + rect.height && e.y + e.height > rect.y)
-  for (let i = 0; i < 200 && blocked({ x, y, ...size }); i++) x += size.width + GAP
-  return { x, y, ...size }
+  return gridRect(frames, elements.filter((e) => !e.isDeleted))
 }

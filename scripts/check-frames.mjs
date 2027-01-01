@@ -8,6 +8,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { freePort } from './lib/free-port.mjs';
+import { gridDeltas, moveFrames } from '../dist/core/frame-layout.js';
 
 const failures = [];
 async function check(name, fn) {
@@ -55,6 +56,8 @@ const reset = async (elements = []) => {
   for (const c of (await call('/api/comments')).body.comments) await call(`/api/comments/${c.id}`, 'DELETE');
 };
 const live = async () => (await call('/api/elements')).body.elements.filter(e => !e.isDeleted);
+const boxOn = (id, x, extra = {}) => ({ id, type: 'rectangle', x, y: 100, width: 100, height: 60, ...extra });
+const byId = async () => new Map((await live()).map(e => [e.id, e]));
 
 await check('the API keeps a frame\'s name and the frame an element belongs to', async () => {
   await reset();
@@ -107,11 +110,11 @@ await check('frame add puts a new frame one gap after the last, and refuses a du
   await reset([frame('a', 'Alpha', 0, 0)]);
   const added = JSON.parse((await cli(['frame', 'add', 'Beta'])).stdout).frame;
   assert.equal(added.name, 'Beta');
-  assert.ok(added.canvasX >= 800 + 1600, `a new frame starts a gap past the last one, got ${added.canvasX}`);
+  assert.ok(added.canvasX === 800 + 180, `a new frame starts a gap past the last one, got ${added.canvasX}`);
   assert.deepEqual([added.canvasY, added.width, added.height], [0, 1600, 1000], 'default size, not the last frame\'s');
   const sized = JSON.parse((await cli(['frame', 'add', 'Wide', '--width', '1200'])).stdout).frame;
   assert.equal(sized.width, 1200);
-  assert.ok(sized.canvasX >= added.canvasX + added.width + 1600);
+  assert.ok(sized.canvasX === added.canvasX + added.width + 180);
   const again = await cli(['frame', 'add', 'beta']);
   assert.equal(again.code, 1);
   assert.match(again.stderr, /already exists/);
@@ -126,7 +129,7 @@ await check('a new frame lands on whole numbers even when the last frame has dec
 await check('the first frame goes after existing content, and skips anything in the way', async () => {
   await reset([{ id: 'loose', type: 'rectangle', x: 0, y: 0, width: 300, height: 200 }]);
   const first = JSON.parse((await cli(['frame', 'add', 'First'])).stdout).frame;
-  assert.ok(first.canvasX >= 300 + 1600);
+  assert.equal(first.canvasX, 300 + 180);
   await reset([frame('a', 'A', 0, 0), { id: 'blocker', type: 'rectangle', x: 2500, y: 100, width: 100, height: 100 }]);
   const next = JSON.parse((await cli(['frame', 'add', 'B'])).stdout).frame;
   assert.ok(next.canvasX >= 2600, `must clear the blocker, got ${next.canvasX}`);
@@ -254,17 +257,49 @@ await check('apply --frame creates and updates in frame space, and grows the fra
   assert.deepEqual([made.x, made.y, made.frameId], [2900, 950, 'b']);
 });
 
-await check('growth that reaches a neighbouring frame is reported, and frame list flags the overlap', async () => {
+await check('frames fill a row of three, then the next row', async () => {
+  await reset();
+  for (const name of ['1', '2', '3', '4', '5']) await cli(['frame', 'add', name]);
+  const placed = JSON.parse((await cli(['frame', 'list'])).stdout).map(p => [p.canvasX, p.canvasY]);
+  assert.deepEqual(placed, [[0, 0], [1780, 0], [3560, 0], [0, 1180], [1780, 1180]]);
+});
+
+await check('arranging keeps the order the frames are read in, and a grid is left as it is', async () => {
+  const box = (id, x, y, height = 500) => ({ id, x, y, width: 800, height });
+  // Listed out of order; "b" stands a little lower than "a" and is in its row, "c" is a row down.
+  const frames = [box('d', 3000, 2000), box('c', 0, 1100), box('b', 2500, 200), box('a', 0, 0), box('e', 5000, 100, 900)];
+  const apply = moves => frames.map(f => ({ ...f, x: f.x + (moves.get(f.id)?.dx ?? 0), y: f.y + (moves.get(f.id)?.dy ?? 0) }));
+  const placed = apply(gridDeltas(frames, []));
+  assert.deepEqual(Object.fromEntries(placed.map(f => [f.id, [f.x, f.y]])), { a: [0, 0], b: [980, 0], e: [1960, 0], c: [0, 1080], d: [980, 1080] });
+  assert.equal(gridDeltas(placed, []).size, 0);
+  assert.equal(gridDeltas(placed.map(f => ({ ...f, x: f.x + 0.3, y: f.y - 0.2 })), []).size, 0, 'nor one that is off by less than can be seen');
+  assert.equal(gridDeltas(placed, [{ x: 100, y: 100, width: 50, height: 50 }]).size, 0, 'a note put on a grid does not move it');
+  const below = apply(gridDeltas(frames, [{ x: 1000, y: 100, width: 50, height: 50 }]));
+  assert.equal(Math.min(...below.map(f => f.y)), 330);
+  assert.equal(gridDeltas(below, [{ x: 1000, y: 100, width: 50, height: 50 }]).size, 0);
+});
+
+await check('a free end of an arrow goes with the frame the arrow is on, and with no other', async () => {
+  const at = (id, type, x, extra = {}) => ({ id, type, x, y: 0, width: 100, height: 60, ...extra });
+  const arrow = (id, frameId, x, extra) => at(id, 'arrow', x, { points: [[0, 0], [100, 0]], frameId, ...extra });
+  const moved = moveFrames([at('a', 'frame', 0), at('b', 'frame', 980), at('a1', 'rectangle', 0, { frameId: 'a' }), at('b1', 'rectangle', 1000, { frameId: 'b' }),
+    // On the frame that moves: one end on the shape of the one that stays, one free.
+    arrow('tail', 'b', 1200, { startBinding: { elementId: 'a1' } }),
+    arrow('loose', null, 100, { endBinding: { elementId: 'b1' } }),
+    arrow('plain', 'b', 1100, {})], new Map([['b', { dx: 500, dy: 0 }]]));
+  const ends = id => { const e = moved.get(id); return [e.x, e.x + e.points.at(-1)[0]]; };
+  assert.deepEqual(ends('tail'), [1200, 1800], 'the free end went with its frame, the end on a shape that stayed did not');
+  assert.deepEqual(ends('loose'), [100, 700], 'a free end on no frame stays, and the other follows its shape');
+  assert.deepEqual(ends('plain'), [1600, 1700]);
+});
+
+await check('growth that reaches a neighbouring frame is reported, moves nothing, and frame list flags the overlap', async () => {
   await reset([frame('a', 'Alpha', 0, 0), frame('b', 'Beta', 1000, 0)]);
-  assert.equal(JSON.parse((await cli(['frame', 'list'])).stdout).some(p => p.overlaps), false);
-  const clear = await cli(['add', '--frame', 'Alpha', '--one', '{"type":"rectangle","x":0,"y":400,"width":100,"height":400}']);
-  assert.equal(JSON.parse(clear.stdout).frameGrew.overlaps, undefined, 'growing downwards touches nobody');
-  assert.equal(JSON.parse(clear.stdout).frameGrew.warning, undefined);
-  assert.equal(clear.stderr, '');
   const hit = await cli(['add', '--frame', 'Alpha', '--one', '{"type":"rectangle","x":700,"y":50,"width":600,"height":100}']);
   const grew = JSON.parse(hit.stdout).frameGrew;
+  assert.equal((await byId()).get('b').x, 1000);
   assert.deepEqual(grew.overlaps, ['Beta']);
-  assert.match(grew.warning, /grew over "Beta" and now covers part of it/);
+  assert.match(grew.warning, /grew over "Beta" and now covers part of it.*Arrange frames/);
   assert.match(hit.stderr, /warning: frame "Alpha" now overlaps "Beta"/);
   const flagged = JSON.parse((await cli(['frame', 'list'])).stdout).map(p => [p.name, p.overlaps]);
   assert.deepEqual(flagged, [['Alpha', ['Beta']], ['Beta', ['Alpha']]]);
@@ -460,6 +495,74 @@ await check('a blank frame name is refused and the given one is trimmed', async 
   assert.match(blank.text, /blank/);
   assert.equal((await mcp('add_frame', { name: '  Intro ' })).json().frame.name, 'Intro');
   assert.equal((await live())[0].name, 'Intro');
+});
+
+const twoBoxes = () => reset([frame('f', 'Flow', 0, 0), boxOn('a', 40, { frameId: 'f' }), boxOn('b', 300, { frameId: 'f' }), frame('g', 'Other', 2000, 0), boxOn('c', 2040, { frameId: 'g' })]);
+const arrowBetween = (id, from, to, extra = {}) => ({ id, type: 'arrow', x: 0, y: 0, start: { id: from }, end: { id: to }, ...extra });
+
+await check('an arrow between two shapes of one frame is on that frame, however it was made', async () => {
+  await twoBoxes();
+  assert.equal((await call('/api/elements', 'POST', arrowBetween('ab', 'a', 'b'))).body.element.frameId, 'f');
+  await call('/api/elements/batch', 'POST', { elements: [arrowBetween('de', 'd', 'e'), boxOn('d', 500, { frameId: 'f' }), boxOn('e', 650, { frameId: 'f' })] });
+  await call('/api/elements', 'POST', arrowBetween('across', 'a', 'c'));
+  let now = await byId();
+  assert.equal(now.get('de').frameId, 'f');
+  assert.ok(!now.get('across').frameId);
+  await call('/api/elements/across', 'PUT', { end: { id: 'b' } });
+  assert.equal((await byId()).get('across').frameId, 'f', 'joined to another shape of the frame');
+
+  await call('/api/elements/b', 'PUT', { frameId: 'g', x: 2300 });
+  now = await byId();
+  assert.ok(!now.get('ab').frameId, 'it leaves a frame its shape has left');
+  await call('/api/elements/a', 'PUT', { frameId: 'g', x: 2100 });
+  assert.equal((await byId()).get('ab').frameId, 'g', 'and follows both shapes onto the next');
+});
+
+await check('an arrow joined elsewhere leaves a frame it no longer belongs to; one only put there stays', async () => {
+  const joined = (id, from, to) => ({ id, type: 'arrow', x: 0, y: 0, points: [[0, 0], [10, 0]], frameId: 'f', startBinding: from && { elementId: from }, endBinding: to && { elementId: to } });
+  const seed = () => reset([frame('f', 'Flow', 0, 0), boxOn('a', 40, { frameId: 'f' }), boxOn('b', 300, { frameId: 'f' }), boxOn('out', 1200), boxOn('far', 1500),
+    joined('ab', 'a', 'b'), joined('pointing', 'a', null)]);
+  await seed();
+  await call('/api/elements/ab', 'PUT', { strokeColor: '#e03131' });
+  await call('/api/elements/pointing', 'PUT', { strokeColor: '#e03131' });
+  let now = await byId();
+  assert.deepEqual([now.get('ab').frameId, now.get('pointing').frameId], ['f', 'f'], 'restyled, not rebound');
+  await call('/api/elements/ab', 'PUT', { start: { id: 'out' }, end: { id: 'far' } });
+  assert.ok(!(await byId()).get('ab').frameId, 'rebound through the API');
+  await seed();
+  await call('/api/elements/ab', 'PUT', { startBinding: { elementId: 'out' } });
+  assert.ok(!(await byId()).get('ab').frameId, 'rebound by its binding alone');
+
+  await seed();
+  const saved = async (id, change) => {
+    const element = { ...(await byId()).get(id), ...change };
+    await call('/api/elements/sync', 'POST', { changes: { upserts: [{ element: { ...element, version: (element.version ?? 1) + 1 } }], deletes: [] } });
+  };
+  await saved('pointing', { strokeColor: '#1971c2' });
+  await saved('ab', { startBinding: { elementId: 'out' }, endBinding: { elementId: 'far' } });
+  now = await byId();
+  assert.deepEqual([now.get('ab').frameId ?? null, now.get('pointing').frameId], [null, 'f']);
+  await cli(['frame', 'delete', 'Flow']);
+  assert.ok((await byId()).has('ab'));
+});
+
+await check('frame delete takes the arrows that only joined its shapes and resolves their comments', async () => {
+  // A replaced scene is stored as it is, as an older canvas was: the arrows say no frame.
+  const joined = (id, from, to) => ({ id, type: 'arrow', x: 0, y: 0, points: [[0, 0], [10, 0]], startBinding: { elementId: from }, endBinding: { elementId: to } });
+  await reset([frame('f', 'Flow', 0, 0), boxOn('a', 40, { frameId: 'f' }), boxOn('b', 300, { frameId: 'f' }), boxOn('out', 1200),
+    joined('ab', 'a', 'b'), joined('aout', 'a', 'out')]);
+  const pin = async (body) => (await call('/api/comments', 'POST', { text: 'hm', ...body })).body.comment.id;
+  const onShape = await pin({ anchorElementId: 'a' });
+  const onArrow = await pin({ anchorElementId: 'ab' });
+  const inside = await pin({ x: 200, y: 400 });
+  const outside = await pin({ anchorElementId: 'out' });
+  assert.ok(!(await byId()).get('ab').frameId);
+
+  const deleted = JSON.parse((await cli(['frame', 'delete', 'Flow'])).stdout);
+  assert.deepEqual([deleted.elements, deleted.resolvedComments], [3, 3]);
+  assert.deepEqual([...(await byId()).keys()].sort(), ['aout', 'out']);
+  const status = new Map((await call('/api/comments')).body.comments.map(c => [c.id, c.status]));
+  assert.deepEqual([onShape, onArrow, inside, outside].map(id => status.get(id)), ['resolved', 'resolved', 'resolved', 'open']);
 });
 
 server.kill('SIGTERM');

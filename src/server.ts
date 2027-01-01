@@ -43,6 +43,7 @@ import { routeArrowAround, spreadParallel } from './core/arrow-routing.js';
 import { bindingsOf, followEnds, followShape, reconcileBindings, relist, unlist } from './core/binding-integrity.js';
 import { joinTitles, rejoin, titleOf } from './core/table-ends.js';
 import { arrowEnds, estimatedTextSize } from './core/layout-check.js';
+import { frameArrows } from './core/frame-members.js';
 import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
 import { findExistingLoopbackListener } from './core/loopback.js';
@@ -577,7 +578,7 @@ app.post('/api/elements', (req: Request, res: Response) => {
 
     const relisted = commitCanvasMutation(canvas, () => {
       canvas.elements.set(id, element);
-      return relistStored(canvas, [element]);
+      return [...relistStored(canvas, [element]), ...frameStored(canvas, justMade([element]), [element])];
     });
 
     // Broadcast to all connected clients
@@ -712,9 +713,15 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
           reconciled.push(e);
         }
       }
-      return geometryChanged && updatedElement.type !== 'arrow' && updatedElement.type !== 'line'
+      const rerouted = geometryChanged && updatedElement.type !== 'arrow' && updatedElement.type !== 'line'
         ? rerouteBoundArrows(canvas, existingElement, updatedElement)
         : [];
+      if (retargeted || updates.frameId !== undefined) {
+        // A frame named in the same update is the caller's choice.
+        const rebound = retargeted && updates.frameId === undefined && joinedTo(existingElement) !== joinedTo(updatedElement);
+        reconciled.push(...frameStored(canvas, new Map([[id, existingElement.frameId]]), [updatedElement, ...rerouted, ...reconciled], new Set(rebound ? [id] : [])));
+      }
+      return rerouted;
     });
 
     // Publish only after the complete mutation has been checkpointed.
@@ -1015,6 +1022,17 @@ function relistStored(canvas: Canvas, stored: readonly ServerElement[]): ServerE
   return others;
 }
 
+// Call inside commitCanvasMutation, after the write. Returns what it changed besides `stored`, to broadcast.
+function frameStored(canvas: Canvas, changed: ReadonlyMap<string, string | null | undefined>, stored: readonly ServerElement[], rebound?: ReadonlySet<string>): ServerElement[] {
+  const others = frameArrows(canvas.elements, changed, rebound).filter(e => !stored.includes(e));
+  for (const e of others) Object.assign(e, { updatedAt: new Date().toISOString(), version: (e.version || 0) + 1 });
+  return others;
+}
+
+const joinedTo = (arrow: ServerElement): string => JSON.stringify(arrowEnds(arrow));
+
+const justMade = (elements: readonly ServerElement[]): Map<string, undefined> => new Map(elements.map(e => [e.id, undefined]));
+
 // Helper: resolve arrow bindings in a batch
 function resolveArrowBindings(canvas: Canvas, batchElements: ServerElement[], includeExisting = true): void {
   const elementMap = new Map<string, ServerElement>();
@@ -1178,7 +1196,7 @@ app.post('/api/elements/batch', (req: Request, res: Response) => {
     const relisted = commitCanvasMutation(canvas, () => {
       if (replace) { keepSafetyCopy(canvas); canvas.elements.clear(); }
       createdElements.forEach(el => canvas.elements.set(el.id, el));
-      return relistStored(canvas, createdElements);
+      return [...relistStored(canvas, createdElements), ...frameStored(canvas, justMade(createdElements), createdElements)];
     });
 
     // Publish only after clear + replacement have reached one checkpoint.
@@ -1469,8 +1487,21 @@ app.post('/api/elements/sync', (req: Request, res: Response) => {
         touched = [...canvas.elements.keys(), ...next.map(e => e.id)];
       }
       if (next.length === 0) keepSafetyCopy(canvas);
+      const framesBefore = new Map([...canvas.elements.values()].map(e => [e.id, e.frameId ?? null]));
+      const joinsBefore = new Map([...canvas.elements.values()].filter(e => e.type === 'arrow' || e.type === 'line').map(e => [e.id, joinedTo(e)]));
       canvas.elements.clear();
       next.forEach(element => canvas.elements.set(element.id, element));
+      // A replaced scene is stored as it is; only what a page added, put on another frame or joined elsewhere is looked at.
+      if (changes) {
+        const moved = new Map(touched
+          .filter(id => canvas.elements.has(id) && framesBefore.get(id) !== (canvas.elements.get(id)!.frameId ?? null))
+          .map(id => [id, framesBefore.get(id)]));
+        const rebound = new Set(touched.filter(id => {
+          const now = canvas.elements.get(id);
+          return !!now && joinsBefore.has(id) && !moved.has(id) && joinsBefore.get(id) !== joinedTo(now);
+        }));
+        touched.push(...frameStored(canvas, moved, [], rebound).map(e => e.id));
+      }
     });
 
     if (!changes) nextEpoch(canvas);

@@ -140,6 +140,21 @@ export function createCommentRouter(broadcast: (canvas: Canvas, message: WebSock
     respond(req, res, (canvas) => ({ comment: change(canvas, find(canvas, req.params.id!), draft => { draft.status = 'open'; }) }));
   });
 
+  // Pins a comment that is on no element to one, where it stands, so that it goes wherever that goes.
+  router.post('/:id/anchor', (req: Request, res: Response) => {
+    respond(req, res, (canvas) => {
+      const comment = find(canvas, req.params.id!);
+      const anchor = typeof req.body.anchorElementId === 'string' ? canvas.elements.get(req.body.anchorElementId) : undefined;
+      if (!anchor) throw new HttpError(400, 'anchorElementId does not match an element');
+      // A page that holds the element elsewhere than it is stored says where the comment stands from it.
+      const dx = req.body.dx === undefined ? comment.x - anchor.x : coordinate(req.body.dx, 'dx');
+      const dy = req.body.dy === undefined ? comment.y - anchor.y : coordinate(req.body.dy, 'dy');
+      return {
+        comment: change(canvas, comment, draft => Object.assign(draft, { anchorElementId: anchor.id, dx, dy })),
+      };
+    });
+  });
+
   router.delete('/:id', (req: Request, res: Response) => {
     respond(req, res, (canvas) => {
       const comment = find(canvas, req.params.id!);
