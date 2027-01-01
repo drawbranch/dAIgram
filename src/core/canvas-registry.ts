@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import logger from '../utils/logger.js';
 import { createCanvas } from './canvas.js';
+import { adoptIntoFrames, framesToAdopt } from './frame-adopt.js';
 import { MAIN_CANVAS_ID, isCanvasId } from './canvas-id.js';
 import type { Canvas } from './canvas.js';
 import { STATE_FILE_NAME, commitCanvasMutation, forgetDurableBlobs, loadDurableState } from './canvas-persistence.js';
@@ -272,8 +273,21 @@ export class CanvasRegistry {
     // A canvas from before ids existed gets one now. A canvas.json that cannot be read is left alone: it is not ours to overwrite.
     if (dir && !meta?.uid && (meta || !existsSync(join(dir, META_FILE)))) this.keepMeta(canvas);
     const status = loadDurableState(canvas);
+    this.heal(canvas);
     this.canvases.set(id, canvas);
     return { canvas, status };
+  }
+
+  // A canvas saved before shapes drawn over a frame joined it: arranging the frames would leave them behind.
+  private heal(canvas: Canvas): void {
+    const adopt = framesToAdopt(canvas.elements);
+    if (!adopt.size) return;
+    try {
+      commitCanvasMutation(canvas, () => adoptIntoFrames(canvas.elements, adopt));
+      logger.info(`Canvas "${canvas.id}": put ${adopt.size} element(s) on the frame they lie inside`);
+    } catch (error) {
+      logger.warn(`Could not put loose elements of canvas "${canvas.id}" on their frames: ${(error as Error).message}`);
+    }
   }
 
   private summary(id: string): CanvasSummary {
