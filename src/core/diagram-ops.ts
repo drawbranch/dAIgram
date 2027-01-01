@@ -58,14 +58,57 @@ export const DiagramArgs = z.object({
   frame: z.string().optional()
 });
 
+// The fields only some kinds or types of diagram draw.
+const NODE_KINDS_OF: Record<string, readonly string[]> = { rows: ['table', 'step', 'class'], json: ['json'], number: ['step'] };
+const NOT_IN: Record<string, { node: readonly string[]; edge: readonly string[]; spec: readonly string[] }> = {
+  flow: { node: ['start', 'days'], edge: [], spec: [] },
+  swimlane: { node: ['start', 'days'], edge: [], spec: ['direction'] },
+  mindmap: { node: ['start', 'days'], edge: [], spec: ['direction', 'spacing'] },
+  sequence: { node: ['kind', 'rows', 'json', 'number', 'start', 'days', 'link'], edge: ['cardinality', 'relation', 'fromColumn', 'toColumn'], spec: ['direction', 'spacing'] },
+  gantt: { node: ['kind', 'rows', 'json', 'number', 'link'], edge: ['cardinality', 'relation', 'fromColumn', 'toColumn'], spec: ['direction', 'spacing'] }
+};
+
+/** What was given but is not drawn: fields that are not known, or that this type of diagram or kind of node has no place for. */
+function unused(given: unknown, args: z.infer<typeof DiagramArgs>): string[] {
+  const warnings: string[] = [];
+  const not = NOT_IN[args.type ?? 'flow']!;
+  const type = `a ${args.type ?? 'flow'} diagram`;
+  const unknown = (raw: unknown, parsed: object, where: string): void => {
+    const keys = Object.keys((raw ?? {}) as object).filter(key => !(key in parsed));
+    if (keys.length) warnings.push(`${where}: ${keys.join(', ')} ${keys.length === 1 ? 'is not a field' : 'are not fields'}, so ${keys.length === 1 ? 'it was' : 'they were'} left out`);
+  };
+  const raw = given as { nodes?: unknown[]; edges?: unknown[]; groups?: unknown[] };
+  unknown(raw, args, 'The diagram');
+  for (const field of not.spec) if (field in args) warnings.push(`The ${field} does not apply to ${type}`);
+  args.nodes.forEach((node, i) => {
+    unknown(raw.nodes?.[i], node, `Node "${node.id}"`);
+    const kind = node.kind ?? 'box';
+    for (const [field, value] of Object.entries(node)) {
+      if (value === undefined) continue;
+      if (not.node.includes(field) && !(field === 'kind' && value === 'box')) warnings.push(`The ${field} of "${node.id}" is not drawn in ${type}`);
+      else if (NODE_KINDS_OF[field] && !NODE_KINDS_OF[field].includes(kind)) warnings.push(`The ${field} of "${node.id}" is not drawn: only a ${NODE_KINDS_OF[field].join(' or ')} node shows ${field}`);
+    }
+    if (node.label && (kind === 'start' || kind === 'end') && !not.node.includes('kind')) warnings.push(`The label of "${node.id}" is not shown: a ${kind} marker has no text`);
+  });
+  args.edges?.forEach((edge, i) => {
+    const where = `The edge from "${edge.from}" to "${edge.to}"`;
+    unknown(raw.edges?.[i], edge, where);
+    for (const field of not.edge) if (field in edge) warnings.push(`${where}: ${field} does not apply to ${type}`);
+  });
+  args.groups?.forEach((group, i) => unknown(raw.groups?.[i], group, `Group "${group.label}"`));
+  return warnings;
+}
+
 /** Lays a described diagram out and draws it: on a frame (positions relative to it) or to the right of what is there. */
 export async function drawDiagram(args: unknown) {
-  const { x, y, frame: frameRef, type, ...spec } = DiagramArgs.parse(args);
+  const parsed = DiagramArgs.parse(args);
+  const { x, y, frame: frameRef, type, ...spec } = parsed;
   const scope = frameRef === undefined ? undefined : await frameScope(frameRef);
   const existing = await getElements();
   const taken = new Set(existing.map(e => e.id));
   const laid = type === 'sequence' ? layoutSequence(spec, taken) : type === 'gantt' ? layoutGantt(spec, taken)
     : await layoutDiagram({ ...spec, ...(type === 'mindmap' || type === 'swimlane' ? { type } : {}) }, taken, linkTargets(existing));
+  laid.warnings.push(...unused(args, parsed));
   const near = existing.filter(placeable);
   const right = near.length ? Math.max(...near.map(e => e.x + (e.width ?? 0))) + 120 : 0;
   const [ox, oy] = scope ? [x ?? 40, y ?? 40] : [x ?? right, y ?? (near.length ? Math.min(...near.map(e => e.y)) : 0)];

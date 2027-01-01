@@ -28,8 +28,8 @@ await check('a Mermaid sequence diagram is read: participants with names, messag
     loop every minute
     Note over A: ignored`);
   assert.deepEqual(read.nodes.map(n => [n.id, n.label, n.kind]), [['C', 'Client', 'participant'], ['U', 'User\nagent', 'participant'], ['A', undefined, 'participant']]);
-  assert.deepEqual(read.edges, [{ from: 'C', to: 'A', label: 'POST /orders' }, { from: 'A', to: 'C', label: '201 Created', style: 'dashed' }, { from: 'A', to: 'U', label: 'notify' }, { from: 'U', to: 'A' }]);
-  assert.equal(read.warnings.length, 3);
+  assert.deepEqual(read.edges, [{ from: 'C', to: 'A', label: 'POST /orders' }, { from: 'A', to: 'C', label: '201 Created', style: 'dashed' }, { from: 'A', to: 'U', label: 'notify' }, { from: 'U', to: 'A' }, { from: 'A', to: 'A', label: 'retry' }]);
+  assert.equal(read.warnings.length, 2);
   assert.deepEqual(parseSequence('---\ntitle: x\n---\nsequenceDiagram\n  A->>B: hi').edges, [{ from: 'A', to: 'B', label: 'hi' }]);
 });
 
@@ -118,15 +118,15 @@ try {
 
   await check('create_from_mermaid draws sequence text with the sequence layout, so every message is attached', async () => {
     await clear();
-    const result = await tool('create_from_mermaid', { mermaidDiagram: 'sequenceDiagram\n  participant C as Client\n  C->>API: POST /orders\n  API-->>C: 201 Created\n  C->>C: ignored' });
+    const result = await tool('create_from_mermaid', { mermaidDiagram: 'sequenceDiagram\n  participant C as Client\n  C->>API: POST /orders\n  API-->>C: 201 Created\n  C->>C: validate' });
     assert.equal(result.success, true);
-    assert.equal(result.warnings.length, 1);
+    assert.equal(result.warnings, undefined);
     const arrows = (await scene()).filter(e => e.type === 'arrow');
-    assert.equal(arrows.length, 2);
+    assert.equal(arrows.length, 3);
     assert.ok(arrows.every(a => a.startBinding?.elementId && a.endBinding?.elementId));
     const extracted = await tool('extract_diagram', {});
     assert.deepEqual(extracted.nodes.map(n => [n.id, n.label]), [['C', 'Client'], ['API', 'API']]);
-    assert.deepEqual(extracted.edges.map(e => [e.from, e.to, e.label, e.style]), [['C', 'API', 'POST /orders', undefined], ['API', 'C', '201 Created', 'dashed']]);
+    assert.deepEqual(extracted.edges.map(e => [e.from, e.to, e.label, e.style]), [['C', 'API', 'POST /orders', undefined], ['API', 'C', '201 Created', 'dashed'], ['C', 'C', 'validate', undefined]]);
   });
 
   await check('create_from_mermaid copes with long labels, odd ids, config and diagrams it cannot draw', async () => {
@@ -145,11 +145,53 @@ try {
     await assert.rejects(() => tool('create_from_mermaid', { mermaidDiagram: `sequenceDiagram\n${many}` }), /at most 100 participants/);
   });
 
-  await check('a message to an unknown participant or to itself is left out and reported', async () => {
+  await check('a message to an unknown participant is left out and reported', async () => {
     await clear();
-    const result = await tool('layout_diagram', { type: 'sequence', nodes: [{ id: 'a' }, { id: 'b' }], edges: [{ from: 'a', to: 'b', label: 'hi' }, { from: 'a', to: 'zzz' }, { from: 'b', to: 'b' }] });
-    assert.equal(result.warnings.length, 2);
+    const result = await tool('layout_diagram', { type: 'sequence', nodes: [{ id: 'a' }, { id: 'b' }], edges: [{ from: 'a', to: 'b', label: 'hi' }, { from: 'a', to: 'zzz' }] });
+    assert.equal(result.warnings.length, 1);
     assert.equal((await scene()).filter(e => e.type === 'arrow').length, 1);
+  });
+
+  await check('a message to itself loops beside its lifeline in its place in the order, and survives a round trip', async () => {
+    await clear();
+    const edges = [{ from: 'a', to: 'a', label: 'load config' }, { from: 'a', to: 'b', label: 'ask' }, { from: 'b', to: 'b', label: 'check the whole request against every rule' }, { from: 'b', to: 'a', label: 'ok', style: 'dashed' }, { from: 'b', to: 'b' }];
+    const result = await tool('layout_diagram', { type: 'sequence', nodes: [{ id: 'a' }, { id: 'b' }], edges });
+    assert.equal(result.warnings, undefined);
+    assert.equal(result.issues, undefined);
+    const all = await scene();
+    const arrows = all.filter(e => e.type === 'arrow').sort((x, y) => x.y - y.y);
+    assert.equal(arrows.length, 5);
+    const loops = [arrows[0], arrows[2], arrows[4]];
+    for (const loop of loops) {
+      assert.equal(loop.points.length, 4);
+      assert.ok(loop.points[1][0] > 0 && loop.points[3][0] === 0 && loop.points[3][1] > 0, 'out to the right, down and back');
+      const [from, to] = [loop.startBinding, loop.endBinding].map(b => all.find(e => e.id === b.elementId));
+      assert.ok(from.id !== to.id && to.y > from.y && from.groupIds[0] === to.groupIds[0], 'two ports of one lifeline');
+    }
+    arrows.slice(1).forEach((next, i) => assert.ok(next.y - (arrows[i].y + arrows[i].points.at(-1)[1]) >= 60, 'the next message starts below'));
+    const lifelines = all.filter(e => e.customData?.intent?.part === 'lifeline').sort((x, y) => x.x - y.x);
+    assert.ok(arrows[0].x + arrows[0].points[1][0] < lifelines[1].x, 'the loop ends before the next lifeline');
+    const extracted = await tool('extract_diagram', {});
+    const said = list => list.map(e => [e.from, e.to, e.label, e.style]);
+    assert.deepEqual(said(extracted.edges), said(edges));
+    const { mermaid } = await tool('extract_diagram', { format: 'mermaid' });
+    assert.equal((await tool('diff_diagram', { mermaid })).same, true);
+    await clear();
+    await tool('create_from_mermaid', { mermaidDiagram: mermaid });
+    assert.deepEqual(said((await tool('extract_diagram', {})).edges), said(edges));
+  });
+
+  await check('what a sequence diagram or another type cannot use is reported, not dropped', async () => {
+    await clear();
+    const result = await tool('layout_diagram', { type: 'sequence', direction: 'right', title: 'x', nodes: [{ id: 'a', kind: 'database', link: 'b' }, { id: 'b', rows: [{ name: 'r' }] }], edges: [{ from: 'a', to: 'b', colour: 'red', cardinality: { from: 'one' } }] });
+    const said = result.warnings.join('\n');
+    for (const field of ['title', 'direction', 'kind of "a"', 'link of "a"', 'rows of "b"', 'colour', 'cardinality']) assert.match(said, new RegExp(field));
+    await clear();
+    const flow = await tool('layout_diagram', { nodes: [{ id: 'a', rows: [{ name: 'r' }] }, { id: 'b', kind: 'start', label: 'Go', days: 2 }], edges: [{ from: 'a', to: 'b' }] });
+    for (const field of ['rows of "a"', 'label of "b"', 'days of "b"']) assert.match(flow.warnings.join('\n'), new RegExp(field));
+    await clear();
+    const plain = await tool('layout_diagram', { nodes: [{ id: 'a', kind: 'box' }, { id: 'b' }], edges: [{ from: 'a', to: 'b' }] });
+    assert.equal(plain.warnings, undefined);
   });
 
   await check('ids made for one participant never clash with another participant\'s, and a message called message-1 is fine', async () => {

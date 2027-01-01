@@ -28,7 +28,6 @@ export function parseSequence(source: string): ParsedFlowchart {
     const { from, arrow, to, text } = message.groups as { from: string; arrow: string; to: string; text?: string };
     declare(from);
     declare(to);
-    if (from === to) { warnings.push(`Skipped "${line.slice(0, 60)}": a message to itself is not drawn`); continue; }
     const label = text && br(text.trim());
     edges.push({ from, to, ...(label ? { label } : {}), ...(arrow.startsWith('--') ? { style: 'dashed' } : {}) });
   }

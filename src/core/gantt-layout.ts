@@ -86,6 +86,7 @@ export function layoutGantt(spec: DiagramSpec, taken: ReadonlySet<string> = new 
     seen.add(key);
     const missing = [edge.from, edge.to].find(end => !known.has(end));
     if (missing) warnings.push(`A dependency from "${edge.from}" to "${edge.to}" was left out: "${missing}" is not a task`);
+    if (!missing && edge.from === edge.to) warnings.push(`A dependency from "${edge.from}" to itself was left out`);
     return !missing && edge.from !== edge.to;
   });
   const wanted = ['gantt-axis', ...tasks.flatMap(t => [t.node.id, `${t.node.id}:name`]), ...sections.map(s => `${s.id}:section`)];

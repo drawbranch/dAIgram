@@ -40,7 +40,8 @@ import { withCanvas } from './core/canvas-client.js';
 import { importScene, sceneFileOf } from './core/scene-io.js';
 import { decodeSceneInput } from './core/scene-input.js';
 import { routeArrowAround, spreadParallel } from './core/arrow-routing.js';
-import { bindingsOf, followEnds, followShape, reconcileBindings } from './core/binding-integrity.js';
+import { bindingsOf, followEnds, followShape, reconcileBindings, relist, unlist } from './core/binding-integrity.js';
+import { joinTitles, rejoin, titleOf } from './core/table-ends.js';
 import { arrowEnds, estimatedTextSize } from './core/layout-check.js';
 import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
@@ -574,7 +575,10 @@ app.post('/api/elements', (req: Request, res: Response) => {
       resolveArrowBindings(canvas, [element]);
     }
 
-    commitCanvasMutation(canvas, () => canvas.elements.set(id, element));
+    const relisted = commitCanvasMutation(canvas, () => {
+      canvas.elements.set(id, element);
+      return relistStored(canvas, [element]);
+    });
 
     // Broadcast to all connected clients
     const message: ElementCreatedMessage = {
@@ -582,6 +586,7 @@ app.post('/api/elements', (req: Request, res: Response) => {
       element: element
     };
     broadcast(canvas, message);
+    for (const other of relisted) broadcast(canvas, { type: 'element_updated', element: other } as ElementUpdatedMessage);
 
     res.json({
       success: true,
@@ -640,6 +645,11 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
       const next: Record<string, unknown> = { intent, evidence, description, ...(updates.customData as Record<string, unknown>) };
       for (const key of ['intent', 'evidence', 'description']) if (next[key] == null) delete next[key];
       updatedElement.customData = next;
+    }
+
+    // A list left behind by an arrow that is gone has no other way to be cleared.
+    if (Array.isArray(updatedElement.boundElements)) {
+      updatedElement.boundElements = (updatedElement.boundElements as Array<{ id: string; type: string }>).filter(b => b.type !== 'arrow' || canvas.elements.has(b.id)) as ServerElement['boundElements'];
     }
 
     // Keep Excalidraw text source in sync when clients update text via REST.
@@ -805,7 +815,12 @@ app.delete('/api/elements/:id', (req: Request, res: Response) => {
       });
     }
 
-    commitCanvasMutation(canvas, () => canvas.elements.delete(id));
+    const unlisted = commitCanvasMutation(canvas, () => {
+      canvas.elements.delete(id);
+      const changed = unlist(canvas.elements, id);
+      for (const e of changed) Object.assign(e, { updatedAt: new Date().toISOString(), version: (e.version || 0) + 1 });
+      return changed;
+    });
 
     // Broadcast to all connected clients
     const message: ElementDeletedMessage = {
@@ -813,6 +828,7 @@ app.delete('/api/elements/:id', (req: Request, res: Response) => {
       elementId: id!
     };
     broadcast(canvas, message);
+    for (const element of unlisted) broadcast(canvas, { type: 'element_updated', element } as ElementUpdatedMessage);
 
     res.json({
       success: true,
@@ -991,6 +1007,14 @@ function resizePoints(before: ServerElement, after: ServerElement): void {
   Object.assign(after, { points: pointsFromSize(after) });
 }
 
+// Lists what was just stored on the shapes it names. Returns the others that changed, to broadcast: the stored ones are sent
+// as they now are. Call inside commitCanvasMutation.
+function relistStored(canvas: Canvas, stored: readonly ServerElement[]): ServerElement[] {
+  const others = relist(canvas.elements, stored).filter(e => !stored.includes(e));
+  for (const e of others) Object.assign(e, { updatedAt: new Date().toISOString(), version: (e.version || 0) + 1 });
+  return others;
+}
+
 // Helper: resolve arrow bindings in a batch
 function resolveArrowBindings(canvas: Canvas, batchElements: ServerElement[], includeExisting = true): void {
   const elementMap = new Map<string, ServerElement>();
@@ -1006,6 +1030,7 @@ function resolveArrowBindings(canvas: Canvas, batchElements: ServerElement[], in
   const routed: ServerElement[] = [];
   for (const el of batchElements) {
     if (el.type !== 'arrow' && el.type !== 'line') continue;
+    joinTitles(el, elementMap);
     const startRef = (el as any).start as { id: string } | undefined;
     const endRef = (el as any).end as { id: string } | undefined;
 
@@ -1150,9 +1175,10 @@ app.post('/api/elements/batch', (req: Request, res: Response) => {
     resolveArrowBindings(canvas, createdElements, !replace);
 
     const replacedCount = replace ? canvas.elements.size : 0;
-    commitCanvasMutation(canvas, () => {
+    const relisted = commitCanvasMutation(canvas, () => {
       if (replace) { keepSafetyCopy(canvas); canvas.elements.clear(); }
       createdElements.forEach(el => canvas.elements.set(el.id, el));
+      return relistStored(canvas, createdElements);
     });
 
     // Publish only after clear + replacement have reached one checkpoint.
@@ -1172,6 +1198,7 @@ app.post('/api/elements/batch', (req: Request, res: Response) => {
       elements: createdElements
     };
     broadcast(canvas, message);
+    for (const element of relisted) broadcast(canvas, { type: 'element_updated', element } as ElementUpdatedMessage);
 
     res.json({
       success: true,
@@ -1204,6 +1231,7 @@ app.post('/api/elements/route', (req: Request, res: Response) => {
 
   const routed: ServerElement[] = [];
   const skipped: Array<{ id: string; reason: string }> = [];
+  const rejoined = new Set<ServerElement>();
   // A search can take tens of milliseconds and nothing else runs meanwhile, so one call routes a bounded number.
   const MAX_ROUTES = 200;
   arrows.slice(MAX_ROUTES).forEach(arrow => skipped.push({ id: arrow.id, reason: `over ${MAX_ROUTES} arrows in one call; call again with these ids` }));
@@ -1211,17 +1239,26 @@ app.post('/api/elements/route', (req: Request, res: Response) => {
     for (const arrow of arrows.slice(0, MAX_ROUTES)) {
       const ends = [(arrow as any).start?.id ?? (arrow as any).startBinding?.elementId, (arrow as any).end?.id ?? (arrow as any).endBinding?.elementId];
       const [start, end] = ends.map(id => (id ? canvas.elements.get(id) : undefined));
-      if (arrow.type !== 'arrow') skipped.push({ id: arrow.id, reason: 'not an arrow' });
-      else if (!start || !end) skipped.push({ id: arrow.id, reason: 'it does not start and end on shapes' });
-      else if (!routeArrowAround(arrow, start, end, canvas.elements.values())) skipped.push({ id: arrow.id, reason: 'no route found; left as it was' });
+      if (arrow.type !== 'arrow') { skipped.push({ id: arrow.id, reason: 'not an arrow' }); continue; }
+      if (!start || !end) { skipped.push({ id: arrow.id, reason: 'it does not start and end on shapes' }); continue; }
+      // An arrow still on a table's card is routed to its title row, and joined there.
+      const [from, to] = [titleOf(start, canvas.elements.values()) ?? start, titleOf(end, canvas.elements.values()) ?? end];
+      if (!routeArrowAround(arrow, from, to, canvas.elements.values())) skipped.push({ id: arrow.id, reason: 'no route found; left as it was' });
       else {
+        for (const [card, title] of [[start, from], [end, to]] as const) {
+          if (card === title) continue;
+          rejoin(arrow, card, title);
+          rejoined.add(card).add(title);
+        }
         const { trunk: _was, ...customData } = (arrow.customData ?? {}) as Record<string, unknown>;
         Object.assign(arrow, { elbowed: true, customData: trunk ? { ...customData, trunk: true } : customData, updatedAt: new Date().toISOString(), version: (arrow.version || 0) + 1 });
         routed.push(arrow);
       }
     }
     spreadParallel(routed, canvas.elements);
+    for (const shape of rejoined) Object.assign(shape, { updatedAt: new Date().toISOString(), version: (shape.version || 0) + 1 });
   });
+  for (const element of rejoined) broadcast(canvas, { type: 'element_updated', element } as ElementUpdatedMessage);
   for (const arrow of routed) broadcast(canvas, { type: 'element_updated', element: arrow } as ElementUpdatedMessage);
   res.json({ success: true, routed: routed.map(a => a.id), skipped });
 });
