@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ServerElement } from '../types.js';
+import { joinByName, type KeyEdge, type KeyTable } from './column-match.js';
 import {
   batchCreateElementsStrict, getElements, routeArrowsStrict, saveSnapshot, selectElements, updateElementStrict
 } from './canvas-client.js';
@@ -290,8 +291,33 @@ export async function updateDiagram(args: unknown) {
     if (!columns[column]) throw new Error(`${labelOf(end)} has no column "${column}" drawn as a row: its columns are ${Object.keys(columns).join(', ')}`);
     return columns[column];
   };
-  const newEdges = (add?.edges ?? []).flatMap(edge => {
-    const [from, to] = [endOf(edge.from), endOf(edge.to)];
+  const asked = (add?.edges ?? []).map(edge => ({ edge, from: endOf(edge.from), to: endOf(edge.to) }));
+  // A table is told apart by its shape, as below: the same id can name two nodes on different frames.
+  const keyOf = (end: End): string => (end.fresh ? end.id : end.node!.element);
+  const keyTables = new Map<string, KeyTable>();
+  const addTable = (key: string, id: string, label: string, columns: KeyTable['columns']): void => {
+    keyTables.set(key, { key, name: label || id, names: [id, ...(label ? [label] : [])], columns });
+  };
+  // The marker of a drawn column is what its row says before the name.
+  const markerOf = (row: string, column: string): string => {
+    const shape = byElement.get(row)!;
+    const text = String(all.find(e => e.type === 'text' && e.containerId === row)?.text ?? (shape as { label?: { text?: string } }).label?.text ?? shape.text ?? '').replace(/\s+/g, ' ').trim();
+    const at = ` ${text} `.indexOf(` ${column} `);
+    return at > 0 ? text.slice(0, at) : '';
+  };
+  for (const node of [...canvas.nodes, ...asked.flatMap(a => [a.from, a.to]).flatMap(end => (end.outside ? [end.node!] : []))]) {
+    if (node.kind !== 'table' || removedNodes.has(node.id)) continue;
+    const set = change?.nodes?.find(edit => edit.rows && findNode(canvas, edit.node).id === node.id);
+    addTable(node.element, node.id, labelChanges.find(c => c.node === node)?.label ?? node.label,
+      set?.rows ?? Object.entries(node.columns ?? {}).map(([name, row]) => ({ name, marker: markerOf(row, name) })));
+  }
+  for (const node of newNodes) if (node.kind === 'table') addTable(node.id, node.id, node.label ?? '', node.rows ?? []);
+  const keyed = ({ edge, from, to }: typeof asked[number]): KeyEdge => ({ ...edge, from: keyOf(from), to: keyOf(to) });
+  const drawnAlready: KeyEdge[] = whole.edges.filter(e => !removedArrows.has(e.element)).map(e => ({ ...e, from: shapeById.get(e.from)!, to: shapeById.get(e.to)! }));
+  const joins = joinByName(keyTables, asked.map(keyed), drawnAlready);
+  const newEdges = asked.flatMap(({ edge: given, from, to }, i) => {
+    const join = joins[i];
+    const edge = { ...given, ...(join?.matched || join?.duplicate ? { fromColumn: join.fromColumn, toColumn: join.toColumn } : {}) };
     const across = !!(from.outside || to.outside);
     if (across && (from.fresh || to.fresh || (from.outside && to.outside))) throw new Error(`An arrow to a node on another frame must join it to a node that is already on this frame (${labelOf(from)} → ${labelOf(to)})`);
     const [fromShape, toShape] = [shapeOf(from, edge.fromColumn), shapeOf(to, edge.toColumn)];
@@ -301,7 +327,9 @@ export async function updateDiagram(args: unknown) {
       warnings.push(`The arrow ${labelOf(from)} → ${labelOf(to)} is already there, so it was not added`);
       return [];
     }
-    summary.push(`Connected ${labelOf(from)} → ${labelOf(to)}${edge.label ? ` ("${edge.label}")` : ''}`);
+    if (join?.duplicate) { warnings.push(`The arrow ${labelOf(from)} → ${labelOf(to)} is listed twice; it is added once`); return []; }
+    if (join?.warning) warnings.push(join.warning);
+    summary.push(`Connected ${labelOf(from)} → ${labelOf(to)}${edge.label ? ` ("${edge.label}")` : ''}${join?.matched ? `, joining ${join.matched} (matched by name)` : ''}`);
     return [{ ...edge, from, to, fromShape, toShape, across }];
   });
 

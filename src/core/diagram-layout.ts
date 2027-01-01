@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { joinByName, type KeyTable } from './column-match.js';
 import { CHAR_EM } from './layout-check.js';
 import { linkTo, resolveLink } from './links.js';
 import type { Evidence } from './evidence.js';
@@ -64,6 +65,8 @@ export interface DiagramElement { [key: string]: unknown; id?: string; type: str
 export interface LaidOutDiagram {
   /** What was left out or changed to draw the rest (an edge to a node that does not exist, an id already taken). */
   warnings: string[];
+  /** The columns matched by name for edges that named none, the foreign key first. */
+  matched?: string[];
   /** The prefix put in front of every id: the one asked for, or one chosen because the ids were taken. */
   idPrefix: string;
   elements: DiagramElement[];
@@ -316,6 +319,8 @@ interface Plan {
   groups: Array<DiagramGroup & { zone: string; zoneLabel: string }>;
   parts: Map<string, Parts>;
   warnings: string[];
+  /** The columns matched by name for edges that named none. */
+  matched: string[];
   /** Every element id the diagram will make, before any prefix. */
   ids: string[];
 }
@@ -340,6 +345,8 @@ function plan(spec: DiagramSpec): Plan {
     warnings.push(`The column "${column}" is not a row of the table "${end}", so the edge joins the table`);
     return undefined;
   };
+  // Edges that ask for columns, whether or not those exist: no others are chosen for them.
+  const namedColumns = new Set<DiagramEdge>();
   // A state or a class can point at itself; its arrow loops over a corner.
   const loops = new Set<string>();
   const groupNamed = new Set((spec.groups ?? []).flatMap(group => (group.id && !known.has(group.id) ? [group.id] : [])));
@@ -358,6 +365,7 @@ function plan(spec: DiagramSpec): Plan {
     const key = JSON.stringify([edge.from, edge.to, edge.label ?? '', fromColumn ?? '', toColumn ?? '']);
     if (drawnEdges.has(key)) { warnings.push(`The edge from "${edge.from}" to "${edge.to}" is listed twice; it is drawn once`); return []; }
     drawnEdges.add(key);
+    if (given.fromColumn !== undefined || given.toColumn !== undefined) namedColumns.add(edge);
     return [edge];
   });
   // Ids the diagram makes beyond the nodes' own (a card's header and body, a zone and its title) never take one that is
@@ -401,8 +409,21 @@ function plan(spec: DiagramSpec): Plan {
       if (!group.nodes.length) { warnings.push(`Group "${group.label}" has no nodes and was left out`); zoned.delete(group.zone); groups.splice(groups.indexOf(group), 1); dropped = true; break; }
     }
   }
+  const tables = new Map<string, KeyTable>(nodes.flatMap(n => (n.kind === 'table' && spec.type !== 'mindmap'
+    ? [[n.id, { key: n.id, name: n.label || n.id, names: [n.id, ...(n.label ? [n.label] : [])], columns: n.rows ?? [] }] as const] : [])));
+  const joins = joinByName(tables, edges.filter(e => !namedColumns.has(e)), edges.filter(e => namedColumns.has(e)));
+  const matched: string[] = [];
+  let unnamed = 0;
+  const columned = edges.flatMap((edge): DiagramEdge[] => {
+    const join = namedColumns.has(edge) ? undefined : joins[unnamed++];
+    if (!join) return [edge];
+    if (join.duplicate) { warnings.push(`The edge from "${edge.from}" to "${edge.to}" is listed twice; it is drawn once`); return []; }
+    if (join.warning) { warnings.push(join.warning); return [edge]; }
+    matched.push(join.matched!);
+    return [{ ...edge, fromColumn: join.fromColumn, toColumn: join.toColumn }];
+  });
   // ELK has no edge between a group and what is inside it.
-  const joinable = edges.filter(edge => {
+  const joinable = columned.filter(edge => {
     const empty = [edge.from, edge.to].find(end => groupNamed.has(end) && !zoned.has(end));
     if (empty !== undefined) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: the group "${empty}" has no nodes`); return false; }
     if ((zoned.has(edge.from) && within(edge.to, edge.from)) || (zoned.has(edge.to) && within(edge.from, edge.to))) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: a group cannot be joined to its own members`); return false; }
@@ -410,7 +431,7 @@ function plan(spec: DiagramSpec): Plan {
   });
   const rowIds = nodes.flatMap(node => (node.kind === 'table' ? (node.rows ?? []).map((_, i) => rowId(node.id, i)) : []));
   const ids = [...known, ...[...parts.values()].flatMap(p => [p.header, p.body]), ...rowIds, ...groups.flatMap(g => [g.zone, g.zoneLabel])];
-  return { nodes, edges: joinable, groups, parts, warnings, ids };
+  return { nodes, edges: joinable, groups, parts, warnings, matched, ids };
 }
 
 // Every node is in a lane: those in no group go into one of their own, and a lane holds no lanes.
@@ -594,5 +615,5 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   }));
   // The arrows are in the order of the edges.
   arrows.forEach((arrow, i) => { const evidence = drawn.edges[i]!.evidence; if (evidence) arrow.customData = { ...(arrow.customData as object), evidence }; });
-  return { warnings, idPrefix: prefix, elements: [...zones, ...elements, ...arrows], shapes, width: Math.ceil(graph.width ?? 0), height: Math.ceil(graph.height ?? 0) };
+  return { warnings, ...(drawn.matched.length ? { matched: drawn.matched } : {}), idPrefix: prefix, elements: [...zones, ...elements, ...arrows], shapes, width: Math.ceil(graph.width ?? 0), height: Math.ceil(graph.height ?? 0) };
 }
