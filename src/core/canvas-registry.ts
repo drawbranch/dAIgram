@@ -283,15 +283,16 @@ export class CanvasRegistry {
 
   // For a canvas saved before shapes drawn over a frame joined it: arranging the frames would leave them behind.
   private heal(canvas: Canvas): void {
-    const adopt = framesToAdopt(canvas.elements);
-    if (adopt.size) {
-      try {
+    // Whatever is wrong with what was saved, the canvas must still load.
+    try {
+      const adopt = framesToAdopt(canvas.elements);
+      if (adopt.size) {
         commitCanvasMutation(canvas, () => adoptIntoFrames(canvas.elements, adopt));
         logger.info(`Canvas "${canvas.id}": put ${adopt.size} element(s) on the frame they lie inside`);
-      } catch (error) {
-        logger.warn(`Could not put loose elements of canvas "${canvas.id}" on their frames: ${(error as Error).message}`);
-        return;
       }
+    } catch (error) {
+      logger.warn(`Could not put loose elements of canvas "${canvas.id}" on their frames: ${(error as Error).message}`);
+      return;
     }
     canvas.framesHealed = true;
     this.keepMeta(canvas);

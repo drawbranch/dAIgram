@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { freePort } from './lib/free-port.mjs';
 import { gridDeltas, moveFrames } from '../dist/core/frame-layout.js';
 import { goesWithFrames } from '../dist/core/frame-members.js';
+import { framesToAdopt } from '../dist/core/frame-adopt.js';
 
 const failures = [];
 async function check(name, fn) {
@@ -603,6 +604,24 @@ await check('a group joins a frame whole or not at all', async () => {
   assert.deepEqual(await at(['in-1', 'in-2', 'part-1', 'part-2', 'split-1', 'split-2']), ['f', 'f', null, null, null, null]);
 });
 
+await check('an arrow counts as a shape unless it joins two shapes that are there', async () => {
+  const arrow = (id, y, extra) => ({ id, type: 'arrow', x: 40, y, points: [[0, 0], [200, 0]], ...extra });
+  await reset([...flow, box('a', 40), arrow('half', 200, { startBinding: { elementId: 'a' } }),
+    arrow('gone', 250, { startBinding: { elementId: 'a' }, endBinding: { elementId: 'nothing' } }),
+    arrow('half-out', 300, { points: [[0, 0], [900, 0]], startBinding: { elementId: 'a' } })]);
+  assert.deepEqual(await at(['half', 'gone', 'half-out']), ['f', 'f', null]);
+});
+
+await check('a saved scene that is huge or malformed does not break adopting', () => {
+  const scene = (elements) => new Map([frame('f', 'Flow', 0, 0), ...elements].map(e => [e.id, e]));
+  const many = Array.from({ length: 30000 }, (_, i) => box(`m${i}`, 40, 100, { groupIds: ['big'] }));
+  assert.equal(framesToAdopt(scene(many)).size, 30000);
+  const line = (id, points) => ({ id, type: 'line', x: 40, y: 200, points });
+  const odd = framesToAdopt(scene([box('text-groups', 40, 100, { groupIds: 'x' }), line('holes', [null, [10, 0]]), line('words', [['a', 0], [10, 0]]),
+    { ...line('no-list', {}), width: 10, height: 10 }, line('long', Array.from({ length: 300000 }, () => [1, 1]))]));
+  assert.deepEqual([...odd.keys()].sort(), ['long', 'no-list', 'text-groups']);
+});
+
 await check('what a page sends is left as the editor put it, and a replaced scene is not', async () => {
   await reset(flow);
   await call('/api/elements/sync', 'POST', { changes: { upserts: [{ element: { ...box('drawn', 40), version: 1 } }], deletes: [] } });
@@ -634,7 +653,9 @@ await check('a canvas saved before is healed at its first load only', async () =
     // As a page sends it, which is kept as it is.
     const upserts = [frame('f', 'Flow', 0, 0), box('a', 40), box('b', 300), box('out', 750),
       { id: 'a-b', type: 'arrow', x: 0, y: 0, points: [[0, 0], [10, 0]], startBinding: { elementId: 'a' }, endBinding: { elementId: 'b' } },
-      { id: 'a-label', type: 'text', x: 50, y: 110, width: 40, height: 20, text: 'A', containerId: 'a' }
+      { id: 'a-label', type: 'text', x: 50, y: 110, width: 40, height: 20, text: 'A', containerId: 'a' },
+      // Joined to two shapes on the frame, but routed below it: on the frame it would be clipped.
+      { id: 'round', type: 'arrow', x: 90, y: 160, points: [[0, 0], [0, 500], [260, 500], [260, 0]], startBinding: { elementId: 'a' }, endBinding: { elementId: 'b' } }
     ].map(element => ({ element: { ...element, version: 1 } }));
     await sync({ upserts });
     assert.ok(!(await saved()).get('a').frameId);
@@ -642,7 +663,7 @@ await check('a canvas saved before is healed at its first load only', async () =
     unmark();
     child = await start();
     const healed = await saved();
-    assert.deepEqual(['a', 'b', 'a-b', 'a-label', 'out'].map(id => healed.get(id).frameId ?? null), ['f', 'f', 'f', 'f', null]);
+    assert.deepEqual(['a', 'b', 'a-b', 'a-label', 'out', 'round'].map(id => healed.get(id).frameId ?? null), ['f', 'f', 'f', 'f', null, null]);
     // Taken off its frame by hand, it stays off.
     await sync({ upserts: [{ element: { ...healed.get('a'), frameId: null, version: healed.get('a').version + 1 } }] });
     const removed = await saved();
