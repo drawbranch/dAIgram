@@ -236,8 +236,10 @@ try {
     const result = await tool('layout_diagram', erd);
     assert.deepEqual(Object.keys(result.shapes).sort(), ['orders', 'sample', 'users']);
     const els = await scene();
-    const arrow = els.find(e => e.type === 'arrow' && e.start?.id === 'orders-header');
-    assert.equal(arrow.end.id, 'users-header');
+    // orders.user_id names the users table, so the edge is joined to the columns.
+    assert.deepEqual(result.joinedByName, ['orders.user_id → users.id']);
+    const arrow = els.find(e => e.type === 'arrow' && e.start?.id === 'orders:row-2');
+    assert.equal(arrow.end.id, 'users:row-1');
     assert.equal(arrow.elbowed, true);
     assert.equal(arrow.label?.text, 'many-to-one');
     assert.deepEqual(result.issues ?? [], []);

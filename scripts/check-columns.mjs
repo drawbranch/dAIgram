@@ -200,6 +200,121 @@ try {
     assert.ok(diagram.edges.some(e => e.from === 'payments' && e.fromColumn === 'order_id' && e.to === 'orders' && e.toColumn === 'id'));
     await assert.rejects(() => tool('update_diagram', { add: { nodes: [{ id: 'x', kind: 'table', rows: rows(['a'])  }], edges: [{ from: 'x', to: 'orders', fromColumn: 'zzz', toColumn: 'id' }] } }), /its columns are a/);
   });
+  const table = (id, label, ...list) => ({ id, kind: 'table', label, rows: rows(...list) });
+  const pk = ['id', 'uuid', 'PK'];
+  const fk = name => [name, 'uuid', 'FK'];
+  const one = { from: 'zero-or-many', to: 'one' };
+  const columnsOf = async () => (await tool('extract_diagram', {})).edges.map(e => [e.from, e.fromColumn ?? '', e.to, e.toColumn ?? '', e.cardinality?.from ?? '']);
+  const draw = async (nodes, edges) => { await clear(); return tool('layout_diagram', { nodes, edges }); };
+
+  await check('an edge that names no column is joined to the foreign key that plainly names the other table, whichever end holds it', async () => {
+    const nodes = [table('installation', 'installation', pk), table('repository', 'Repositories', pk, fk('installationId')), table('account', 'GitHub account', pk), table('t4', 'token', pk, ['account_id', 'uuid', 'PK, FK'])];
+    const result = await draw(nodes, [{ from: 'repository', to: 'installation', cardinality: one }, { from: 'account', to: 't4', cardinality: { from: 'one', to: 'zero-or-many' } }]);
+    assert.deepEqual(result.joinedByName, ['Repositories.installationId → installation.id', 'token.account_id → GitHub account.id']);
+    assert.equal(result.warnings, undefined);
+    assert.deepEqual(await columnsOf(), [['repository', 'installationId', 'installation', 'id', 'zero-or-many'], ['account', 'id', 't4', 'account_id', 'one']]);
+  });
+
+  await check('a foreign key that two tables could be, or an edge that two keys could be, is not guessed', async () => {
+    const accounts = [table('gh', 'GitHub account', pk), table('jd', 'jdraw account', pk), table('installation', 'installation', pk, fk('account_id'))];
+    let result = await draw(accounts, [{ from: 'installation', to: 'gh' }]);
+    assert.equal(result.joinedByName, undefined);
+    assert.match(result.warnings[0], /from "installation" to "GitHub account".*\(foreign key columns: installation\.account_id\).*fromColumn and toColumn/);
+    assert.deepEqual(await columnsOf(), [['installation', '', 'gh', '', '']]);
+
+    const users = table('users', 'users', pk);
+    const cases = {
+      'two keys that fit': [[users, table('orders', 'orders', pk, fk('user_id'), fk('userId'))], [{ from: 'orders', to: 'users' }]],
+      'keys named for their role': [[users, table('orders', 'orders', pk, fk('buyer_id'))], [{ from: 'orders', to: 'users' }]],
+      'a role beside the key that fits': [[users, table('orders', 'orders', pk, fk('user_id'), fk('approver_id'))], [{ from: 'orders', to: 'users', label: 'approved by' }]],
+      'a role spelt out': [[users, table('orders', 'orders', pk, fk('user_id'), fk('approved_by_user_id'))], [{ from: 'users', to: 'orders', label: 'approves' }]],
+      'a role on the other side': [[table('users', 'users', pk, fk('team_id')), table('team', 'team', pk, fk('lead_id'))], [{ from: 'users', to: 'team', label: 'led by' }]],
+      'two edges and one key': [[users, table('orders', 'orders', pk, fk('user_id'))], [{ from: 'orders', to: 'users', label: 'placed by' }, { from: 'orders', to: 'users', label: 'paid by' }]],
+      'a key on both sides': [[table('users', 'users', pk, fk('team_id')), table('team', 'team', pk, fk('user_id'))], [{ from: 'users', to: 'team' }]],
+      'a composite primary key': [[table('users', 'users', pk, ['org', 'uuid', 'PK']), table('orders', 'orders', pk, fk('user_id'))], [{ from: 'orders', to: 'users' }]],
+      'many at the referenced end': [[users, table('orders', 'orders', pk, fk('user_id'))], [{ from: 'orders', to: 'users', cardinality: { from: 'one', to: 'zero-or-many' } }]],
+      'part of a longer identifier': [[table('order_item', 'order_item', pk), table('note', 'note', pk, fk('item_id'))], [{ from: 'note', to: 'order_item' }]]
+    };
+    for (const [name, [nodes, edges]] of Object.entries(cases)) {
+      result = await draw(nodes, edges);
+      assert.equal(result.joinedByName, undefined, name);
+      assert.equal(result.warnings?.length, edges.length, name);
+      assert.ok((await columnsOf()).every(([, from, , to]) => !from && !to), name);
+    }
+  });
+
+  await check('no warning for many-to-many, for tables without foreign keys, or for keys that mean a third table', async () => {
+    const quiet = [
+      [[table('users', 'users', pk, fk('role_id')), table('role', 'role', pk)], [{ from: 'users', to: 'role', cardinality: { from: 'zero-or-many', to: 'one-or-many' } }]],
+      [[table('users', 'users', pk), table('role', 'role', pk)], [{ from: 'users', to: 'role' }]],
+      [[table('users', 'users', pk, fk('tenant_id')), table('role', 'role', pk), table('tenant', 'tenant', pk)], [{ from: 'users', to: 'role' }]]
+    ];
+    for (const [nodes, edges] of quiet) {
+      const result = await draw(nodes, edges);
+      assert.deepEqual([result.joinedByName, result.warnings], [undefined, undefined]);
+    }
+  });
+
+  await check('an edge that asks for columns keeps them, and its key is not used again', async () => {
+    const nodes = [table('users', 'users', pk, ['email', 'text']), table('orders', 'orders', pk, fk('user_id'))];
+    let result = await draw(nodes, [{ from: 'orders', to: 'users', fromColumn: 'user_id', toColumn: 'email' }, { from: 'orders', to: 'users', label: 'again' }]);
+    assert.equal(result.joinedByName, undefined);
+    assert.equal(result.warnings.length, 1);
+    result = await draw([nodes[0], table('orders', 'orders', pk, fk('user_id'), fk('approver_id'))], [{ from: 'orders', to: 'users', fromColumn: 'approver_id', toColumn: 'id' }, { from: 'orders', to: 'users', label: 'placed by' }]);
+    assert.deepEqual(result.joinedByName, ['orders.user_id → users.id']);
+    result = await draw(nodes, [{ from: 'orders', to: 'users', fromColumn: 'user_id', toColumn: 'id' }, { from: 'orders', to: 'users' }]);
+    assert.match(result.warnings.join(), /listed twice/);
+    assert.equal((await columnsOf()).length, 1);
+    result = await draw(nodes, [{ from: 'orders', to: 'users', fromColumn: 'nope' }]);
+    assert.equal(result.joinedByName, undefined);
+  });
+
+  await check('a Mermaid ER diagram with a role key beside the one that fits is not guessed', async () => {
+    await clear();
+    const result = await tool('create_from_mermaid', { mermaidDiagram: 'erDiagram\n  USER {\n    uuid id PK\n  }\n  ORDER {\n    uuid user_id FK\n    uuid approver_id FK\n  }\n  USER ||--o{ ORDER : approves' });
+    assert.equal(result.joinedByName, undefined);
+    assert.match(result.warnings.join(), /ORDER\.user_id, ORDER\.approver_id/);
+  });
+
+  await check('a Mermaid ER diagram is joined by its keys too', async () => {
+    await clear();
+    const result = await tool('create_from_mermaid', { mermaidDiagram: 'erDiagram\n  CUSTOMER {\n    uuid id PK\n  }\n  ORDER {\n    uuid id PK\n    uuid customer_id FK\n  }\n  CUSTOMER ||--o{ ORDER : places' });
+    assert.deepEqual(result.joinedByName, ['ORDER.customer_id → CUSTOMER.id']);
+    assert.deepEqual(await columnsOf(), [['CUSTOMER', 'id', 'ORDER', 'customer_id', 'one']]);
+  });
+
+  await check('update_diagram joins by name from the columns on the canvas, and says which', async () => {
+    await draw([table('users', 'users', pk), table('orders', 'orders', pk, fk('user_id'), fk('owner_id'), ['total', 'numeric']), table('teams', 'teams', pk), table('carts', 'carts', pk, fk('user_id'))], []);
+    const result = await tool('update_diagram', { add: {
+      nodes: [table('reviews', 'reviews', pk, fk('order_id'))],
+      edges: [{ from: 'orders', to: 'users', cardinality: one }, { from: 'carts', to: 'users', cardinality: one }, { from: 'reviews', to: 'orders', cardinality: one }, { from: 'orders', to: 'teams' }]
+    } });
+    assert.deepEqual(result.summary.filter(s => s.startsWith('Connected')), [
+      'Connected "orders" → "users"',
+      'Connected "carts" → "users", joining carts.user_id → users.id (matched by name)',
+      'Connected "reviews" → "orders", joining reviews.order_id → orders.id (matched by name)',
+      'Connected "orders" → "teams"'
+    ]);
+    assert.match(result.warnings.join(), /from "orders" to "teams".*\(foreign key columns: orders\.owner_id\)/);
+    const edges = await columnsOf();
+    assert.deepEqual(edges.find(e => e[0] === 'orders' && e[2] === 'users'), ['orders', '', 'users', '', 'zero-or-many']);
+    assert.deepEqual(edges.find(e => e[0] === 'carts'), ['carts', 'user_id', 'users', 'id', 'zero-or-many']);
+    const again = await tool('update_diagram', { add: { edges: [{ from: 'orders', to: 'users' }, { from: 'orders', to: 'teams' }] } });
+    assert.equal(again.warnings.filter(w => /already there/.test(w)).length, 2);
+    assert.equal(again.warnings.length, 2);
+    assert.equal((await columnsOf()).length, edges.length);
+  });
+
+  await check('update_diagram sees the tables on the other frame an arrow goes to', async () => {
+    await clear();
+    const here = await tool('add_frame', { name: 'here', x: 0, y: 0, width: 900, height: 600 });
+    const there = await tool('add_frame', { name: 'there', x: 1400, y: 0, width: 900, height: 600 });
+    await tool('layout_diagram', { frame: here.id ?? 'here', nodes: [table('installation', 'installation', pk, fk('account_id'))] });
+    await tool('layout_diagram', { frame: there.id ?? 'there', nodes: [table('gh', 'GitHub account', pk), table('jd', 'jdraw account', pk)] });
+    const result = await tool('update_diagram', { frame: 'here', add: { edges: [{ from: 'installation', to: 'GitHub account' }] } });
+    assert.deepEqual(result.summary.filter(s => s.startsWith('Connected')), ['Connected "installation" → "GitHub account"']);
+    assert.match(result.warnings.join(), /which columns it means is not clear.*installation\.account_id/);
+  });
 } finally {
   child.kill('SIGTERM');
 }
