@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { base, answer } from './fixtures.mjs';
-import { paintedBox } from './canvas-pixels.mjs';
+import { paintedBox, settled } from './canvas-pixels.mjs';
 
 // The frames are listed in the side panel.
 test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('daigram-canvas-panel', 'open')));
@@ -74,6 +74,7 @@ test('the active row follows the view as the canvas is panned', async ({ page, r
   await openCanvas(page, request, twoFrames());
   await row(page, 'Alpha').click();
   await expect(row(page, 'Alpha')).toHaveAttribute('aria-selected', 'true');
+  await settled(page, BLUE); // a wheel during the glide would be undone by it
   await page.mouse.move(640, 450);
   await page.keyboard.down('Shift');
   await page.mouse.wheel(0, 1600);
@@ -135,8 +136,7 @@ test('Delete frame removes the frame and its shapes, only after confirmation', a
   await expect.poll(async () => (await serverElements(request)).map(e => e.id).sort()).toEqual(['ca', 'fa']);
 });
 
-// The frame's border is its handle: a click on it selects the frame, not the shapes inside.
-const selectFrame = async page => { await page.mouse.click((await page.locator('.excalidraw').boundingBox()).x + 2, 300); await expect(trash(page)).toBeVisible(); };
+const selectFrame = async page => { await row(page, 'Alpha').click(); await expect(trash(page)).toBeVisible(); };
 const trash = page => page.locator('.selected-shape-actions').getByRole('button', { name: 'Delete', exact: true });
 
 test('the Delete key and the panel trash button delete a selected frame with its shapes, in one undo step', async ({ page, request }) => {

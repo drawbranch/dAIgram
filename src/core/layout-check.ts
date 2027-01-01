@@ -1,3 +1,4 @@
+import { endsOf } from './frame-members.js';
 import type { ServerElement } from '../types.js';
 import { bindingProblems } from './binding-integrity.js';
 
@@ -58,13 +59,8 @@ const overlapOf = (a: Box, b: Box): Box | null => {
 const contains = (outer: Box, inner: Box, slack = 1): boolean =>
   outer.x - slack <= inner.x && outer.y - slack <= inner.y && outer.x + outer.w + slack >= inner.x + inner.w && outer.y + outer.h + slack >= inner.y + inner.h;
 
-type Joined = ServerElement & { start?: { id: string }; end?: { id: string }; startBinding?: { elementId: string } | null; endBinding?: { elementId: string } | null };
-
 /** The ids of the shapes an arrow starts and ends on: by `start`/`end` as drawn through the tools, or by the bindings the browser saves. */
-export const arrowEnds = (arrow: ServerElement): [string | undefined, string | undefined] => {
-  const a = arrow as Joined;
-  return [a.start?.id ?? a.startBinding?.elementId, a.end?.id ?? a.endBinding?.elementId];
-};
+export const arrowEnds: (arrow: ServerElement) => [string | undefined, string | undefined] = endsOf;
 
 // Two segments cross when each has the other's ends on its two sides. Ends that touch, or runs that lie along one another, do not count.
 export const cross = (a: Pt, b: Pt, c: Pt, d: Pt): boolean => {

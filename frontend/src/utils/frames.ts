@@ -88,8 +88,10 @@ interface Viewport {
   height: number
 }
 
-// The frame covering most of the view; none while zoomed out far enough that no frame dominates.
+// The frame covering most of the view; none while zoomed out far enough that no frame dominates, or to see them all.
 export function activeFrameId(frames: readonly Frame[], view: Viewport): string | null {
+  const whole = (p: Frame): boolean => p.x >= view.x && p.y >= view.y && p.x + p.width <= view.x + view.width && p.y + p.height <= view.y + view.height
+  if (frames.length > 1 && frames.every(whole)) return null
   let best: { id: string; share: number } | null = null
   for (const p of frames) {
     const w = Math.min(p.x + p.width, view.x + view.width) - Math.max(p.x, view.x)

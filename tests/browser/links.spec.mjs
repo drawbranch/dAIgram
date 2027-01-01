@@ -20,7 +20,7 @@ const on = (page, name) => expect(row(page, name)).toHaveAttribute('aria-selecte
 
 async function open(page, request, elements = scene()) {
   expect((await request.post('/api/elements/sync', { data: { elements } })).ok()).toBeTruthy();
-  await page.goto('/');
+  await page.goto('/#frame=Alpha');
   await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await settled(page, BLUE);
 }

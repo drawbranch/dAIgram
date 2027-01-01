@@ -55,6 +55,7 @@ import type { Table } from './utils/tableRows'
 import { linkAt, linkedId } from './utils/links'
 import type { View } from './utils/links'
 import { glideTo, viewAfter } from './utils/glide'
+import { commentsGoing, goesWithFrames } from '../../src/core/frame-members'
 import { activeFrameId, frameFromHash, hashForFrame, listFrames, nextFrameRect, ownsHash, uniqueFrameName } from './utils/frames'
 import type { CommentDraft } from './components/CommentLayer'
 import { elementAt, pinPoint, upsertComment } from './utils/comments'
@@ -215,6 +216,10 @@ const frameOffsets = (): { top: number; left: number } => {
   return { top: toolbarOffsets().top + NAME_ROW, left: canvas && panel?.width ? Math.round(panel.right - canvas.left) : 0 }
 }
 
+// Everything, as Shift+1 does, with room for the names above the frames; never closer than 100%.
+const fitAll = (api: ExcalidrawImperativeAPI, canvasOffsets: { top: number; left?: number }, animate: boolean): void =>
+  api.scrollToContent(api.getSceneElements(), { fitToContent: true, viewportZoomFactor: 0.92, animate, canvasOffsets })
+
 // One instance per canvas (see Root.tsx): its timers and requests in flight belong to the canvas it was made for.
 function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLockedChange, takeElementLink, onSwitch }: AppProps): JSX.Element {
   const locked = userLocked || readOnly
@@ -363,6 +368,7 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
     setTimeout(() => { snapAskedRef.current = false })
   }
   const viewFrameRef = useRef<number>(0)
+  const frameCountRef = useRef(0)
   const trackViewRef = useRef<boolean>(false)
   const viewSignatureRef = useRef<string>('')
   const anchoredIdsRef = useRef<Set<string>>(new Set())
@@ -474,6 +480,11 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
         const shapes = content.filter((e) => e.type !== 'frame')
         const blank = !(shapes.length ? shapes : content).map(onScreen).some((b) => b.right > 0 && b.bottom > 0 && b.left < width && b.top < height)
         const frames = content.filter((e) => e.type === 'frame')
+        // Several frames not all in plain sight open as an overview, unless the address names one.
+        if (frames.length > 1 && (offScreen || covered) && !frameFromHash(listFrames(content), window.location.hash)) {
+          fitAll(api, { top: barBottom + NAME_ROW }, false)
+          return
+        }
         const inside = shapes.filter((e) => !(e.type === 'text' && e.containerId))
         const oneFrame = frames.length === 1 && inside.length > 0 && inside.every((e) => e.frameId === frames[0]!.id)
         if (content.length && (blank || (offScreen && (!frames.length || oneFrame)) || (covered && !frames.length))) {
@@ -821,6 +832,7 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
   }
   const sceneElements = excalidrawAPI?.getSceneElements() ?? []
   const frames = listFrames(sceneElements)
+  frameCountRef.current = frames.length
   const viewState = excalidrawAPI?.getAppState()
   const actionTargetElement = sceneLoadStatus === 'ready' && viewState ? actionTarget(sceneElements, viewState.selectedElementIds) : undefined
   // A drawing has nothing the actions are for; a frame has a panel of its own.
@@ -887,6 +899,34 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
   const selectOnly = (id: string | null): void => {
     excalidrawAPIRef.current?.updateScene({ appState: { selectedElementIds: id ? { [id]: true } : {}, selectedGroupIds: {}, editingGroupId: null }, captureUpdate: CaptureUpdateAction.NEVER })
   }
+
+  const showAllFrames = (): void => {
+    selectOnly(null)
+    // The address no longer names a frame, so a reload opens on the overview too.
+    if (ownsHash(window.location.hash) && window.location.hash) {
+      openedHashRef.current = ''
+      setLocationHash('')
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    }
+    // After the format panel of a selection has gone, as the view would make room for it.
+    window.clearTimeout(goSoonRef.current)
+    goSoonRef.current = window.setTimeout(() => { if (excalidrawAPIRef.current) fitAll(excalidrawAPIRef.current, frameOffsets(), true) }, 100)
+  }
+  const showAllRef = useRef(showAllFrames)
+  showAllRef.current = showAllFrames
+  // Excalidraw's own Shift+1 fits the content edge to edge, which puts the top frame's name off the screen.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.code !== 'Digit1' || frameCountRef.current < 2) return
+      const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))
+      if (typing || document.querySelector('.dialog-backdrop, [role="alertdialog"], .excalidraw .Dialog')) return
+      event.preventDefault()
+      event.stopPropagation()
+      showAllRef.current()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [])
 
   const viewKey = (): string => {
     const { scrollX, scrollY, zoom } = excalidrawAPIRef.current!.getAppState()
@@ -1075,18 +1115,47 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
     if (box) updateFrames((all) => all.map((e) => (e.id === id ? touch(e, box) : e)))
   }
 
-  // A frame goes with what is on it, as from the frame list; `also` are other selected shapes that go with it. Asks first only if it holds shapes.
+  // A deletion's comments, to open them again should an undo bring its frame back.
+  const sweptRef = useRef<{ frame: string; comments: string[]; gone: boolean }[]>([])
+  const setResolved = (ids: readonly string[], resolved: boolean): void => {
+    for (const id of ids) void saveComment(`/${encodeURIComponent(id)}/${resolved ? 'resolve' : 'reopen'}`, commentJson('POST', {}))
+  }
+  const frameIds = frames.map((f) => f.id).join()
+  useEffect(() => {
+    if (sceneLoadStatus !== 'ready') return
+    for (const swept of sweptRef.current) {
+      const gone = !frames.some((f) => f.id === swept.frame)
+      if (gone === swept.gone) continue
+      swept.gone = gone
+      setResolved(swept.comments, gone)
+    }
+  }, [frameIds, sceneLoadStatus])
+
+  // A frame goes with what is on it, as from the frame list; `also` are other selected shapes that go with it. Asks first only if
+  // that takes more than the frame.
   const deleteFrames = async (ids: readonly string[], also: Readonly<Record<string, unknown>> = {}): Promise<void> => {
     const doomed = new Set(ids)
     const named = frames.filter((f) => doomed.has(f.id))
-    const count = sceneElements.filter((e) => e.frameId && doomed.has(e.frameId)).length
+    const takes = (elements: readonly ExcalidrawElement[]) => {
+      const goes = goesWithFrames(elements, doomed, also)
+      return { goes, comments: commentsGoing(comments, elements, goes, doomed) }
+    }
+    const asked = takes(sceneElements)
+    // The shapes on the frames and the arrows between them; a label is part of its shape.
+    const onThem = goesWithFrames(sceneElements, doomed)
+    const count = sceneElements.filter((e) => onThem.has(e.id) && !doomed.has(e.id) && !(e.type === 'text' && e.containerId)).length
     const what = named.length === 1 ? `"${named[0]!.name}"` : `${named.length} frames`
-    if (count > 0 && !await askToConfirm(`Delete ${what} and its ${count} shape${count === 1 ? '' : 's'}?`, 'Delete')) return
-    updateFrames((all) => {
-      const goes = new Set(all.filter((e) => doomed.has(e.id) || also[e.id] || (e.frameId && doomed.has(e.frameId))).map((e) => e.id))
-      // The label of a shape that goes is not selected with it, nor on the frame.
-      return all.map((e) => (goes.has(e.id) || (e.type === 'text' && e.containerId && goes.has(e.containerId)) ? touch(e, { isDeleted: true } as Partial<ExcalidrawElement>) : e))
-    })
+    const parts = [
+      ...(count > 0 ? [`its ${count} shape${count === 1 ? '' : 's'}`] : []),
+      ...(asked.comments.length > 0 ? [`resolve ${asked.comments.length} comment${asked.comments.length === 1 ? '' : 's'}`] : [])
+    ]
+    if (parts.length > 0 && !await askToConfirm(`Delete ${what} and ${parts.join(' and ')}?`, 'Delete')) return
+    // What is there now: the scene may have changed while the question was up.
+    const { goes, comments: swept } = takes(excalidrawAPIRef.current?.getSceneElements() ?? [])
+    updateFrames((all) => all.map((e) => (goes.has(e.id) ? touch(e, { isDeleted: true } as Partial<ExcalidrawElement>) : e)))
+    if (swept.length === 0 || named.length === 0) return
+    sweptRef.current.push({ frame: named[0]!.id, comments: swept, gone: true })
+    setResolved(swept, true)
   }
 
   // Excalidraw's own delete (the key, or the trash button of the left panel) removes only the frame and leaves its shapes behind.
@@ -1972,6 +2041,7 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
               onResize: resizeFrame,
               canResize: (id) => !!contentsBox(id),
               onDelete: (id) => deleteFrames([id]),
+              onShowAll: () => { showAllFrames(); if (compact) setCanvasPanelOpen(false) },
               onAdd: addFrame,
               canMakeFrame: selectedForFrame.length > 0,
               onMakeFromSelection: makeFrameFromSelection
@@ -2005,9 +2075,11 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
           }}
           onClickCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('.context-menu [data-testid="objectsSnapMode"], .context-menu [data-testid="gridMode"]')) snapAsked()
-            if (event.target instanceof Element && event.target.closest('.selected-shape-actions button[aria-label="Delete"]') && deleteSelectedFramesRef.current()) {
+            if (event.target instanceof Element && event.target.closest('.selected-shape-actions button[aria-label="Delete"], .context-menu [data-testid="deleteSelectedElements"]') && deleteSelectedFramesRef.current()) {
               event.preventDefault()
               event.stopPropagation()
+              // The menu's own click would have closed it and let go of the button; without both, nothing is saved.
+              excalidrawAPIRef.current?.updateScene({ appState: { contextMenu: null, cursorButton: 'up' }, captureUpdate: CaptureUpdateAction.NEVER })
             }
           }}
           onPointerDownCapture={(event) => {

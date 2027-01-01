@@ -292,7 +292,7 @@ Each top-level frame is listed in the side panel, which is how the user switches
 2. `describe --frame <name>` instead of `describe`. The plain `describe` ends with how many shapes are on no frame.
 3. Stay in frame coordinates: with `--frame`, `add`, `apply`, `update`, `get`, `query` and `describe` all read and write positions relative to the frame's top-left corner, which is (0, 0). Never negative: frames grow right and down. New shapes belong to the frame, and the frame grows to hold shapes you add, move or resize (the result's `frameGrew` says so, in canvas coordinates, and names any frame it now overlaps), because a frame clips whatever lies outside it. Without `--frame`, `update` and `arrange move` work in canvas coordinates and warn when a shape ends up off its frame.
 4. `screenshot --frame <name>` to check the result, and `comment list --open --frame <name>` for its comments.
-5. `frame add <name>` creates a frame last in the frame order and in free space; `frame reorder <name> <position>` changes frame order only (1 = first) and moves no frame or shape; `frame delete <name>` removes the frame and its shapes.
+5. `frame add <name>` creates a frame last in the frame order and in free space; `frame reorder <name> <position>` changes frame order only (1 = first) and moves no frame or shape; `frame delete <name>` removes the frame, its shapes and the arrows between them, and resolves the comments on them.
 
 ## Workflow: Resolve Comments
 

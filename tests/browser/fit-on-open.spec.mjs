@@ -52,8 +52,8 @@ for (const [screen, use] of [['a phone', { viewport: { width: 390, height: 760 }
   });
 }
 
-test('a canvas with frames that already shows some of them keeps its view', async ({ page, request }) => {
-  await openWith(page, request, [frame('f', 0, 0), filled('a', 100, 100), frame('g', 3000, 1800)]);
+test('a canvas with one frame that already shows some of the drawing keeps its view', async ({ page, request }) => {
+  await openWith(page, request, [frame('f', 0, 0), filled('a', 100, 100), rect('far', 3000, 1800)]);
   await settled(page, red);
   await expect.poll(() => zoom(page)).toBe(100);
   expect((await paintedBox(page, red)).right).toBeGreaterThan(250);

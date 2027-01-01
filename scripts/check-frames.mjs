@@ -462,6 +462,48 @@ await check('a blank frame name is refused and the given one is trimmed', async 
   assert.equal((await live())[0].name, 'Intro');
 });
 
+const boxOn = (id, x, extra = {}) => ({ id, type: 'rectangle', x, y: 100, width: 100, height: 60, ...extra });
+const byId = async () => new Map((await live()).map(e => [e.id, e]));
+const twoBoxes = () => reset([frame('f', 'Flow', 0, 0), boxOn('a', 40, { frameId: 'f' }), boxOn('b', 300, { frameId: 'f' }), frame('g', 'Other', 2000, 0), boxOn('c', 2040, { frameId: 'g' })]);
+const arrowBetween = (id, from, to, extra = {}) => ({ id, type: 'arrow', x: 0, y: 0, start: { id: from }, end: { id: to }, ...extra });
+
+await check('an arrow between two shapes of one frame is on that frame, however it was made', async () => {
+  await twoBoxes();
+  assert.equal((await call('/api/elements', 'POST', arrowBetween('ab', 'a', 'b'))).body.element.frameId, 'f');
+  await call('/api/elements/batch', 'POST', { elements: [arrowBetween('de', 'd', 'e'), boxOn('d', 500, { frameId: 'f' }), boxOn('e', 650, { frameId: 'f' })] });
+  await call('/api/elements', 'POST', arrowBetween('across', 'a', 'c'));
+  let now = await byId();
+  assert.equal(now.get('de').frameId, 'f');
+  assert.ok(!now.get('across').frameId);
+  await call('/api/elements/across', 'PUT', { end: { id: 'b' } });
+  assert.equal((await byId()).get('across').frameId, 'f', 'joined to another shape of the frame');
+
+  await call('/api/elements/b', 'PUT', { frameId: 'g', x: 2300 });
+  now = await byId();
+  assert.ok(!now.get('ab').frameId, 'it leaves a frame its shape has left');
+  await call('/api/elements/a', 'PUT', { frameId: 'g', x: 2100 });
+  assert.equal((await byId()).get('ab').frameId, 'g', 'and follows both shapes onto the next');
+});
+
+await check('frame delete takes the arrows that only joined its shapes and resolves their comments', async () => {
+  // A replaced scene is stored as it is, as an older canvas was: the arrows say no frame.
+  const joined = (id, from, to) => ({ id, type: 'arrow', x: 0, y: 0, points: [[0, 0], [10, 0]], startBinding: { elementId: from }, endBinding: { elementId: to } });
+  await reset([frame('f', 'Flow', 0, 0), boxOn('a', 40, { frameId: 'f' }), boxOn('b', 300, { frameId: 'f' }), boxOn('out', 1200),
+    joined('ab', 'a', 'b'), joined('aout', 'a', 'out')]);
+  const pin = async (body) => (await call('/api/comments', 'POST', { text: 'hm', ...body })).body.comment.id;
+  const onShape = await pin({ anchorElementId: 'a' });
+  const onArrow = await pin({ anchorElementId: 'ab' });
+  const inside = await pin({ x: 200, y: 400 });
+  const outside = await pin({ anchorElementId: 'out' });
+  assert.ok(!(await byId()).get('ab').frameId);
+
+  const deleted = JSON.parse((await cli(['frame', 'delete', 'Flow'])).stdout);
+  assert.deepEqual([deleted.elements, deleted.resolvedComments], [3, 3]);
+  assert.deepEqual([...(await byId()).keys()].sort(), ['aout', 'out']);
+  const status = new Map((await call('/api/comments')).body.comments.map(c => [c.id, c.status]));
+  assert.deepEqual([onShape, onArrow, inside, outside].map(id => status.get(id)), ['resolved', 'resolved', 'resolved', 'open']);
+});
+
 server.kill('SIGTERM');
 if (failures.length) { process.stdout.write(`\n${failures.length} failed\n`); process.exit(1); }
 process.stdout.write('\nall frame checks passed\n');

@@ -29,7 +29,7 @@ test('a read-only page views, follows links and live edits, and exports, with no
   const view = await context.newPage();
   const refused = [];
   view.on('response', response => { if (response.status() === 403) refused.push(response.url()); });
-  await view.goto('/');
+  await view.goto('/#frame=Alpha');
   await expect(view.getByText('Read-only')).toBeVisible();
   await settled(view, BLUE);
 

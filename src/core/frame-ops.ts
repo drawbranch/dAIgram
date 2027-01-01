@@ -1,8 +1,9 @@
 import type { ServerElement } from '../types.js';
 import { describeScene } from './describe.js';
 import {
-  createElementStrict, deleteElementStrict, getElements, listComments, updateElementStrict
+  createElementStrict, deleteElementStrict, getElements, listComments, resolveComment, updateElementStrict
 } from './canvas-client.js';
+import { commentsGoing, goesWithFrames } from './frame-members.js';
 import type { Frame } from './frames.js';
 import {
   findFrame, frameToFit, fromFrameSpace, inFrame, listFrames, MAX_FRAME_NAME, nextFrameRect, overlappingFrames, pointInFrame, toFrameSpace
@@ -150,10 +151,13 @@ export async function reorderFrame(ref: string, slot: number): Promise<string[]>
   return ids.map(id => frames.find(p => p.id === id)!.name);
 }
 
-export async function deleteFrame(ref: string): Promise<{ deleted: string; elements: number }> {
-  const elements = await getElements();
+export async function deleteFrame(ref: string): Promise<{ deleted: string; elements: number; resolvedComments: number }> {
+  const [elements, comments] = await Promise.all([getElements(), listComments('open')]);
   const target = findFrame(listFrames(elements), ref);
-  const doomed = elements.filter(e => inFrame(e, target));
-  for (const element of doomed) await deleteElementStrict(element.id);
-  return { deleted: target.name, elements: doomed.length - 1 };
+  const ids = new Set([target.id]);
+  const goes = goesWithFrames(elements, ids);
+  const resolved = commentsGoing(comments, elements, goes, ids);
+  for (const id of goes) await deleteElementStrict(id);
+  for (const id of resolved) await resolveComment(id);
+  return { deleted: target.name, elements: goes.size - 1, resolvedComments: resolved.length };
 }

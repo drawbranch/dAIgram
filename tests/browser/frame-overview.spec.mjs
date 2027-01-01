@@ -1,0 +1,166 @@
+import { test, expect } from '@playwright/test';
+import { base, answer } from './fixtures.mjs';
+import { paintedBox, settled } from './canvas-pixels.mjs';
+
+test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('daigram-canvas-panel', 'open')));
+test.afterEach(async ({ request }) => { await clear(request); });
+
+const BLUE = [165, 216, 255]; // #a5d8ff
+const RED = [255, 201, 201]; // #ffc9c9
+
+const frame = (id, name, x, y = 0) => ({ ...base, id, type: 'frame', name, x, y, width: 800, height: 500 });
+const box = (id, frameId, x, y, color) => ({ ...base, id, type: 'rectangle', x, y, width: 150, height: 100, backgroundColor: color, frameId });
+// No frameId, as on a canvas from before arrows were put on the frame of their ends.
+const arrow = (id, from, to) => ({ ...base, id, type: 'arrow', x: 360, y: 200, width: 80, height: 0, points: [[0, 0], [80, 0]],
+  startBinding: { elementId: from, focus: 0, gap: 1 }, endBinding: { elementId: to, focus: 0, gap: 1 }, endArrowhead: 'arrow' });
+const scene = () => [
+  frame('fa', 'Alpha', 0), box('a', 'fa', 200, 150, '#a5d8ff'), box('b', 'fa', 450, 150, '#a5d8ff'), arrow('ab', 'a', 'b'),
+  frame('fb', 'Beta', 2400), box('c', 'fb', 2600, 150, '#ffc9c9'),
+];
+
+async function clear(request) {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  for (const c of (await (await request.get('/api/comments')).json()).comments) await request.delete(`/api/comments/${c.id}`);
+}
+async function open(page, request, elements = scene(), path = '/') {
+  await clear(request);
+  await request.post('/api/elements/sync', { data: { elements } });
+  await page.goto(path);
+  await expect.poll(async () => (await paintedBox(page, BLUE)) ?? (await paintedBox(page, RED))).not.toBeNull();
+}
+const comment = async (request, data) => (await (await request.post('/api/comments', { data: { text: 'why?', ...data } })).json()).comment.id;
+const statuses = async (request, ids) => {
+  const all = (await (await request.get('/api/comments')).json()).comments;
+  return ids.map(id => all.find(c => c.id === id)?.status);
+};
+const ids = async request => (await (await request.get('/api/elements')).json()).elements.filter(e => !e.isDeleted).map(e => e.id).sort();
+const row = (page, name) => page.getByRole('treeitem', { name: new RegExp(`^${name}`) });
+const allFrames = page => page.getByRole('button', { name: 'All frames' });
+const both = async (page) => {
+  await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
+  await expect.poll(() => paintedBox(page, RED)).not.toBeNull();
+};
+
+test('Delete frame takes the arrows between its shapes and resolves their comments, and undo brings both back', async ({ page, request }) => {
+  await open(page, request);
+  const pins = [await comment(request, { anchorElementId: 'a' }), await comment(request, { anchorElementId: 'ab' }), await comment(request, { anchorElementId: 'c' })];
+  await expect(row(page, 'Alpha').locator('.frame-comments')).toHaveText('2');
+  await row(page, 'Alpha').click();
+  await row(page, 'Alpha').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete frame' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('Delete "Alpha" and its 3 shapes and resolve 2 comments?');
+  await page.screenshot({ path: process.env.SHOTS ? `${process.env.SHOTS}/delete-confirm.png` : test.info().outputPath('delete-confirm.png') });
+  await answer(page, 'Delete');
+  await expect.poll(() => ids(request)).toEqual(['c', 'fb']);
+  await expect.poll(() => statuses(request, pins)).toEqual(['resolved', 'resolved', 'open']);
+  await expect(page.locator('.comment-pin')).toHaveCount(1);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => ids(request)).toEqual(['a', 'ab', 'b', 'c', 'fa', 'fb']);
+  await expect.poll(() => statuses(request, pins)).toEqual(['open', 'open', 'open']);
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(() => ids(request)).toEqual(['c', 'fb']);
+  await expect.poll(() => statuses(request, pins)).toEqual(['resolved', 'resolved', 'open']);
+});
+
+for (const [way, press] of [
+  ['the Delete key', page => page.keyboard.press('Delete')],
+  ['the panel trash button', page => page.locator('.selected-shape-actions').getByRole('button', { name: 'Delete', exact: true }).click()],
+  ['the right-click menu', async page => {
+    await page.locator('[id*="-frame-name-"]').filter({ hasText: 'Alpha' }).click({ button: 'right' });
+    await page.getByTestId('deleteSelectedElements').click();
+  }],
+]) {
+  test(`${way} deletes a selected frame with the arrows between its shapes`, async ({ page, request }) => {
+    await open(page, request);
+    await row(page, 'Alpha').click();
+    await expect(page.getByRole('button', { name: 'Resize to contents' })).toBeVisible();
+    await press(page);
+    await expect(page.getByRole('alertdialog')).toContainText('Delete "Alpha" and its 3 shapes?');
+    await answer(page, 'Delete');
+    await expect.poll(() => ids(request)).toEqual(['c', 'fb']);
+  });
+}
+
+test('a frame with only a comment pinned inside it asks before resolving it', async ({ page, request }) => {
+  await open(page, request, [frame('fa', 'Alpha', 0), frame('fb', 'Beta', 2400), box('c', 'fb', 2600, 150, '#ffc9c9')]);
+  const pin = await comment(request, { x: 100, y: 100 });
+  await expect(row(page, 'Alpha').locator('.frame-comments')).toHaveText('1');
+  await row(page, 'Alpha').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete frame' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('Delete "Alpha" and resolve 1 comment?');
+  await answer(page, 'Delete');
+  await expect.poll(() => statuses(request, [pin])).toEqual(['resolved']);
+});
+
+test('a canvas with several frames opens on all of them, and All frames and Shift+1 come back there', async ({ page, request }) => {
+  await open(page, request);
+  await both(page);
+  await row(page, 'Alpha').click();
+  await expect(page).toHaveURL(/#frame=Alpha$/);
+  await expect.poll(() => paintedBox(page, RED)).toBeNull();
+
+  await allFrames(page).click();
+  await both(page);
+  await expect(page).not.toHaveURL(/#frame=/);
+  await expect(page.locator('.frame-dim')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Resize to contents' })).toHaveCount(0);
+  if (process.env.SHOTS) { await settled(page, RED); await page.screenshot({ path: `${process.env.SHOTS}/all-frames.png` }); }
+
+  await row(page, 'Beta').click();
+  await expect.poll(() => paintedBox(page, BLUE)).toBeNull();
+  await page.keyboard.press('Shift+1');
+  await both(page);
+});
+
+test('a frame in the address is where the canvas opens', async ({ page, request }) => {
+  await open(page, request, scene(), '/#frame=Beta');
+  await settled(page, RED);
+  await expect.poll(() => paintedBox(page, BLUE)).toBeNull();
+});
+
+test('frames one above another all fit, the top name below the toolbar', async ({ page, request }) => {
+  await open(page, request, [frame('fa', 'Alpha', 0), box('a', 'fa', 200, 150, '#a5d8ff'), frame('fb', 'Beta', 0, 2100), box('c', 'fb', 200, 2250, '#ffc9c9')]);
+  await both(page);
+  await settled(page, RED);
+  const name = await page.locator('[id*="-frame-name-"]').filter({ hasText: 'Alpha' }).boundingBox();
+  const toolbar = await page.locator('.App-toolbar').boundingBox();
+  expect(name.y).toBeGreaterThan(toolbar.y + toolbar.height);
+});
+
+test('one frame has no All frames row', async ({ page, request }) => {
+  await open(page, request, [frame('fa', 'Alpha', 0), box('a', 'fa', 200, 150, '#a5d8ff')]);
+  await expect(row(page, 'Alpha')).toBeVisible();
+  await expect(allFrames(page)).toHaveCount(0);
+});
+
+test('a viewer has All frames too', async ({ browser, request }) => {
+  const context = await browser.newContext({ extraHTTPHeaders: { 'x-daigram-read-only': '1' } });
+  await context.addInitScript(() => localStorage.setItem('daigram-canvas-panel', 'open'));
+  const page = await context.newPage();
+  await open(page, request);
+  await both(page);
+  await row(page, 'Alpha').click();
+  await expect.poll(() => paintedBox(page, RED)).toBeNull();
+  await allFrames(page).click();
+  await both(page);
+  await context.close();
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true });
+
+  test('the canvas opens on all frames, and All frames comes back there and closes the panel', async ({ page, request }) => {
+    await open(page, request);
+    await both(page);
+    await settled(page, RED);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/phone-all-frames.png` });
+    await page.getByRole('button', { name: /^Canvases/ }).tap();
+    await row(page, 'Alpha').tap();
+    await expect.poll(() => paintedBox(page, RED)).toBeNull();
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/phone-panel.png` });
+    await allFrames(page).tap();
+    await expect(allFrames(page)).toHaveCount(0);
+    await both(page);
+  });
+});
