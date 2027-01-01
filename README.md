@@ -130,6 +130,12 @@ daigram exists because of [mcp_excalidraw](https://github.com/yctimlin/mcp_excal
 - **Files:** `.excalidraw`, SVG, PNG and Obsidian notes. A PNG can carry its own scene, so `daigram edit picture.excalidraw.png` changes it in place.
 - **Bigger work:** several canvases, frames, links from a box to a detail view, and a layout that works on a phone.
 
+### Entity-relationship diagrams
+
+Draw an editable database schema from SQL. Foreign-key arrows attach to the relevant columns and follow the tables as you move them. The agent can cite the schema behind a relationship.
+
+![A coding agent generates an ER diagram from SQL, opens a foreign-key citation, and a human repositions a table on the shared canvas](https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/demo-er.gif)
+
 ## Documentation
 
 - [The canvas](https://github.com/drawbranch/dAIgram/blob/main/docs/canvas.md): canvases, frames, comments, phones, embedding
