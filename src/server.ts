@@ -1959,7 +1959,7 @@ app.post('/api/viewport/result', (req: Request, res: Response) => {
 
 app.use('/api/comments', createCommentRouter(broadcast));
 const aiRouter = createAiRouter({ canvases: () => registry.list() });
-app.use('/api/canvases', createCanvasRouter(registry, removed => {
+app.use('/api/canvases', createCanvasRouter(registry, { tutorial: { name: 'Tutorial', prepare: () => tutorialFill() } }, removed => {
   retireCanvas(removed);
   aiRouter.abortCanvas(removed.id);
   clientsOf(removed).forEach(client => client.close(4410, 'Canvas deleted'));
@@ -2266,19 +2266,21 @@ server.on('error', (error: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 
-// A first start gets a canvas that teaches the editor, built from its own parts. It is made once: a deleted one stays deleted.
-async function seedTutorial(canvas: Canvas): Promise<void> {
+// Built before the canvas is made, so that filling it leaves no moment where it is there and empty.
+async function tutorialFill(): Promise<(canvas: Canvas) => void> {
   const now = new Date().toISOString();
   const { elements, comments } = await tutorialScene(now);
-  const created = elements.map(data => {
-    const params = CreateElementSchema.parse(data);
-    return withLabelFont({ id: params.id || generateId(), ...params, fontFamily: normalizeFontFamily(params.fontFamily), createdAt: now, updatedAt: now, version: 1 });
-  });
-  resolveArrowBindings(canvas, created, false);
-  commitCanvasMutation(canvas, () => {
-    created.forEach(el => canvas.elements.set(el.id, el));
-    comments.forEach(comment => canvas.comments.set(comment.id, comment));
-  });
+  return canvas => {
+    const created = elements.map(data => {
+      const params = CreateElementSchema.parse(data);
+      return withLabelFont({ id: params.id || generateId(), ...params, fontFamily: normalizeFontFamily(params.fontFamily), createdAt: now, updatedAt: now, version: 1 });
+    });
+    resolveArrowBindings(canvas, created, false);
+    commitCanvasMutation(canvas, () => {
+      created.forEach(el => canvas.elements.set(el.id, el));
+      comments.forEach(comment => canvas.comments.set(comment.id, comment));
+    });
+  };
 }
 
 async function startServer(): Promise<void> {
@@ -2289,7 +2291,8 @@ async function startServer(): Promise<void> {
     durableState = registry.openMain();
     if (first) {
       // A tutorial that could not be made is not a reason for the server not to start.
-      try { await seedTutorial(registry.create('Tutorial')); } catch (error) { logger.warn(`The tutorial canvas could not be made: ${(error as Error).message}`); }
+      // The first start's only: a deleted one stays deleted.
+      try { registry.createFilled('Tutorial', await tutorialFill()); } catch (error) { logger.warn(`The tutorial canvas could not be made: ${(error as Error).message}`); }
     }
   } catch (error) {
     releaseDurableStateLockSafely();

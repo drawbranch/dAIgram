@@ -160,6 +160,18 @@ export class CanvasRegistry {
     return this.make(id, clean);
   }
 
+  /** A new canvas with what `fill` puts on it; none is left behind when that fails. */
+  createFilled(name: unknown, fill: (canvas: Canvas) => void): Canvas {
+    const canvas = this.create(name);
+    try {
+      fill(canvas);
+    } catch (error) {
+      this.discard(canvas, true);
+      throw error;
+    }
+    return canvas;
+  }
+
   // Renames, moves between folders (an empty folder takes it out), or both.
   update(id: string, changes: { name?: unknown; folder?: unknown }): Canvas {
     const canvas = this.require(id);

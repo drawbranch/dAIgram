@@ -75,4 +75,27 @@ await check('DAIGRAM_TUTORIAL=off makes none, and a data directory that already 
   try { assert.deepEqual(await server.canvases(), ['main']); } finally { await server.stop(); }
 });
 
+await check('a fresh copy can be asked for at any time, with its links and comment, and no other template', async () => {
+  const server = await start({ DAIGRAM_TUTORIAL: 'off' });
+  try {
+    const first = await server.call('/api/canvases', 'POST', { template: 'tutorial' });
+    const second = await server.call('/api/canvases', 'POST', { template: 'tutorial', name: 'Again' });
+    assert.deepEqual([first.template, first.canvas.name, second.canvas.name], ['tutorial', 'Tutorial', 'Again']);
+    for (const { canvas } of [first, second]) {
+      const { elements } = await server.call(`/c/${canvas.id}/api/elements`);
+      const ids = new Set(elements.map(e => e.id));
+      const inside = elements.filter(e => e.link?.startsWith('?'));
+      assert.ok(inside.length >= 8);
+      for (const e of inside) assert.ok(ids.has(/element=([^&]+)/.exec(e.link)[1]), `${e.id} links to something in its own canvas`);
+      const { comments } = await server.call(`/c/${canvas.id}/api/comments`);
+      assert.equal(comments.length, 1);
+      assert.ok(ids.has(comments[0].anchorElementId));
+    }
+    for (const template of ['nope', 'constructor', 7]) assert.equal((await server.call('/api/canvases', 'POST', { name: 'x', template })).success, false, String(template));
+    assert.equal((await server.canvases()).length, 3, 'a refused request makes nothing');
+    const plain = await server.call('/api/canvases', 'POST', { name: 'Plain' });
+    assert.equal(plain.template, undefined);
+  } finally { await server.stop(); }
+});
+
 process.exit(failed ? 1 : 0);
