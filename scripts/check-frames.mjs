@@ -8,7 +8,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { freePort } from './lib/free-port.mjs';
-import { moveFrames } from '../dist/core/frame-layout.js';
+import { gridDeltas, moveFrames } from '../dist/core/frame-layout.js';
 
 const failures = [];
 async function check(name, fn) {
@@ -262,6 +262,20 @@ await check('frames fill a row of three, then the next row', async () => {
   for (const name of ['1', '2', '3', '4', '5']) await cli(['frame', 'add', name]);
   const placed = JSON.parse((await cli(['frame', 'list'])).stdout).map(p => [p.canvasX, p.canvasY]);
   assert.deepEqual(placed, [[0, 0], [1780, 0], [3560, 0], [0, 1180], [1780, 1180]]);
+});
+
+await check('arranging keeps the order the frames are read in, and a grid is left as it is', async () => {
+  const box = (id, x, y, height = 500) => ({ id, x, y, width: 800, height });
+  // Listed out of order; "b" stands a little lower than "a" and is in its row, "c" is a row down.
+  const frames = [box('d', 3000, 2000), box('c', 0, 1100), box('b', 2500, 200), box('a', 0, 0), box('e', 5000, 100, 900)];
+  const apply = moves => frames.map(f => ({ ...f, x: f.x + (moves.get(f.id)?.dx ?? 0), y: f.y + (moves.get(f.id)?.dy ?? 0) }));
+  const placed = apply(gridDeltas(frames, []));
+  assert.deepEqual(Object.fromEntries(placed.map(f => [f.id, [f.x, f.y]])), { a: [0, 0], b: [980, 0], e: [1960, 0], c: [0, 1080], d: [980, 1080] });
+  assert.equal(gridDeltas(placed, []).size, 0);
+  assert.equal(gridDeltas(placed, [{ x: 100, y: 100, width: 50, height: 50 }]).size, 0, 'a note put on a grid does not move it');
+  const below = apply(gridDeltas(frames, [{ x: 1000, y: 100, width: 50, height: 50 }]));
+  assert.equal(Math.min(...below.map(f => f.y)), 330);
+  assert.equal(gridDeltas(below, [{ x: 1000, y: 100, width: 50, height: 50 }]).size, 0);
 });
 
 await check('a free end of an arrow goes with the frame the arrow is on, and with no other', async () => {

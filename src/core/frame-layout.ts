@@ -14,6 +14,7 @@ export const FRAME_HEIGHT = 1000;
 // Three frames of the usual size and their rows fill a screen's shape better than a strip; more columns only for many frames.
 const columnsFor = (count: number): number => Math.max(3, Math.ceil(Math.sqrt(count)));
 
+const STILL: Delta = { dx: 0, dy: 0 };
 const meets = (a: Rect, b: Rect): boolean => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 
 /** The next frame: after the last one in its row, or at the start of a new row below them all once that row is full. */
@@ -40,32 +41,49 @@ export function nextFrameRect(frames: readonly Rect[], elements: readonly Rect[]
   return { x, y, width, height };
 }
 
-/** How far each frame moves to stand in a grid, in the order given. Anything on no frame stays, and the grid keeps below it. */
+// Rows top to bottom, each left to right. Frames share a row when they stand level for half the height of the lower one.
+function readingOrder<T extends Rect>(frames: readonly T[]): T[] {
+  const rows: T[][] = [];
+  for (const f of [...frames].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const row = rows.find(([first]) => Math.min(first!.y + first!.height, f.y + f.height) - Math.max(first!.y, f.y) >= Math.min(first!.height, f.height) / 2);
+    if (row) row.push(f);
+    else rows.push([f]);
+  }
+  return rows.flatMap(row => row.sort((a, b) => a.x - b.x));
+}
+
+/**
+ * How far each frame moves to stand in a grid, read in the order they are read in now; empty when they stand so already.
+ * Anything on no frame stays, and the grid keeps below it.
+ */
 export function gridDeltas(frames: readonly (Rect & { id: string })[], loose: readonly Rect[]): Map<string, Delta> {
-  const columns = columnsFor(frames.length);
-  const left = Math.round(Math.min(...frames.map(f => f.x)));
-  const from = (top: number): (Rect & { id: string })[] => {
-    const placed: (Rect & { id: string })[] = [];
+  const ordered = readingOrder(frames);
+  const columns = columnsFor(ordered.length);
+  const left = Math.round(Math.min(...ordered.map(f => f.x)));
+  const from = (top: number): Map<string, Delta> => {
+    const moves = new Map<string, Delta>();
     let x = left;
     let y = top;
     let tallest = 0;
-    frames.forEach((f, i) => {
+    ordered.forEach((f, i) => {
       if (i > 0 && i % columns === 0) { x = left; y += tallest + FRAME_GAP; tallest = 0; }
-      placed.push({ id: f.id, x, y, width: f.width, height: f.height });
+      if (x !== f.x || y !== f.y) moves.set(f.id, { dx: x - f.x, dy: y - f.y });
       x += Math.ceil(f.width) + FRAME_GAP;
       tallest = Math.max(tallest, Math.ceil(f.height));
     });
-    return placed;
+    return moves;
   };
-  let placed = from(Math.round(Math.min(...frames.map(f => f.y))));
-  const covered = loose.filter(e => placed.some(p => meets(e, p)));
-  if (covered.length) placed = from(Math.round(Math.max(...loose.map(e => e.y + e.height)) + FRAME_GAP));
-  return new Map(placed.map((p, i) => [p.id, { dx: p.x - frames[i]!.x, dy: p.y - frames[i]!.y }]).filter(([, d]) => (d as Delta).dx || (d as Delta).dy) as [string, Delta][]);
+  const moves = from(Math.round(Math.min(...ordered.map(f => f.y))));
+  // A grid that stands already is left alone, whatever has been put on it since.
+  const covers = ordered.some(f => {
+    const { dx, dy } = moves.get(f.id) ?? STILL;
+    return loose.some(e => meets(e, { ...f, x: f.x + dx, y: f.y + dy }));
+  });
+  return moves.size && covers ? from(Math.round(Math.max(...loose.map(e => e.y + e.height)) + FRAME_GAP)) : moves;
 }
 
 type Arrow = ServerElement & { startBinding?: { elementId: string } | null; endBinding?: { elementId: string } | null; elbowed?: boolean; fixedSegments?: unknown[] | null };
 
-const STILL: Delta = { dx: 0, dy: 0 };
 const same = (a: Delta, b: Delta): boolean => a.dx === b.dx && a.dy === b.dy;
 const shifted = (e: ServerElement, { dx, dy }: Delta): ServerElement => ({ ...e, x: e.x + dx, y: e.y + dy });
 const centreOf = (e: ServerElement): [number, number] => {

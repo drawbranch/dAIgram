@@ -1170,6 +1170,13 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
       return { elements, current, deltas: gridDeltas(current, elements.filter((e) => !onFrames.has(e.id) && e.type !== 'arrow' && e.type !== 'line')) }
     }
     try {
+      const asked = plan()
+      if (!asked.deltas.size) {
+        setCommentNotice('The frames are already in a grid')
+        showAllFrames()
+        return
+      }
+      if (!await askToConfirm(`Move all ${asked.current.length} frames into a grid? You can undo.`, 'Move')) return
       // A pin on no element is put on its frame first, so that it moves with it, and back with it on undo.
       const { elements, current, deltas } = plan()
       const anchors = new Set(elements.map((e) => e.id))

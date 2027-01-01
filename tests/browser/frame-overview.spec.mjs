@@ -204,6 +204,7 @@ test('Arrange frames puts them in a grid with everything on them, and one undo t
 
   await canvasMenu(page);
   await arrangeItem(page).click();
+  await answer(page, 'Move');
   await expect.poll(() => framesAt(request)).toEqual([['f0', 0, 0], ['f1', 1780, 0], ['f2', 3560, 0], ['f3', 0, 1180], ['f4', 1780, 1180], ['f5', 3560, 1180]]);
   await expect.poll(async () => [(await at('s3')).x, (await at('s3')).y, (await at('a3')).x, (await at('a3')).y]).toEqual([200, 1480, 701, 1630]);
   // Pinned where nothing is, in the fourth frame; and on a shape of the sixth.
@@ -236,6 +237,8 @@ test('a double click on Arrange frames moves them once, and a free arrow end goe
   await expect(row(page, 'Beta').locator('.frame-comments')).toHaveText('1');
   await canvasMenu(page);
   await arrangeItem(page).dblclick();
+  await expect(page.getByRole('alertdialog')).toHaveCount(1);
+  await answer(page, 'Move');
   await expect.poll(async () => (await xs(request)).fb).toBe(980);
   await page.waitForTimeout(2000);
   expect(await xs(request)).toMatchObject({ fa: 0, fb: 980, c: 1180 });
@@ -250,6 +253,7 @@ test('Arrange frames moves nothing when a pin cannot go with its frame', async (
   await page.route('**/anchor', route => route.fulfill({ status: 403, json: { success: false, error: 'Read-only' } }));
   await canvasMenu(page);
   await arrangeItem(page).click();
+  await answer(page, 'Move');
   await expect(page.getByText('Comment failed: Read-only')).toBeVisible();
   await page.waitForTimeout(2000);
   expect(await xs(request)).toMatchObject({ fa: 0, fb: 3000, c: 3200 });
@@ -265,6 +269,31 @@ test('Arrange frames is in the menu only with two frames or more, and not while 
   await canvasMenu(page);
   await expect(page.getByRole('button', { name: 'Rename' })).toBeVisible();
   await expect(arrangeItem(page)).toHaveCount(0);
+});
+
+test('Arrange frames asks first, keeps the order the frames are read in, and then has nothing to do', async ({ page, request }) => {
+  // Listed last to first; "Beta" a little lower than "Alpha" in the same row, "Gamma" below them.
+  await open(page, request, [frame('fc', 'Gamma', 0, 1400), frame('fb', 'Beta', 2400, 150), frame('fa', 'Alpha', 0, 0),
+    box('a', 'fa', 200, 150, '#a5d8ff'), box('b', 'fb', 2600, 300, '#ffc9c9'), box('c', 'fc', 200, 1550, '#b2f2bb')]);
+  const before = await framesAt(request);
+  await canvasMenu(page);
+  await arrangeItem(page).click();
+  await expect(page.getByRole('alertdialog')).toContainText('Move all 3 frames into a grid? You can undo.');
+  await answer(page, 'Cancel');
+  await page.waitForTimeout(2000);
+  expect(await framesAt(request)).toEqual(before);
+
+  await canvasMenu(page);
+  await arrangeItem(page).click();
+  await answer(page, 'Move');
+  const grid = [['fa', 0, 0], ['fb', 980, 0], ['fc', 1960, 0]];
+  await expect.poll(() => framesAt(request)).toEqual(grid);
+
+  await canvasMenu(page);
+  await arrangeItem(page).click();
+  await expect(page.getByText('The frames are already in a grid')).toBeVisible();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  expect(await framesAt(request)).toEqual(grid);
 });
 
 test('frames are added in rows of three', async ({ page, request }) => {
@@ -300,6 +329,7 @@ test.describe('on a phone', () => {
     await page.getByRole('button', { name: /^Canvases/ }).tap();
     await page.getByRole('button', { name: 'Actions for Main' }).tap();
     await arrangeItem(page).tap();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Move' }).tap();
     await expect.poll(async () => (await xs(request)).fb).toBe(980);
   });
 });
