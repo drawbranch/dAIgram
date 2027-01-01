@@ -10,6 +10,8 @@ export interface Canvas {
   createdAt: string;
   /** The group it is listed under, one level deep; a folder exists while some canvas names it. */
   folder?: string;
+  /** Set once what lay loose inside a frame has been put on it: a shape taken off a frame afterwards stays off. */
+  framesHealed?: boolean;
   // Where its state is saved, or null when nothing is persisted.
   dir: string | null;
   elements: Map<string, ServerElement>;

@@ -613,7 +613,7 @@ await check('what a page sends is left as the editor put it, and a replaced scen
   assert.deepEqual(await at(['scripted']), ['f']);
 });
 
-await check('loading a saved canvas puts what lies inside a frame on it, once', async () => {
+await check('a canvas saved before is healed at its first load only', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'frame-heal-'));
   const own = await freePort();
   const url = `http://127.0.0.1:${own}`;
@@ -624,22 +624,32 @@ await check('loading a saved canvas puts what lies inside a frame on it, once', 
   };
   const stop = async (child) => { const gone = new Promise(resolve => child.once('close', resolve)); child.kill('SIGTERM'); await gone; };
   const saved = async () => new Map((await (await fetch(`${url}/api/elements`)).json()).elements.map(e => [e.id, e]));
+  const meta = join(dir, 'canvas.json');
+  // As saved by a version that did not mark its canvases.
+  const unmark = () => { const { framesHealed, ...rest } = JSON.parse(readFileSync(meta, 'utf8')); writeFileSync(meta, JSON.stringify(rest)); };
+  const sync = (changes) => fetch(`${url}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ changes: { deletes: [], ...changes } }) });
   let child = await start();
   try {
+    assert.equal(JSON.parse(readFileSync(meta, 'utf8')).framesHealed, true, 'a canvas with nothing to heal is marked all the same');
     // As a page sends it, which is kept as it is.
     const upserts = [frame('f', 'Flow', 0, 0), box('a', 40), box('b', 300), box('out', 750),
       { id: 'a-b', type: 'arrow', x: 0, y: 0, points: [[0, 0], [10, 0]], startBinding: { elementId: 'a' }, endBinding: { elementId: 'b' } },
       { id: 'a-label', type: 'text', x: 50, y: 110, width: 40, height: 20, text: 'A', containerId: 'a' }
     ].map(element => ({ element: { ...element, version: 1 } }));
-    await fetch(`${url}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ changes: { upserts, deletes: [] } }) });
+    await sync({ upserts });
     assert.ok(!(await saved()).get('a').frameId);
     await stop(child);
+    unmark();
     child = await start();
     const healed = await saved();
     assert.deepEqual(['a', 'b', 'a-b', 'a-label', 'out'].map(id => healed.get(id).frameId ?? null), ['f', 'f', 'f', 'f', null]);
+    // Taken off its frame by hand, it stays off.
+    await sync({ upserts: [{ element: { ...healed.get('a'), frameId: null, version: healed.get('a').version + 1 } }] });
+    const removed = await saved();
+    assert.ok(!removed.get('a').frameId);
     await stop(child);
     child = await start();
-    assert.deepEqual(await saved(), healed, 'the next load changes nothing');
+    assert.deepEqual(await saved(), removed, 'a later load changes nothing');
   } finally {
     await stop(child);
     rmSync(dir, { recursive: true, force: true });
