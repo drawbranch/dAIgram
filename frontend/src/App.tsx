@@ -341,6 +341,9 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
   const sceneGenerationRef = useRef(0)
 
   const [comments, setComments] = useState<CanvasComment[]>([])
+  // For what reads them after a wait, during which more may have come.
+  const commentsRef = useRef(comments)
+  commentsRef.current = comments
   const [openCommentId, setOpenCommentId] = useState<string | null>(null)
   const [commentDraft, setCommentDraft] = useState<CommentDraft | null>(null)
   const [commentsPanelOpen, setCommentsPanelOpen] = useState<boolean>(false)
@@ -1167,7 +1170,19 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
       const elements = api.getSceneElements()
       const current = listFrames(elements)
       const onFrames = goesWithFrames(elements, new Set(current.map((f) => f.id)))
-      return { elements, current, deltas: gridDeltas(current, elements.filter((e) => !onFrames.has(e.id) && e.type !== 'arrow' && e.type !== 'line')) }
+      const arrows = new Set(elements.filter((e) => e.type === 'arrow' || e.type === 'line').map((e) => e.id))
+      // An arrow gives way, and its label with it.
+      const loose = elements.filter((e) => !onFrames.has(e.id) && !arrows.has(e.id) && !(e.type === 'text' && e.containerId && arrows.has(e.containerId)))
+      return { elements, current, deltas: gridDeltas(current, loose) }
+    }
+    const pinned = () => {
+      const { elements, current, deltas } = plan()
+      const anchors = new Set(elements.map((e) => e.id))
+      return commentsRef.current.flatMap((c) => {
+        if (c.anchorElementId && anchors.has(c.anchorElementId)) return []
+        const frame = current.find((f) => deltas.has(f.id) && c.x >= f.x && c.x <= f.x + f.width && c.y >= f.y && c.y <= f.y + f.height)
+        return frame ? [{ id: c.id, anchorElementId: frame.id, dx: c.x - frame.x, dy: c.y - frame.y }] : []
+      })
     }
     try {
       const asked = plan()
@@ -1178,13 +1193,11 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
       }
       if (!await askToConfirm(`Move all ${asked.current.length} frames into a grid? You can undo.`, 'Move')) return
       // A pin on no element is put on its frame first, so that it moves with it, and back with it on undo.
-      const { elements, current, deltas } = plan()
-      const anchors = new Set(elements.map((e) => e.id))
-      for (const c of comments) {
-        if (c.anchorElementId && anchors.has(c.anchorElementId)) continue
-        const frame = current.find((f) => deltas.has(f.id) && c.x >= f.x && c.x <= f.x + f.width && c.y >= f.y && c.y <= f.y + f.height)
+      // The server has to have a frame that was just added. Where it stands is sent along, as the server may not have that yet.
+      if (pinned().length) await saveNow()
+      for (const { id, ...anchor } of pinned()) {
         // A pin that cannot be moved along would be left over another frame's drawing.
-        if (frame && !await saveComment(`/${encodeURIComponent(c.id)}/anchor`, commentJson('POST', { anchorElementId: frame.id }))) return
+        if (!await saveComment(`/${encodeURIComponent(id)}/anchor`, commentJson('POST', anchor))) return
       }
       const now = plan()
       if (now.deltas.size) {

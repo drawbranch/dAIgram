@@ -67,7 +67,8 @@ export function gridDeltas(frames: readonly (Rect & { id: string })[], loose: re
     let tallest = 0;
     ordered.forEach((f, i) => {
       if (i > 0 && i % columns === 0) { x = left; y += tallest + FRAME_GAP; tallest = 0; }
-      if (x !== f.x || y !== f.y) moves.set(f.id, { dx: x - f.x, dy: y - f.y });
+      // Less than half a unit cannot be seen.
+      if (Math.abs(x - f.x) >= 0.5 || Math.abs(y - f.y) >= 0.5) moves.set(f.id, { dx: x - f.x, dy: y - f.y });
       x += Math.ceil(f.width) + FRAME_GAP;
       tallest = Math.max(tallest, Math.ceil(f.height));
     });

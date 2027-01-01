@@ -146,8 +146,11 @@ export function createCommentRouter(broadcast: (canvas: Canvas, message: WebSock
       const comment = find(canvas, req.params.id!);
       const anchor = typeof req.body.anchorElementId === 'string' ? canvas.elements.get(req.body.anchorElementId) : undefined;
       if (!anchor) throw new HttpError(400, 'anchorElementId does not match an element');
+      // A page that holds the element elsewhere than it is stored says where the comment stands from it.
+      const dx = req.body.dx === undefined ? comment.x - anchor.x : coordinate(req.body.dx, 'dx');
+      const dy = req.body.dy === undefined ? comment.y - anchor.y : coordinate(req.body.dy, 'dy');
       return {
-        comment: change(canvas, comment, draft => Object.assign(draft, { anchorElementId: anchor.id, dx: draft.x - anchor.x, dy: draft.y - anchor.y })),
+        comment: change(canvas, comment, draft => Object.assign(draft, { anchorElementId: anchor.id, dx, dy })),
       };
     });
   });

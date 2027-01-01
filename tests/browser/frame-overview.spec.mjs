@@ -296,6 +296,56 @@ test('Arrange frames asks first, keeps the order the frames are read in, and the
   expect(await framesAt(request)).toEqual(grid);
 });
 
+// Where a pin on a frame stands on the canvas.
+const pinAt = async (request, id) => {
+  const c = (await (await request.get('/api/comments')).json()).comments.find(c => c.id === id);
+  const anchor = (await (await request.get(`/api/elements/${c.anchorElementId}`)).json()).element;
+  return [anchor.x + c.dx, anchor.y + c.dy];
+};
+
+test('a comment added while Arrange frames asks goes with its frame', async ({ page, request }) => {
+  await open(page, request, inRow());
+  await canvasMenu(page);
+  await arrangeItem(page).click();
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  const pin = await comment(request, { x: 3700, y: 450 });
+  await expect(row(page, 'Beta').locator('.frame-comments')).toHaveText('1');
+  await answer(page, 'Move');
+  await expect.poll(async () => (await xs(request)).fb).toBe(980);
+  expect(await pinAt(request, pin)).toEqual([1680, 450]);
+});
+
+test('Arrange frames right after a frame was nudged or added keeps the pins in place', async ({ page, request }) => {
+  await open(page, request, inRow());
+  const pin = await comment(request, { x: 3700, y: 450 });
+  await expect(row(page, 'Beta').locator('.frame-comments')).toHaveText('1');
+  await row(page, 'Beta').click();
+  await expect(page.getByRole('button', { name: 'Resize to contents' })).toBeVisible();
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.getByRole('button', { name: 'Add frame' }).click();
+  await page.keyboard.press('Enter');
+  // On the new frame, which the server does not have yet.
+  const fresh = await comment(request, { x: 4900, y: 100 });
+  await expect(row(page, 'Frame 1').locator('.frame-comments')).toHaveText('1');
+  await canvasMenu(page);
+  await arrangeItem(page).click();
+  await answer(page, 'Move');
+  await expect.poll(async () => (await xs(request)).fb).toBe(980);
+  expect((await xs(request)).c).toBe(1180);
+  const [x] = await pinAt(request, pin);
+  expect(x).toBe(980 + 700 - 5);
+  expect((await pinAt(request, fresh))[0]).toBeLessThan(4000);
+});
+
+test('the label of a loose arrow does not push the grid down', async ({ page, request }) => {
+  await open(page, request, [...inRow(), { ...arrow('note', 'gone', 'gone'), x: 1200, y: 100, startBinding: null, endBinding: null, boundElements: [{ id: 'says', type: 'text' }] },
+    { ...base, id: 'says', type: 'text', x: 1220, y: 90, width: 40, height: 20, text: 'then', originalText: 'then', fontSize: 16, fontFamily: 5, textAlign: 'center', verticalAlign: 'middle', containerId: 'note', autoResize: true, lineHeight: 1.25 }]);
+  await canvasMenu(page);
+  await arrangeItem(page).click();
+  await answer(page, 'Move');
+  await expect.poll(() => framesAt(request)).toEqual([['fa', 0, 0], ['fb', 980, 0]]);
+});
+
 test('frames are added in rows of three', async ({ page, request }) => {
   await open(page, request, [frame('fa', 'Alpha', 0), box('a', 'fa', 200, 150, '#a5d8ff')]);
   for (let i = 0; i < 3; i++) {

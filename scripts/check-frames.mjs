@@ -272,6 +272,7 @@ await check('arranging keeps the order the frames are read in, and a grid is lef
   const placed = apply(gridDeltas(frames, []));
   assert.deepEqual(Object.fromEntries(placed.map(f => [f.id, [f.x, f.y]])), { a: [0, 0], b: [980, 0], e: [1960, 0], c: [0, 1080], d: [980, 1080] });
   assert.equal(gridDeltas(placed, []).size, 0);
+  assert.equal(gridDeltas(placed.map(f => ({ ...f, x: f.x + 0.3, y: f.y - 0.2 })), []).size, 0, 'nor one that is off by less than can be seen');
   assert.equal(gridDeltas(placed, [{ x: 100, y: 100, width: 50, height: 50 }]).size, 0, 'a note put on a grid does not move it');
   const below = apply(gridDeltas(frames, [{ x: 1000, y: 100, width: 50, height: 50 }]));
   assert.equal(Math.min(...below.map(f => f.y)), 330);

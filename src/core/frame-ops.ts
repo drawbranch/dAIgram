@@ -76,7 +76,6 @@ export const intoFrame = (el: any, { frame }: FrameScope): any =>
   ({ ...fromFrameSpace({ ...el, x: el.x ?? 0, y: el.y ?? 0 }, frame), frameId: frame.id });
 
 // A frame clips what lies outside it, so the frame grows to hold what was just added or moved. from/to are canvas coordinates.
-// A frame clips what lies outside it, so the frame grows to hold what was just added or moved. from/to are canvas coordinates.
 export async function growFrame({ frame, frames }: FrameScope, shapes: ServerElement[]): Promise<FrameGrowth | undefined> {
   const grown = frameToFit(frame, shapes);
   if (!grown) return undefined;
