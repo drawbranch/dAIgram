@@ -25,7 +25,7 @@ const evidenceOn = (element: ServerElement): { evidence?: Evidence } => {
 // A start or end marker of a state diagram is a small ellipse with no text.
 const MARKER_SIZE = 40;
 
-interface Intent { chart?: string; lane?: string; section?: string; from?: string; ppd?: string; id?: string; label?: string; kind?: string; part?: string; group?: string; column?: string; cardinalityFrom?: string; cardinalityTo?: string; relation?: string }
+interface Intent { chart?: string; lane?: string; section?: string; from?: string; ppd?: string; id?: string; label?: string; kind?: string; part?: string; group?: string; column?: string; marker?: string; drawn?: string; cardinalityFrom?: string; cardinalityTo?: string; relation?: string }
 type Loose = ServerElement & { label?: { text?: string }; text?: string; startArrowhead?: string | null; endArrowhead?: string | null; name?: string };
 
 const intentOf = (element: ServerElement): Intent => {
@@ -100,15 +100,28 @@ export const typedText = (bound: ServerElement | undefined): string | undefined 
   return typeof original === 'string' && original.replace(/\s/g, '') === String(shown).replace(/\s/g, '') ? original : shown;
 };
 
+const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
+// A row drawn with no type ends at its name, so there a marker of any spelling can be told from typing only by what follows it.
+const TYPE_NAME = /^(?:bigint|bool|boolean|bytea|char|date|datetime|decimal|float|int|integer|json|jsonb|numeric|serial|text|time|timestamp|uuid|varchar)$/i;
+
 /**
- * The column a table's row shows. A person edits the text and not the record, so the record is believed only while the text
- * still starts with it (after a marker), which is also what keeps a name with spaces whole.
+ * The column a table's row shows. A person edits the text and not the record, so the record holds only while the row still
+ * reads as drawn, or still names the column where a name is written.
  */
-export function columnName(recorded: string | undefined, text: string): string {
+export function columnName({ column = '', marker, drawn }: { column?: string; marker?: string; drawn?: string }, text: string): string {
   const line = text.trim();
-  if (!line) return recorded ?? '';
-  if (recorded && new RegExp(`^(?:[^a-z\\s]+\\s+)?${recorded.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s|$)`).test(line)) return recorded;
-  const unmarked = line.replace(/^(?:(?:PK|FK|UK)(?:[\s,/]+|$))+/, '') || line;
+  if (!line || (drawn !== undefined && squash(line) === squash(drawn))) return column;
+  const name = literal(column.trim());
+  // Rows drawn before `drawn` was recorded: the layout puts one space after a marker, and two hard spaces before a type.
+  if (drawn === undefined && name) {
+    if (new RegExp(`(?:^| )${name}\u00a0{2}`).test(line)) return column;
+    if (!TYPE_NAME.test(column) && new RegExp(`(?:^| )${name}$`).test(line)) return column;
+  }
+  const own = marker?.trim() ? line.replace(new RegExp(`^${literal(marker.trim()).replace(/\s+/g, '\\s+')}\\s+(?=\\S)`), '') : line;
+  // Lower case only ahead of a name and a type, since a column can be called "pk".
+  const unmarked = own.replace(/^(?:(?:PK|FK|UK)(?:[\s,/]+|$))+/, '').replace(/^(?:(?:pk|fk|uk)[\s,/]+)+(?=\S+\s+\S)/i, '') || own;
+  if (name && new RegExp(`^${name}(?:\\s|$)`).test(unmarked)) return column;
   // The layout puts two spaces before the type; typed by hand there is often one. "column 5" is what the + button writes.
   const [padded, ...rest] = unmarked.split(/\s{2,}/);
   return rest.length ? padded! : /^(?:column \d+|\S+)/.exec(unmarked)![0];
@@ -286,7 +299,7 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
   for (const row of elements.filter(e => intentOf(e).part === 'row')) {
     const owner = nodes.find(node => intentOf(byElement.get(node.element)!).id === intentOf(row).id && holds(byElement.get(node.element)!, row));
     if (!owner) continue;
-    const column = columnName(intentOf(row).column, textOf(row));
+    const column = columnName(intentOf(row), textOf(row));
     nodeOfElement.set(row.id, owner.id);
     columnOfRow.set(row.id, column);
     // Two rows with one name: the column is the first, and both stay in the body.

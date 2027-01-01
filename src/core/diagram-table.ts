@@ -9,7 +9,7 @@ const STYLE = ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeStyle', 'st
 
 export interface TablePlan {
   /** Geometry and text of what stays: the card, the title bar, and each row kept (its arrows stay joined to it). */
-  moved: Array<{ id: string; box: Box; text?: string }>;
+  moved: Array<{ id: string; box: Box; text?: string; customData?: Record<string, unknown> }>;
   created: Array<Record<string, unknown> & { type: string }>;
   removed: string[];
   columns: Record<string, string>;
@@ -36,7 +36,7 @@ export function planRows(all: readonly ServerElement[], node: ExtractedNode, row
   const header = all.find(e => e.id === node.parts?.header);
   const lane = card.groupIds?.[0];
   if (node.kind !== 'table' || !header || !lane) throw new Error(`"${node.label || node.id}" is not a table drawn with its columns, so its rows cannot be changed`);
-  const columnOf = (e: ServerElement): string => columnName((e.customData?.intent as { column?: string } | undefined)?.column, textIn(all, e));
+  const columnOf = (e: ServerElement): string => columnName((e.customData?.intent ?? {}) as Parameters<typeof columnName>[0], textIn(all, e));
   const old = all.filter(e => e.groupIds?.[0] === lane && (e.customData?.intent as { part?: string } | undefined)?.part === 'row').sort((a, b) => a.y - b.y);
   // A copy of a table keeps the original's intent id, which is what says a row is one of its own.
   const intentId = String((card.customData?.intent as { id?: string } | undefined)?.id ?? node.id);
@@ -61,7 +61,7 @@ export function planRows(all: readonly ServerElement[], node: ExtractedNode, row
       id = kept!.id;
       // The padding that lines the rows up changes with the other names, so only the words say whether the column did.
       if (words(textIn(all, kept!)) !== words(made.label.text)) plan.retyped.push(row.name);
-      plan.moved.push({ id, box: at, text: made.label.text });
+      plan.moved.push({ id, box: at, text: made.label.text, customData: { ...kept!.customData, ...(made.customData as Record<string, unknown>) } });
     } else {
       let n = 0;
       while (taken.has(rowId(card.id, n))) n++;

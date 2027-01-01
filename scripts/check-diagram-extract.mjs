@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { parseFlowchart } from '../dist/core/mermaid-flowchart.js';
 import { columnName, extractDiagram, toMermaid } from '../dist/core/diagram-extract.js';
 import { compareDiagrams } from '../dist/core/diagram-compare.js';
+import { layoutDiagram } from '../dist/core/diagram-layout.js';
+import { prepareElement } from '../dist/core/normalize.js';
 import { freePort } from './lib/free-port.mjs';
 
 let failed = 0;
@@ -51,10 +53,10 @@ await check('a row\'s column is what its text shows, whatever was recorded when 
   const cases = [
     ['column 5', 'column 5', 'column 5'],
     ['column 5', 'discount decimal', 'discount'],
-    ['column 5', `PK${pad}discount${pad}${pad}decimal`, 'discount'],
+    ['column 5', `PK discount${pad}${pad}decimal`, 'discount'],
     ['column 5', 'column 6', 'column 6'],
-    ['id', `PK,FK${pad}user_id${pad}${pad}uuid`, 'user_id'],
-    ['id', `IDX${pad}id${pad}${pad}uuid`, 'id'],
+    ['id', `PK,FK user_id${pad}${pad}uuid`, 'user_id'],
+    ['id', `IDX id${pad}${pad}uuid`, 'id'],
     ['created at', `${pad}${pad}${pad}created at${pad}timestamp`, 'created at'],
     ['x', `paid on${pad}${pad}date`, 'paid on'],
     ['user', 'user_id uuid', 'user_id'],
@@ -62,8 +64,29 @@ await check('a row\'s column is what its text shows, whatever was recorded when 
     ['email', 'PK', 'PK'],
     ['email', '', 'email'],
   ];
-  for (const [recorded, text, name] of cases) assert.equal(columnName(recorded, text), name, `${recorded} / ${text}`);
+  for (const [column, text, name] of cases) assert.equal(columnName({ column }, text), name, `${column} / ${text}`);
 });
+const MARKERS = [undefined, 'PK', 'FK', 'pk', 'fk', 'unique', 'pk,fk', 'PK IDX', 'not null', '*', 'NN', 'ORDER_DATE'];
+const COLUMNS = [['id', 'uuid'], ['user_id', 'uuid'], ['created at', 'timestamp with time zone'], ['DATE', 'DATE'], ['pk', 'int'], ['note', undefined]];
+await check('a table as drawn reads back its columns whatever its markers, with or without the record of what was drawn', async () => {
+  for (const marker of MARKERS) {
+    const rows = COLUMNS.map(([name, value], i) => ({ name, ...(value ? { value } : {}), ...(marker && i % 2 === 0 ? { marker } : {}) }));
+    for (const all of [rows, rows.map(row => ({ ...row, ...(marker ? { marker } : {}) }))]) {
+      const { elements } = await layoutDiagram({ nodes: [{ id: 't', kind: 'table', rows: all }] });
+      const stored = elements.map(e => prepareElement(e));
+      const old = stored.map(e => (e.customData?.intent?.part === 'row' ? { ...e, customData: { intent: { ...e.customData.intent, drawn: undefined, marker: undefined } } } : e));
+      for (const scene of [stored, old]) assert.deepEqual(Object.keys(extractDiagram(scene).nodes[0].columns), all.map(r => r.name), `${marker}${scene === old ? ', no record' : ''}`);
+    }
+  }
+});
+await check('a retyped row is not held to its record by a word the new text shares with it', () => {
+  const pad = '\u00a0';
+  assert.equal(columnName({ column: 'DATE', drawn: `DATE${pad}${pad}DATE` }, 'ORDER_DATE DATE'), 'ORDER_DATE');
+  assert.equal(columnName({ column: 'DATE' }, 'ORDER_DATE DATE'), 'ORDER_DATE');
+  assert.equal(columnName({ column: 'id', marker: 'not null', drawn: `not null id${pad}${pad}int` }, 'not null user_id int'), 'user_id');
+  assert.equal(columnName({ column: 'id', marker: 'pk', drawn: `pk id${pad}${pad}int` }, 'pk user_id int'), 'user_id');
+});
+
 await check('a renamed row is read under its new name, its arrow with it, and two rows of one name are reported', () => {
   const row = (id, y, column, t) => shape(id, 0, y, 200, 30, { text: t, customData: { intent: { id: 'o', part: 'row', column } } });
   const card = shape('o', 0, 0, 200, 90, { customData: { intent: { id: 'o', kind: 'table' } } });
