@@ -18,9 +18,13 @@ type Joined = { start?: { id?: string }; end?: { id?: string }; startBinding?: {
 
 const joins = (e: Member): boolean => e.type === 'arrow' || e.type === 'line';
 
+// The binding where there is one, even when it says "free": `start`/`end` can be left over from how the arrow was first drawn.
 export const endsOf = (arrow: object): [string | undefined, string | undefined] => {
   const a = arrow as Joined;
-  return [a.start?.id ?? a.startBinding?.elementId, a.end?.id ?? a.endBinding?.elementId];
+  return [
+    a.startBinding !== undefined ? a.startBinding?.elementId : a.start?.id,
+    a.endBinding !== undefined ? a.endBinding?.elementId : a.end?.id
+  ];
 };
 
 /**
@@ -48,19 +52,23 @@ export function commentsGoing(comments: readonly Pin[], elements: readonly Membe
 /**
  * An arrow that joins two shapes of one frame is on that frame, however it was made, or moving and deleting the frame
  * leave it behind. `changed` maps what was just written to the frame it was on before; the arrows it touches, and their
- * labels, are changed in place and returned. An arrow leaves a frame its shape has left.
+ * labels, are changed in place and returned. An arrow leaves a frame its shape has left, and one of the `rebound` (joined
+ * to something else just now) leaves a frame whose shapes it no longer joins.
  */
-export function frameArrows<T extends Member>(elements: ReadonlyMap<string, T>, changed: ReadonlyMap<string, string | null | undefined>): T[] {
+export function frameArrows<T extends Member>(elements: ReadonlyMap<string, T>, changed: ReadonlyMap<string, string | null | undefined>, rebound: ReadonlySet<string> = new Set()): T[] {
   const moved = new Map<string, string | null>();
   for (const e of elements.values()) {
     if (e.isDeleted || !joins(e)) continue;
     const ends = endsOf(e);
-    if (!changed.has(e.id) && !ends.some(end => end && changed.has(end))) continue;
+    if (!rebound.has(e.id) && !changed.has(e.id) && !ends.some(end => end && changed.has(end))) continue;
     const [a, b] = ends.map(end => (end ? elements.get(end) : undefined));
-    if (!a || !b || a.isDeleted || b.isDeleted) continue;
-    const home = a.frameId && a.frameId === b.frameId && elements.has(a.frameId) ? a.frameId : null;
-    if (home ? e.frameId === home : !(e.frameId && ends.some(end => changed.get(end!) === e.frameId))) continue;
-    moved.set(e.id, home);
+    const both = !!a && !!b && !a.isDeleted && !b.isDeleted;
+    const home = both && a.frameId && a.frameId === b.frameId && elements.has(a.frameId) ? a.frameId : null;
+    if (home) {
+      if (e.frameId !== home) moved.set(e.id, home);
+    } else if (e.frameId && (rebound.has(e.id) || (both && ends.some(end => changed.get(end!) === e.frameId)))) {
+      moved.set(e.id, null);
+    }
   }
   const out: T[] = [];
   for (const e of elements.values()) {

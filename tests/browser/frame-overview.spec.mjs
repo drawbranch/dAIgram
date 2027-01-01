@@ -63,6 +63,28 @@ test('Delete frame takes the arrows between its shapes and resolves their commen
   await expect.poll(() => statuses(request, pins)).toEqual(['resolved', 'resolved', 'open']);
 });
 
+test('deleting again does not let an undo reopen a comment resolved by hand in between', async ({ page, request }) => {
+  await open(page, request);
+  const pin = await comment(request, { anchorElementId: 'a' });
+  const remove = async () => {
+    await row(page, 'Alpha').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Delete frame' }).click();
+    await answer(page, 'Delete');
+    await expect.poll(() => ids(request)).toEqual(['c', 'fb']);
+  };
+  await remove();
+  await expect.poll(() => statuses(request, [pin])).toEqual(['resolved']);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => statuses(request, [pin])).toEqual(['open']);
+  await request.post(`/api/comments/${pin}/resolve`, { data: {} });
+  await expect(page.locator('.comment-pin')).toHaveCount(0);
+  await remove();
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => ids(request)).toEqual(['a', 'ab', 'b', 'c', 'fa', 'fb']);
+  await page.waitForTimeout(500);
+  expect(await statuses(request, [pin])).toEqual(['resolved']);
+});
+
 for (const [way, press] of [
   ['the Delete key', page => page.keyboard.press('Delete')],
   ['the panel trash button', page => page.locator('.selected-shape-actions').getByRole('button', { name: 'Delete', exact: true }).click()],

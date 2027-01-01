@@ -485,6 +485,34 @@ await check('an arrow between two shapes of one frame is on that frame, however 
   assert.equal((await byId()).get('ab').frameId, 'g', 'and follows both shapes onto the next');
 });
 
+await check('an arrow joined elsewhere leaves a frame it no longer belongs to; one only put there stays', async () => {
+  const joined = (id, from, to) => ({ id, type: 'arrow', x: 0, y: 0, points: [[0, 0], [10, 0]], frameId: 'f', startBinding: from && { elementId: from }, endBinding: to && { elementId: to } });
+  const seed = () => reset([frame('f', 'Flow', 0, 0), boxOn('a', 40, { frameId: 'f' }), boxOn('b', 300, { frameId: 'f' }), boxOn('out', 1200), boxOn('far', 1500),
+    joined('ab', 'a', 'b'), joined('pointing', 'a', null)]);
+  await seed();
+  await call('/api/elements/ab', 'PUT', { strokeColor: '#e03131' });
+  await call('/api/elements/pointing', 'PUT', { strokeColor: '#e03131' });
+  let now = await byId();
+  assert.deepEqual([now.get('ab').frameId, now.get('pointing').frameId], ['f', 'f'], 'restyled, not rebound');
+  await call('/api/elements/ab', 'PUT', { start: { id: 'out' }, end: { id: 'far' } });
+  assert.ok(!(await byId()).get('ab').frameId, 'rebound through the API');
+  await seed();
+  await call('/api/elements/ab', 'PUT', { startBinding: { elementId: 'out' } });
+  assert.ok(!(await byId()).get('ab').frameId, 'rebound by its binding alone');
+
+  await seed();
+  const saved = async (id, change) => {
+    const element = { ...(await byId()).get(id), ...change };
+    await call('/api/elements/sync', 'POST', { changes: { upserts: [{ element: { ...element, version: (element.version ?? 1) + 1 } }], deletes: [] } });
+  };
+  await saved('pointing', { strokeColor: '#1971c2' });
+  await saved('ab', { startBinding: { elementId: 'out' }, endBinding: { elementId: 'far' } });
+  now = await byId();
+  assert.deepEqual([now.get('ab').frameId ?? null, now.get('pointing').frameId], [null, 'f']);
+  await cli(['frame', 'delete', 'Flow']);
+  assert.ok((await byId()).has('ab'));
+});
+
 await check('frame delete takes the arrows that only joined its shapes and resolves their comments', async () => {
   // A replaced scene is stored as it is, as an older canvas was: the arrows say no frame.
   const joined = (id, from, to) => ({ id, type: 'arrow', x: 0, y: 0, points: [[0, 0], [10, 0]], startBinding: { elementId: from }, endBinding: { elementId: to } });

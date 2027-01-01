@@ -717,7 +717,9 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
         ? rerouteBoundArrows(canvas, existingElement, updatedElement)
         : [];
       if (retargeted || updates.frameId !== undefined) {
-        reconciled.push(...frameStored(canvas, new Map([[id, existingElement.frameId]]), [updatedElement, ...rerouted, ...reconciled]));
+        // A frame named in the same update is the caller's choice.
+        const rebound = retargeted && updates.frameId === undefined && joinedTo(existingElement) !== joinedTo(updatedElement);
+        reconciled.push(...frameStored(canvas, new Map([[id, existingElement.frameId]]), [updatedElement, ...rerouted, ...reconciled], new Set(rebound ? [id] : [])));
       }
       return rerouted;
     });
@@ -1021,11 +1023,13 @@ function relistStored(canvas: Canvas, stored: readonly ServerElement[]): ServerE
 }
 
 // Call inside commitCanvasMutation, after the write. Returns what it changed besides `stored`, to broadcast.
-function frameStored(canvas: Canvas, changed: ReadonlyMap<string, string | null | undefined>, stored: readonly ServerElement[]): ServerElement[] {
-  const others = frameArrows(canvas.elements, changed).filter(e => !stored.includes(e));
+function frameStored(canvas: Canvas, changed: ReadonlyMap<string, string | null | undefined>, stored: readonly ServerElement[], rebound?: ReadonlySet<string>): ServerElement[] {
+  const others = frameArrows(canvas.elements, changed, rebound).filter(e => !stored.includes(e));
   for (const e of others) Object.assign(e, { updatedAt: new Date().toISOString(), version: (e.version || 0) + 1 });
   return others;
 }
+
+const joinedTo = (arrow: ServerElement): string => JSON.stringify(arrowEnds(arrow));
 
 const justMade = (elements: readonly ServerElement[]): Map<string, undefined> => new Map(elements.map(e => [e.id, undefined]));
 
@@ -1484,14 +1488,19 @@ app.post('/api/elements/sync', (req: Request, res: Response) => {
       }
       if (next.length === 0) keepSafetyCopy(canvas);
       const framesBefore = new Map([...canvas.elements.values()].map(e => [e.id, e.frameId ?? null]));
+      const joinsBefore = new Map([...canvas.elements.values()].filter(e => e.type === 'arrow' || e.type === 'line').map(e => [e.id, joinedTo(e)]));
       canvas.elements.clear();
       next.forEach(element => canvas.elements.set(element.id, element));
-      // A replaced scene is stored as it is; only what a page added or put on another frame is looked at.
+      // A replaced scene is stored as it is; only what a page added, put on another frame or joined elsewhere is looked at.
       if (changes) {
         const moved = new Map(touched
           .filter(id => canvas.elements.has(id) && framesBefore.get(id) !== (canvas.elements.get(id)!.frameId ?? null))
           .map(id => [id, framesBefore.get(id)]));
-        touched.push(...frameStored(canvas, moved, []).map(e => e.id));
+        const rebound = new Set(touched.filter(id => {
+          const now = canvas.elements.get(id);
+          return !!now && joinsBefore.has(id) && !moved.has(id) && joinsBefore.get(id) !== joinedTo(now);
+        }));
+        touched.push(...frameStored(canvas, moved, [], rebound).map(e => e.id));
       }
     });
 

@@ -1161,6 +1161,8 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
     // What is there now: the scene may have changed while the question was up.
     const { goes, comments: swept } = takes(excalidrawAPIRef.current?.getSceneElements() ?? [])
     updateFrames((all) => all.map((e) => (goes.has(e.id) ? touch(e, { isDeleted: true } as Partial<ExcalidrawElement>) : e)))
+    // An earlier deletion of these frames must not open again what has since been resolved by hand.
+    sweptRef.current = sweptRef.current.filter((s) => !doomed.has(s.frame))
     if (swept.length === 0 || named.length === 0) return
     sweptRef.current.push({ frame: named[0]!.id, comments: swept, gone: true })
     setResolved(swept, true)
