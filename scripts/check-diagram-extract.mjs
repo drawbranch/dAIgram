@@ -87,6 +87,13 @@ await check('a retyped row is not held to its record by a word the new text shar
   assert.equal(columnName({ column: 'id', marker: 'pk', drawn: `pk id${pad}${pad}int` }, 'pk user_id int'), 'user_id');
 });
 
+await check('a row whose marker alone is changed or added by hand keeps its column', () => {
+  const pad = '\u00a0';
+  const record = { column: 'user_id', marker: 'FK', drawn: `FK user_id${pad}${pad}uuid` };
+  for (const marker of ['NN', '*', 'IDX', 'FK *']) assert.equal(columnName(record, `${marker} user_id${pad}${pad}uuid`), 'user_id', marker);
+  for (const marker of ['*', 'IDX']) assert.equal(columnName({ column: 'user_id', drawn: `user_id${pad}${pad}uuid` }, `${marker} user_id${pad}${pad}uuid`), 'user_id', marker);
+});
+
 await check('a renamed row is read under its new name, its arrow with it, and two rows of one name are reported', () => {
   const row = (id, y, column, t) => shape(id, 0, y, 200, 30, { text: t, customData: { intent: { id: 'o', part: 'row', column } } });
   const card = shape('o', 0, 0, 200, 90, { customData: { intent: { id: 'o', kind: 'table' } } });

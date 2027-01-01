@@ -113,11 +113,10 @@ export function columnName({ column = '', marker, drawn }: { column?: string; ma
   const line = text.trim();
   if (!line || (drawn !== undefined && squash(line) === squash(drawn))) return column;
   const name = literal(column.trim());
-  // Rows drawn before `drawn` was recorded: the layout puts one space after a marker, and two hard spaces before a type.
-  if (drawn === undefined && name) {
-    if (new RegExp(`(?:^| )${name}\u00a0{2}`).test(line)) return column;
-    if (!TYPE_NAME.test(column) && new RegExp(`(?:^| )${name}$`).test(line)) return column;
-  }
+  // The layout puts one space after a marker and two hard spaces before a type, so a name still there is untouched.
+  if (name && new RegExp(`(?:^| )${name}\u00a0{2}`).test(line)) return column;
+  // Without `drawn`, a row with no type has nothing else to show it is as it was.
+  if (drawn === undefined && name && !TYPE_NAME.test(column) && new RegExp(`(?:^| )${name}$`).test(line)) return column;
   const own = marker?.trim() ? line.replace(new RegExp(`^${literal(marker.trim()).replace(/\s+/g, '\\s+')}\\s+(?=\\S)`), '') : line;
   // Lower case only ahead of a name and a type, since a column can be called "pk".
   const unmarked = own.replace(/^(?:(?:PK|FK|UK)(?:[\s,/]+|$))+/, '').replace(/^(?:(?:pk|fk|uk)[\s,/]+)+(?=\S+\s+\S)/i, '') || own;
