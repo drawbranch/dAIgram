@@ -216,6 +216,8 @@ const frameOffsets = (): { top: number; left: number } => {
   return { top: toolbarOffsets().top + NAME_ROW, left: canvas && panel?.width ? Math.round(panel.right - canvas.left) : 0 }
 }
 
+// An overview below this opens at the first frame instead.
+const MIN_OPENING_ZOOM = 0.25
 // Everything, as Shift+1 does, with room for the names above the frames; never closer than 100%.
 const fitAll = (api: ExcalidrawImperativeAPI, canvasOffsets: { top: number; left?: number }, animate: boolean): void =>
   api.scrollToContent(api.getSceneElements(), { fitToContent: true, viewportZoomFactor: 0.92, animate, canvasOffsets })
@@ -480,9 +482,15 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
         const shapes = content.filter((e) => e.type !== 'frame')
         const blank = !(shapes.length ? shapes : content).map(onScreen).some((b) => b.right > 0 && b.bottom > 0 && b.left < width && b.top < height)
         const frames = content.filter((e) => e.type === 'frame')
-        // Several frames not all in plain sight open as an overview, unless the address names one.
+        // Several frames not all in plain sight open as an overview, or at the first one where that would be too small to read.
+        // An address that names a frame decides for itself.
         if (frames.length > 1 && (offScreen || covered) && !frameFromHash(listFrames(content), window.location.hash)) {
-          fitAll(api, { top: barBottom + NAME_ROW }, false)
+          const canvasOffsets = { top: barBottom + NAME_ROW }
+          if (viewAfter(api, () => fitAll(api, canvasOffsets, false)).zoom >= MIN_OPENING_ZOOM) fitAll(api, canvasOffsets, false)
+          else {
+            const first = content.find((e) => e.id === listFrames(content)[0]!.id)!
+            api.scrollToContent(first, { fitToViewport: true, viewportZoomFactor: 0.92, animate: false, canvasOffsets })
+          }
           return
         }
         const inside = shapes.filter((e) => !(e.type === 'text' && e.containerId))

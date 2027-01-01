@@ -120,12 +120,22 @@ test('a frame in the address is where the canvas opens', async ({ page, request 
 });
 
 test('frames one above another all fit, the top name below the toolbar', async ({ page, request }) => {
-  await open(page, request, [frame('fa', 'Alpha', 0), box('a', 'fa', 200, 150, '#a5d8ff'), frame('fb', 'Beta', 0, 2100), box('c', 'fb', 200, 2250, '#ffc9c9')]);
+  await open(page, request, [frame('fa', 'Alpha', 0), box('a', 'fa', 200, 150, '#a5d8ff'), frame('fb', 'Beta', 0, 1200), box('c', 'fb', 200, 1350, '#ffc9c9')]);
   await both(page);
   await settled(page, RED);
   const name = await page.locator('[id*="-frame-name-"]').filter({ hasText: 'Alpha' }).boundingBox();
   const toolbar = await page.locator('.App-toolbar').boundingBox();
   expect(name.y).toBeGreaterThan(toolbar.y + toolbar.height);
+});
+
+test('a canvas too wide to read as a whole opens at its first frame, and All frames still shows every one', async ({ page, request }) => {
+  await open(page, request, [frame('fa', 'Alpha', 0), box('a', 'fa', 200, 150, '#a5d8ff'), frame('fb', 'Beta', 9000), box('c', 'fb', 9200, 150, '#ffc9c9')]);
+  await settled(page, BLUE);
+  await expect(row(page, 'Alpha')).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => paintedBox(page, RED)).toBeNull();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/wide-canvas-opens.png` });
+  await allFrames(page).click();
+  await both(page);
 });
 
 test('one frame has no All frames row', async ({ page, request }) => {
@@ -151,7 +161,7 @@ test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true });
 
   test('the canvas opens on all frames, and All frames comes back there and closes the panel', async ({ page, request }) => {
-    await open(page, request);
+    await open(page, request, [frame('fa', 'Alpha', 0), box('a', 'fa', 200, 150, '#a5d8ff'), frame('fb', 'Beta', 0, 1200), box('c', 'fb', 200, 1350, '#ffc9c9')]);
     await both(page);
     await settled(page, RED);
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/phone-all-frames.png` });
