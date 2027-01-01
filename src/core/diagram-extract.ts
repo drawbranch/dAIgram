@@ -25,7 +25,7 @@ const evidenceOn = (element: ServerElement): { evidence?: Evidence } => {
 // A start or end marker of a state diagram is a small ellipse with no text.
 const MARKER_SIZE = 40;
 
-interface Intent { chart?: string; lane?: string; section?: string; from?: string; ppd?: string; id?: string; label?: string; kind?: string; part?: string; group?: string; column?: string; cardinalityFrom?: string; cardinalityTo?: string; relation?: string }
+interface Intent { chart?: string; lane?: string; section?: string; from?: string; ppd?: string; id?: string; label?: string; kind?: string; part?: string; group?: string; column?: string; marker?: string; drawn?: string; cardinalityFrom?: string; cardinalityTo?: string; relation?: string }
 type Loose = ServerElement & { label?: { text?: string }; text?: string; startArrowhead?: string | null; endArrowhead?: string | null; name?: string };
 
 const intentOf = (element: ServerElement): Intent => {
@@ -93,6 +93,39 @@ const slug = (id: string): string => id.replace(/[^A-Za-z0-9_.-]/g, '-').replace
 
 const inferKind = (shape: ServerElement): string => (shape.type === 'diamond' ? 'decision' : shape.type === 'ellipse' ? 'terminator' : 'box');
 
+// A bound text's `text` has the line breaks the editor wrapped it with; `originalText` is what was typed. One left behind
+// by an update of `text` alone differs in more than its spacing.
+export const typedText = (bound: ServerElement | undefined): string | undefined => {
+  const [shown, original] = [bound?.text, bound?.originalText];
+  return typeof original === 'string' && original.replace(/\s/g, '') === String(shown).replace(/\s/g, '') ? original : shown;
+};
+
+const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
+// A row drawn with no type ends at its name, so there a marker of any spelling can be told from typing only by what follows it.
+const TYPE_NAME = /^(?:bigint|bool|boolean|bytea|char|date|datetime|decimal|float|int|integer|json|jsonb|numeric|serial|text|time|timestamp|uuid|varchar)$/i;
+
+/**
+ * The column a table's row shows. A person edits the text and not the record, so the record holds only while the row still
+ * reads as drawn, or still names the column where a name is written.
+ */
+export function columnName({ column = '', marker, drawn }: { column?: string; marker?: string; drawn?: string }, text: string): string {
+  const line = text.trim();
+  if (!line || (drawn !== undefined && squash(line) === squash(drawn))) return column;
+  const name = literal(column.trim());
+  // The layout puts one space after a marker and two hard spaces before a type, so a name still there is untouched.
+  if (name && new RegExp(`(?:^| )${name}\u00a0{2}`).test(line)) return column;
+  // Without `drawn`, a row with no type has nothing else to show it is as it was.
+  if (drawn === undefined && name && !TYPE_NAME.test(column) && new RegExp(`(?:^| )${name}$`).test(line)) return column;
+  const own = marker?.trim() ? line.replace(new RegExp(`^${literal(marker.trim()).replace(/\s+/g, '\\s+')}\\s+(?=\\S)`), '') : line;
+  // Lower case only ahead of a name and a type, since a column can be called "pk".
+  const unmarked = own.replace(/^(?:(?:PK|FK|UK)(?:[\s,/]+|$))+/, '').replace(/^(?:(?:pk|fk|uk)[\s,/]+)+(?=\S+\s+\S)/i, '') || own;
+  if (name && new RegExp(`^${name}(?:\\s|$)`).test(unmarked)) return column;
+  // The layout puts two spaces before the type; typed by hand there is often one. "column 5" is what the + button writes.
+  const [padded, ...rest] = unmarked.split(/\s{2,}/);
+  return rest.length ? padded! : /^(?:column \d+|\S+)/.exec(unmarked)![0];
+}
+
 const midY = (element: ServerElement): number => element.y + (element.height ?? 0) / 2;
 const area = (element: ServerElement): number => (element.width ?? 0) * (element.height ?? 0);
 
@@ -104,14 +137,8 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
   const warnings: string[] = [];
   const boundText = new Map<string, Loose>();
   for (const element of elements) if (element.type === 'text' && element.containerId) boundText.set(element.containerId, element);
-  // A bound text's `text` has the line breaks the editor wrapped it with; `originalText` is what was typed. One left behind
-  // by an update of `text` alone differs in more than its spacing.
-  const typed = (bound: ServerElement | undefined): string | undefined => {
-    const [shown, original] = [bound?.text, bound?.originalText];
-    return typeof original === 'string' && original.replace(/\s/g, '') === String(shown).replace(/\s/g, '') ? original : shown;
-  };
   const textOf = (element: Loose): string => {
-    const text = String(typed(boundText.get(element.id)) ?? element.label?.text ?? element.text ?? '').trim();
+    const text = String(typedText(boundText.get(element.id)) ?? element.label?.text ?? element.text ?? '').trim();
     const given = intentOf(element).label;
     return given && text === (element.type === 'ellipse' ? wrapTerminator : wrapDecision)(given).text ? given : text;
   };
@@ -271,10 +298,11 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
   for (const row of elements.filter(e => intentOf(e).part === 'row')) {
     const owner = nodes.find(node => intentOf(byElement.get(node.element)!).id === intentOf(row).id && holds(byElement.get(node.element)!, row));
     if (!owner) continue;
-    const column = intentOf(row).column ?? '';
+    const column = columnName(intentOf(row), textOf(row));
     nodeOfElement.set(row.id, owner.id);
     columnOfRow.set(row.id, column);
     // Two rows with one name: the column is the first, and both stay in the body.
+    if (owner.columns?.[column]) warnings.push(`The table "${owner.label || owner.id}" has more than one row named "${column}": they are read as one column`);
     (owner.columns ??= {})[column] ??= row.id;
     (owner.contents ??= []).push(row.id);
     (rowsOfNode.get(owner) ?? rowsOfNode.set(owner, []).get(owner)!).push(row);

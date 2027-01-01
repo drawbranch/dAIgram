@@ -654,12 +654,12 @@ export async function updateDiagram(args: unknown) {
     if (style) await updateElementStrict({ id: edge.element, strokeStyle: style } as never);
   }
   for (const { plan } of tables) {
-    for (const { id, box, text } of plan.moved) {
+    for (const { id, box, text, customData } of plan.moved) {
       const element = byElement.get(id)!;
       const bound = boundText.get(id);
       // The server leaves a shape's own text element where it was, so it goes along by hand.
       if (bound) await updateElementStrict({ id: bound.id, x: bound.x + box.x - element.x, y: bound.y + box.y - element.y, ...(text === undefined ? {} : { text, originalText: text }) } as never);
-      await updateElementStrict({ id, ...box, ...(!bound && text !== undefined ? { label: { ...element.label, text } } : {}) } as never);
+      await updateElementStrict({ id, ...box, ...(customData ? { customData } : {}), ...(!bound && text !== undefined ? { label: { ...element.label, text } } : {}) } as never);
     }
   }
   for (const arrow of carried) await updateElementStrict(arrow as never);

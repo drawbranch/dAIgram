@@ -237,7 +237,7 @@ export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Size
           { id, type: 'rectangle', x, y, width, height, strokeColor: 'transparent', backgroundColor: 'transparent', roughness: 0, groupIds: lane, ...intent({ id: node.id, kind }) },
           { id: `${prefix}${parts!.header}`, type: 'rectangle', x, y, width, height: header, text: title, ...base, roughness: 0, roundness: null, groupIds: lane, ...intent({ id: node.id, part: 'header' }) },
           // Padded to one length, so the left-aligned rows start at the same place.
-          ...body.map((line, i) => ({ id: rowId(id, i), type: 'rectangle', x, y: y + header + i * ROW_H, width, height: ROW_H, label: { text: line + NBSP.repeat(longest - line.length), textAlign: 'left' as const, strokeColor: '#1e1e1e' }, fontSize: SMALL, fontFamily: MONO, strokeColor: color.stroke, backgroundColor: '#ffffff', fillStyle: 'solid', roughness: 0, roundness: null, groupIds: lane, ...intent({ id: node.id, part: 'row', column: node.rows![i]!.name }) }))
+          ...body.map((line, i) => ({ id: rowId(id, i), type: 'rectangle', x, y: y + header + i * ROW_H, width, height: ROW_H, label: { text: line + NBSP.repeat(longest - line.length), textAlign: 'left' as const, strokeColor: '#1e1e1e' }, fontSize: SMALL, fontFamily: MONO, strokeColor: color.stroke, backgroundColor: '#ffffff', fillStyle: 'solid', roughness: 0, roundness: null, groupIds: lane, ...intent({ id: node.id, part: 'row', column: node.rows![i]!.name, drawn: line, ...(node.rows![i]!.marker ? { marker: node.rows![i]!.marker! } : {}) }) }))
         ]
       };
     }

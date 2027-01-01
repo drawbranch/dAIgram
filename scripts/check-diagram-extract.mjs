@@ -7,7 +7,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseFlowchart } from '../dist/core/mermaid-flowchart.js';
-import { extractDiagram, toMermaid } from '../dist/core/diagram-extract.js';
+import { columnName, extractDiagram, toMermaid } from '../dist/core/diagram-extract.js';
+import { compareDiagrams } from '../dist/core/diagram-compare.js';
+import { layoutDiagram } from '../dist/core/diagram-layout.js';
+import { prepareElement } from '../dist/core/normalize.js';
 import { freePort } from './lib/free-port.mjs';
 
 let failed = 0;
@@ -43,6 +46,71 @@ await check('a small unlabelled circle in a flowchart keeps its empty label', ()
   const arrow = { id: 'e', type: 'arrow', x: 20, y: 10, width: 60, height: 0, points: [[0, 0], [60, 0]], startBinding: { elementId: 'dot' }, endBinding: { elementId: 'b' }, endArrowhead: 'arrow' };
   const diagram = extractDiagram([dot, shape('b', 80, 0, 100, 60, { text: 'B' }), arrow]);
   assert.equal(diagram.nodes.find(n => n.element === 'dot').label, '');
+});
+
+await check('a row\'s column is what its text shows, whatever was recorded when it was drawn', () => {
+  const pad = '\u00a0';
+  const cases = [
+    ['column 5', 'column 5', 'column 5'],
+    ['column 5', 'discount decimal', 'discount'],
+    ['column 5', `PK discount${pad}${pad}decimal`, 'discount'],
+    ['column 5', 'column 6', 'column 6'],
+    ['id', `PK,FK user_id${pad}${pad}uuid`, 'user_id'],
+    ['id', `IDX id${pad}${pad}uuid`, 'id'],
+    ['created at', `${pad}${pad}${pad}created at${pad}timestamp`, 'created at'],
+    ['x', `paid on${pad}${pad}date`, 'paid on'],
+    ['user', 'user_id uuid', 'user_id'],
+    ['a.b', 'axb text', 'axb'],
+    ['email', 'PK', 'PK'],
+    ['email', '', 'email'],
+  ];
+  for (const [column, text, name] of cases) assert.equal(columnName({ column }, text), name, `${column} / ${text}`);
+});
+const MARKERS = [undefined, 'PK', 'FK', 'pk', 'fk', 'unique', 'pk,fk', 'PK IDX', 'not null', '*', 'NN', 'ORDER_DATE'];
+const COLUMNS = [['id', 'uuid'], ['user_id', 'uuid'], ['created at', 'timestamp with time zone'], ['DATE', 'DATE'], ['pk', 'int'], ['note', undefined]];
+await check('a table as drawn reads back its columns whatever its markers, with or without the record of what was drawn', async () => {
+  for (const marker of MARKERS) {
+    const rows = COLUMNS.map(([name, value], i) => ({ name, ...(value ? { value } : {}), ...(marker && i % 2 === 0 ? { marker } : {}) }));
+    for (const all of [rows, rows.map(row => ({ ...row, ...(marker ? { marker } : {}) }))]) {
+      const { elements } = await layoutDiagram({ nodes: [{ id: 't', kind: 'table', rows: all }] });
+      const stored = elements.map(e => prepareElement(e));
+      const old = stored.map(e => (e.customData?.intent?.part === 'row' ? { ...e, customData: { intent: { ...e.customData.intent, drawn: undefined, marker: undefined } } } : e));
+      for (const scene of [stored, old]) assert.deepEqual(Object.keys(extractDiagram(scene).nodes[0].columns), all.map(r => r.name), `${marker}${scene === old ? ', no record' : ''}`);
+    }
+  }
+});
+await check('a retyped row is not held to its record by a word the new text shares with it', () => {
+  const pad = '\u00a0';
+  assert.equal(columnName({ column: 'DATE', drawn: `DATE${pad}${pad}DATE` }, 'ORDER_DATE DATE'), 'ORDER_DATE');
+  assert.equal(columnName({ column: 'DATE' }, 'ORDER_DATE DATE'), 'ORDER_DATE');
+  assert.equal(columnName({ column: 'id', marker: 'not null', drawn: `not null id${pad}${pad}int` }, 'not null user_id int'), 'user_id');
+  assert.equal(columnName({ column: 'id', marker: 'pk', drawn: `pk id${pad}${pad}int` }, 'pk user_id int'), 'user_id');
+});
+
+await check('a row whose marker alone is changed or added by hand keeps its column', () => {
+  const pad = '\u00a0';
+  const record = { column: 'user_id', marker: 'FK', drawn: `FK user_id${pad}${pad}uuid` };
+  for (const marker of ['NN', '*', 'IDX', 'FK *']) assert.equal(columnName(record, `${marker} user_id${pad}${pad}uuid`), 'user_id', marker);
+  for (const marker of ['*', 'IDX']) assert.equal(columnName({ column: 'user_id', drawn: `user_id${pad}${pad}uuid` }, `${marker} user_id${pad}${pad}uuid`), 'user_id', marker);
+});
+
+await check('a renamed row is read under its new name, its arrow with it, and two rows of one name are reported', () => {
+  const row = (id, y, column, t) => shape(id, 0, y, 200, 30, { text: t, customData: { intent: { id: 'o', part: 'row', column } } });
+  const card = shape('o', 0, 0, 200, 90, { customData: { intent: { id: 'o', kind: 'table' } } });
+  const arrow = { id: 'e', type: 'arrow', x: 200, y: 45, width: 100, height: 0, points: [[0, 0], [100, 0]], startBinding: { elementId: 'r1' }, endBinding: { elementId: 'b' }, endArrowhead: 'arrow' };
+  const diagram = extractDiagram([card, row('r1', 30, 'column 1', 'discount decimal'), row('r2', 60, 'column 2', 'discount int'), shape('b', 300, 20, 100, 60, { text: 'B' }), arrow]);
+  const table = diagram.nodes.find(n => n.element === 'o');
+  assert.deepEqual(table.columns, { discount: 'r1' });
+  assert.equal(diagram.edges[0].fromColumn, 'discount');
+  assert.match(diagram.warnings.join(' '), /more than one row named "discount"/);
+});
+
+await check('a comparison shows a retyped row under its new name', () => {
+  const table = t => [shape('o', 0, 0, 200, 60, { customData: { intent: { id: 'o', kind: 'table' } } }), shape('o-header', 0, 0, 200, 30, { text: 'orders', customData: { intent: { id: 'o', part: 'header' } } }),
+    shape('r1', 0, 30, 200, 30, { text: t, customData: { intent: { id: 'o', part: 'row', column: 'column 1' } } }), shape('b', 300, 0, 100, 60, { text: 'B' }),
+    { id: 'e', type: 'arrow', x: 200, y: 45, width: 100, height: 0, points: [[0, 0], [100, 0]], startBinding: { elementId: 'r1' }, endBinding: { elementId: 'b' }, endArrowhead: 'arrow' }];
+  const { changed } = compareDiagrams(table('column 1'), table('discount decimal')).comparison;
+  assert.deepEqual(changed.map(c => [c.what, c.before, c.after]), [['rows', 'column 1', 'discount decimal'], ['column', 'column 1 to the table', 'discount to the table']]);
 });
 
 // ---- the Mermaid reader ----
