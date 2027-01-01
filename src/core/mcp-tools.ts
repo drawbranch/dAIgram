@@ -741,7 +741,7 @@ const allTools: Tool[] = [
   },
   {
     name: 'add_frame',
-    description: 'Add a frame last in the frame order, in free space to the right of the existing content. With around, the frame is fitted around those elements (and their labels and groups) and they are put on it, without moving.',
+    description: 'Add a frame last in the frame order, next in a grid of frames (three to a row), clear of the existing content. With around, the frame is fitted around those elements (and their labels and groups) and they are put on it, without moving.',
     inputSchema: {
       type: 'object',
       properties: {

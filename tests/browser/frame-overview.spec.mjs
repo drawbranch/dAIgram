@@ -35,7 +35,8 @@ const statuses = async (request, ids) => {
 };
 const ids = async request => (await (await request.get('/api/elements')).json()).elements.filter(e => !e.isDeleted).map(e => e.id).sort();
 const row = (page, name) => page.getByRole('treeitem', { name: new RegExp(`^${name}`) });
-const allFrames = page => page.getByRole('button', { name: 'All frames' });
+// The open canvas's name in the panel shows every frame.
+const allFrames = page => page.locator('.canvas-row.current .canvas-name');
 const both = async (page) => {
   await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
   await expect.poll(() => paintedBox(page, RED)).not.toBeNull();
@@ -115,7 +116,7 @@ test('a frame with only a comment pinned inside it asks before resolving it', as
   await expect.poll(() => statuses(request, [pin])).toEqual(['resolved']);
 });
 
-test('a canvas with several frames opens on all of them, and All frames and Shift+1 come back there', async ({ page, request }) => {
+test('a canvas with several frames opens on all of them, and the canvas name and Shift+1 come back there', async ({ page, request }) => {
   await open(page, request);
   await both(page);
   await row(page, 'Alpha').click();
@@ -150,7 +151,7 @@ test('frames one above another all fit, the top name below the toolbar', async (
   expect(name.y).toBeGreaterThan(toolbar.y + toolbar.height);
 });
 
-test('a canvas too wide to read as a whole opens at its first frame, and All frames still shows every one', async ({ page, request }) => {
+test('a canvas too wide to read as a whole opens at its first frame, and the canvas name still shows every one', async ({ page, request }) => {
   await open(page, request, [frame('fa', 'Alpha', 0), box('a', 'fa', 200, 150, '#a5d8ff'), frame('fb', 'Beta', 9000), box('c', 'fb', 9200, 150, '#ffc9c9')]);
   await settled(page, BLUE);
   await expect(row(page, 'Alpha')).toHaveAttribute('aria-selected', 'true');
@@ -160,13 +161,7 @@ test('a canvas too wide to read as a whole opens at its first frame, and All fra
   await both(page);
 });
 
-test('one frame has no All frames row', async ({ page, request }) => {
-  await open(page, request, [frame('fa', 'Alpha', 0), box('a', 'fa', 200, 150, '#a5d8ff')]);
-  await expect(row(page, 'Alpha')).toBeVisible();
-  await expect(allFrames(page)).toHaveCount(0);
-});
-
-test('a viewer has All frames too', async ({ browser, request }) => {
+test('a viewer gets every frame back from the Frames heading', async ({ browser, request }) => {
   const context = await browser.newContext({ extraHTTPHeaders: { 'x-daigram-read-only': '1' } });
   await context.addInitScript(() => localStorage.setItem('daigram-canvas-panel', 'open'));
   const page = await context.newPage();
@@ -174,15 +169,74 @@ test('a viewer has All frames too', async ({ browser, request }) => {
   await both(page);
   await row(page, 'Alpha').click();
   await expect.poll(() => paintedBox(page, RED)).toBeNull();
-  await allFrames(page).click();
+  await page.getByRole('button', { name: 'Frames', exact: true }).click();
   await both(page);
   await context.close();
+});
+
+const strip = () => {
+  const names = ['Login', 'Roles', 'Grants', 'Tokens', 'Audit', 'Errors'];
+  const colours = ['#a5d8ff', '#ffc9c9', '#b2f2bb', '#ffec99', '#d0bfff', '#99e9f2'];
+  return [...names.flatMap((name, i) => [
+    { ...frame(`f${i}`, name, i * 3200), width: 1600, height: 1000 },
+    { ...box(`s${i}`, `f${i}`, i * 3200 + 200, 300, colours[i]), width: 500, height: 300 },
+    { ...box(`t${i}`, `f${i}`, i * 3200 + 900, 300, colours[i]), width: 500, height: 300 },
+    { ...arrow(`a${i}`, `s${i}`, `t${i}`), x: i * 3200 + 701, y: 450, width: 198, points: [[0, 0], [198, 0]] },
+  ]), { ...arrow('across', 't0', 's4'), x: 1401, y: 450, width: 11598, points: [[0, 0], [11598, 0]] }];
+};
+const framesAt = async request => (await (await request.get('/api/elements')).json()).elements
+  .filter(e => e.type === 'frame' && !e.isDeleted).map(e => [e.id, e.x, e.y]).sort();
+
+test('Arrange frames puts them in a grid with everything on them, and one undo takes it back', async ({ page, request }) => {
+  await open(page, request, strip());
+  const pin = await comment(request, { x: 10300, y: 700 });
+  const onShape = await comment(request, { anchorElementId: 's5' });
+  const before = await framesAt(request);
+  const at = async id => (await (await request.get(`/api/elements/${id}`)).json()).element;
+  const pinAt = async id => {
+    const c = (await (await request.get('/api/comments')).json()).comments.find(c => c.id === id);
+    const anchor = await at(c.anchorElementId);
+    return [anchor.x + c.dx, anchor.y + c.dy];
+  };
+  const shot = async name => { if (process.env.SHOTS) { await page.waitForTimeout(800); await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }); } };
+  await allFrames(page).click();
+  await shot('six-before');
+
+  await page.getByRole('button', { name: 'Arrange frames' }).click();
+  await expect.poll(() => framesAt(request)).toEqual([['f0', 0, 0], ['f1', 1780, 0], ['f2', 3560, 0], ['f3', 0, 1180], ['f4', 1780, 1180], ['f5', 3560, 1180]]);
+  await expect.poll(async () => [(await at('s3')).x, (await at('s3')).y, (await at('a3')).x, (await at('a3')).y]).toEqual([200, 1480, 701, 1630]);
+  // Pinned where nothing is, in the fourth frame; and on a shape of the sixth.
+  expect(await pinAt(pin)).toEqual([700, 1880]);
+  expect(await pinAt(onShape)).toEqual([4260, 1480]);
+  const across = await at('across');
+  const end = across.points.at(-1);
+  expect(Math.abs(across.x - 1400)).toBeLessThan(20);
+  // Its far end is still on the shape, now in the middle frame of the second row.
+  expect(across.x + end[0]).toBeGreaterThan(1900);
+  expect(across.x + end[0]).toBeLessThan(2500);
+  expect(across.y + end[1]).toBeGreaterThan(1460);
+  await shot('six-after');
+
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => framesAt(request)).toEqual(before);
+  await expect.poll(async () => [(await at('s3')).x, (await at('across')).points.at(-1)[0]]).toEqual([9800, 11598]);
+  expect(await pinAt(pin)).toEqual([10300, 700]);
+});
+
+test('frames are added in rows of three', async ({ page, request }) => {
+  await open(page, request, [frame('fa', 'Alpha', 0), box('a', 'fa', 200, 150, '#a5d8ff')]);
+  for (let i = 0; i < 3; i++) {
+    await page.getByRole('button', { name: 'Add frame' }).click();
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await framesAt(request)).length).toBe(i + 2);
+  }
+  expect((await framesAt(request)).map(([, x, y]) => [x, y]).sort((a, b) => a[1] - b[1] || a[0] - b[0])).toEqual([[0, 0], [980, 0], [2760, 0], [0, 1180]]);
 });
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true });
 
-  test('the canvas opens on all frames, and All frames comes back there and closes the panel', async ({ page, request }) => {
+  test('the canvas opens on all frames, and the canvas name comes back there and closes the panel', async ({ page, request }) => {
     await open(page, request, [frame('fa', 'Alpha', 0), box('a', 'fa', 200, 150, '#a5d8ff'), frame('fb', 'Beta', 0, 1200), box('c', 'fb', 200, 1350, '#ffc9c9')]);
     await both(page);
     await settled(page, RED);

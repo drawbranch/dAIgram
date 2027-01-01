@@ -287,7 +287,9 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
 
   const head = (
     <div className="canvas-panel-head">
-      <span>{readOnly ? 'Frames' : 'Canvases'}</span>
+      {readOnly
+        ? <button className="canvas-panel-title" title="Show all frames (Shift+1)" onClick={frames.onShowAll}>Frames</button>
+        : <span>Canvases</span>}
       <button className="canvas-more" aria-label="Hide the canvases panel" onClick={onHide}>«</button>
     </div>
   )
@@ -333,7 +335,8 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
           <button
             className="canvas-name"
             aria-current={canvas.id === currentId ? 'page' : undefined}
-            onClick={() => canvas.id !== currentId && open(canvas.id)}
+            title={canvas.id === currentId ? 'Show all frames (Shift+1)' : undefined}
+            onClick={() => (canvas.id === currentId ? frames.onShowAll() : open(canvas.id))}
           >{canvas.name}</button>
           <button className="canvas-more" aria-label={`Actions for ${canvas.name}`} onClick={() => openMenu(menuId === canvas.id ? null : canvas.id)}>⋯</button>
         </div>

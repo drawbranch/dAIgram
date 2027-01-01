@@ -1,6 +1,7 @@
 import type { ServerElement } from '../types.js';
 import { placeable } from './input-checks.js';
 import { extentOf } from './layout-check.js';
+import { nextFrameRect as gridRect } from './frame-layout.js';
 
 /** A long name is cut off in the side panel; keep it in step with frontend/src/utils/frames.ts. */
 export const MAX_FRAME_NAME = 24;
@@ -87,34 +88,12 @@ export const inFrame = (element: ServerElement, frame: Frame): boolean => elemen
 export const pointInFrame = (point: { x: number; y: number }, frame: Frame): boolean =>
   point.x >= frame.x && point.x <= frame.x + frame.width && point.y >= frame.y && point.y <= frame.y + frame.height;
 
-// A frame has room to grow before it meets the next one, so frames start a good way apart.
-const FRAME_GAP = 1600;
-const FRAME_WIDTH = 1600;
-const FRAME_HEIGHT = 1000;
-
 export const overlappingFrames = (rect: Omit<Frame, 'id' | 'name'>, frames: readonly Frame[], exceptId: string): string[] =>
   frames
     .filter(p => p.id !== exceptId && p.x < rect.x + rect.width && p.x + p.width > rect.x && p.y < rect.y + rect.height && p.y + p.height > rect.y)
     .map(p => p.name);
 
-// Whole numbers: stored frame coordinates stay readable.
 export function nextFrameRect(frames: readonly Frame[], elements: readonly ServerElement[], size?: { width?: number; height?: number }): Omit<Frame, 'id' | 'name'> {
-  const live = elements.filter(e => !e.isDeleted && placeable(e));
-  frames = frames.filter(placeable);
-  const last = frames[frames.length - 1];
-  const width = size?.width ?? FRAME_WIDTH;
-  const height = size?.height ?? FRAME_HEIGHT;
-  let x = 0;
-  let y = 0;
-  if (last) {
-    x = Math.ceil(Math.max(...frames.map(p => p.x + p.width)) + FRAME_GAP);
-    y = Math.round(last.y);
-  } else if (live.length > 0) {
-    x = Math.ceil(Math.max(...live.map(e => e.x + (e.width ?? 0))) + FRAME_GAP);
-    y = Math.round(Math.min(...live.map(e => e.y)));
-  }
-  const blocked = (rx: number): boolean => live.some(e =>
-    e.x < rx + width && e.x + (e.width ?? 0) > rx && e.y < y + height && e.y + (e.height ?? 0) > y);
-  for (let i = 0; i < 200 && blocked(x); i++) x += width + FRAME_GAP;
-  return { x, y, width, height };
+  const live = elements.filter(e => !e.isDeleted && placeable(e)).map(e => ({ x: e.x, y: e.y, width: e.width ?? 0, height: e.height ?? 0 }));
+  return gridRect(frames.filter(placeable), live, size);
 }

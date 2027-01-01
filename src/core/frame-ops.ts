@@ -1,8 +1,9 @@
 import type { ServerElement } from '../types.js';
 import { describeScene } from './describe.js';
 import {
-  createElementStrict, deleteElementStrict, getElements, listComments, resolveComment, updateElementStrict
+  createElementStrict, deleteElementStrict, getElements, listComments, moveFramesOnCanvas, resolveComment, updateElementStrict
 } from './canvas-client.js';
+import { roomFor } from './frame-layout.js';
 import { commentsGoing, goesWithFrames } from './frame-members.js';
 import type { Frame } from './frames.js';
 import {
@@ -12,7 +13,7 @@ import {
 export interface FrameScope { frame: Frame; frames: Frame[] }
 
 type CanvasRect = { canvasX: number; canvasY: number; width: number; height: number };
-export interface FrameGrowth { frame: string; from: CanvasRect; to: CanvasRect; overlaps?: string[]; warning?: string }
+export interface FrameGrowth { frame: string; from: CanvasRect; to: CanvasRect; shifted?: Array<{ frame: string; dx: number; dy: number }>; note?: string; overlaps?: string[]; warning?: string }
 
 const canvasRect = (r: { x: number; y: number; width: number; height: number }): CanvasRect =>
   ({ canvasX: r.x, canvasY: r.y, width: r.width, height: r.height });
@@ -76,13 +77,32 @@ export const intoFrame = (el: any, { frame }: FrameScope): any =>
   ({ ...fromFrameSpace({ ...el, x: el.x ?? 0, y: el.y ?? 0 }, frame), frameId: frame.id });
 
 // A frame clips what lies outside it, so the frame grows to hold what was just added or moved. from/to are canvas coordinates.
-export async function growFrame({ frame, frames }: FrameScope, shapes: ServerElement[]): Promise<FrameGrowth | undefined> {
-  const grown = frameToFit(frame, shapes);
+// Frames beside and below one that grew move along, with what is on them.
+export async function growFrame({ frame }: FrameScope, shapes: ServerElement[]): Promise<FrameGrowth | undefined> {
+  // An earlier growth in the same call may have moved these since they were read.
+  const elements = await getElements();
+  const frames = listFrames(elements);
+  const stored = new Map(elements.map(e => [e.id, e]));
+  const current = frames.find(f => f.id === frame.id) ?? frame;
+  const grown = frameToFit(current, shapes.map(s => ({ ...s, x: stored.get(s.id)?.x ?? s.x, y: stored.get(s.id)?.y ?? s.y })));
   if (!grown) return undefined;
   await updateElementStrict({ id: frame.id, ...grown });
-  const overlaps = overlappingFrames(grown, frames, frame.id);
-  return { frame: frame.name, from: canvasRect(frame), to: canvasRect(grown), ...(overlaps.length ? { overlaps, warning: coveringWarning(frame.name, overlaps) } : {}) };
+  const moves = roomFor(frames, frame.id, current, grown);
+  if (moves.size) await moveFramesOnCanvas([...moves].map(([id, by]) => ({ id, ...by })));
+  const after = frames.map(f => ({ ...f, x: f.x + (moves.get(f.id)?.dx ?? 0), y: f.y + (moves.get(f.id)?.dy ?? 0) }));
+  const shifted = frames.flatMap(f => (moves.has(f.id) ? [{ frame: f.name, ...moves.get(f.id)! }] : []));
+  const overlaps = overlappingFrames(grown, after, frame.id);
+  return {
+    frame: frame.name, from: canvasRect(current), to: canvasRect(grown),
+    ...(shifted.length ? { shifted, note: movedNote(shifted) } : {}),
+    ...(overlaps.length ? { overlaps, warning: coveringWarning(frame.name, overlaps) } : {})
+  };
 }
+
+const movedNote = (shifted: NonNullable<FrameGrowth['shifted']>): string => {
+  const moved = shifted.map(({ frame, dx, dy }) => `"${frame}" ${[dx ? `right by ${dx}` : '', dy ? `down by ${dy}` : ''].filter(Boolean).join(' and ')}`).join(', ');
+  return `To make room, frames moved with everything on them: ${moved}. Canvas positions read earlier for those are out of date; positions relative to a frame are not`;
+};
 
 // For a caller that may not be able to move the other frame, as a run limited to one cannot.
 const coveringWarning = (frame: string, overlaps: readonly string[]): string =>

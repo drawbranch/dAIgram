@@ -24,7 +24,8 @@ import {
   SyncStatusMessage,
   InitialElementsMessage,
   Snapshot,
-  normalizeFontFamily
+  normalizeFontFamily,
+  CanvasComment
 } from './types.js';
 import { z } from 'zod';
 import WebSocket from 'ws';
@@ -44,6 +45,7 @@ import { bindingsOf, followEnds, followShape, reconcileBindings, relist, unlist 
 import { joinTitles, rejoin, titleOf } from './core/table-ends.js';
 import { arrowEnds, estimatedTextSize } from './core/layout-check.js';
 import { frameArrows } from './core/frame-members.js';
+import { moveFrames } from './core/frame-layout.js';
 import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
 import { findExistingLoopbackListener } from './core/loopback.js';
@@ -1318,6 +1320,41 @@ app.post('/api/elements/order', (req: Request, res: Response) => {
   // Not a clear and a batch: a tab would drop its unsaved edits on the clear.
   broadcast(canvas, { type: 'elements_synced', epoch: epochOf(canvas), elements: ordered, deletedIds: [], order: ordered.map(e => e.id) } satisfies ElementsSyncedMessage);
   res.json({ success: true, count: picked.length });
+});
+
+// Moves frames with everything on them, so that one which grew has room. Comments on them go along.
+app.post('/api/frames/move', (req: Request, res: Response) => {
+  const canvas = req.canvas;
+  const parsed = z.array(z.object({ id: z.string(), dx: z.number().finite(), dy: z.number().finite() })).min(1).safeParse(req.body?.moves);
+  if (!parsed.success || !parsed.data.every(m => canvas.elements.get(m.id)?.type === 'frame')) {
+    return res.status(400).json({ success: false, error: 'moves must be a list of { id, dx, dy }, each id a frame' });
+  }
+  try {
+    const deltas = new Map(parsed.data.map(({ id, dx, dy }) => [id, { dx, dy }]));
+    const boxes = parsed.data.map(m => ({ ...canvas.elements.get(m.id)!, ...m }));
+    const changed = moveFrames(Array.from(canvas.elements.values()), deltas);
+    const now = new Date().toISOString();
+    const pins: CanvasComment[] = [];
+    commitCanvasMutation(canvas, () => {
+      for (const comment of canvas.comments.values()) {
+        const anchor = comment.anchorElementId ? canvas.elements.get(comment.anchorElementId) : undefined;
+        const moved = anchor && changed.get(anchor.id);
+        const box = anchor ? undefined : boxes.find(f => comment.x >= f.x && comment.x <= f.x + (f.width ?? 0) && comment.y >= f.y && comment.y <= f.y + (f.height ?? 0));
+        if (!moved && !box) continue;
+        comment.x += moved ? moved.x - anchor!.x : box!.dx;
+        comment.y += moved ? moved.y - anchor!.y : box!.dy;
+        comment.updatedAt = now;
+        pins.push(comment);
+      }
+      for (const [id, element] of changed) canvas.elements.set(id, { ...element, updatedAt: now, version: (element.version || 0) + 1 });
+    });
+    broadcast(canvas, { type: 'elements_synced', epoch: epochOf(canvas), elements: [...changed.keys()].map(id => canvas.elements.get(id)!), deletedIds: [], order: [...canvas.elements.keys()] } satisfies ElementsSyncedMessage);
+    for (const comment of pins) broadcast(canvas, { type: 'comment_updated', comment });
+    res.json({ success: true, moved: changed.size });
+  } catch (error) {
+    logger.error('Error moving frames:', error);
+    res.status(mutationErrorStatus(error, 500)).json({ success: false, error: messageOf(error) });
+  }
 });
 
 // Convert a Mermaid diagram to Excalidraw elements. Conversion runs here in

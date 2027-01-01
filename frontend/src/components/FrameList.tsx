@@ -18,6 +18,8 @@ export interface FrameListProps {
   canResize: (id: string) => boolean
   onDelete: (id: string) => void
   onShowAll: () => void
+  /** Absent while the canvas cannot be edited. */
+  onArrange?: () => void
   onAdd: () => void
   canMakeFrame: boolean
   onMakeFromSelection: () => void
@@ -51,12 +53,6 @@ const FrameIcon = (): JSX.Element => (
   </svg>
 )
 
-const AllFramesIcon = (): JSX.Element => (
-  <svg className="frame-icon" viewBox="0 0 16 16" aria-hidden="true">
-    <path d="M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z" />
-  </svg>
-)
-
 /** The frames of the open canvas, in order: click one to go there, drag one to move it in the order. */
 export function FrameList(props: FrameListProps): JSX.Element {
   const { frames, activeId, openComments, renamingId, readOnly } = props
@@ -67,16 +63,6 @@ export function FrameList(props: FrameListProps): JSX.Element {
 
   return (
     <ul className="frame-list" role="tree" aria-label="Frames">
-      {frames.length > 1 && (
-        <li role="none">
-          <div className="frame-row">
-            <button className="frame-name" title="All frames (Shift+1)" aria-keyshortcuts="Shift+1" onClick={props.onShowAll}>
-              <AllFramesIcon />
-              <span className="frame-label">All frames</span>
-            </button>
-          </div>
-        </li>
-      )}
       {frames.map((frame) => {
         const note = props.noteOf(frame.id)
         return (
@@ -123,6 +109,7 @@ export function FrameList(props: FrameListProps): JSX.Element {
         <li role="none" className="frame-actions">
           <button className="frame-add" onClick={props.onAdd} aria-label="Add frame">+ Frame</button>
           {props.canMakeFrame && <button className="frame-add" onClick={props.onMakeFromSelection}>Make frame from selection</button>}
+          {frames.length > 1 && props.onArrange && <button className="frame-add" onClick={props.onArrange}>Arrange frames</button>}
         </li>
       )}
     </ul>

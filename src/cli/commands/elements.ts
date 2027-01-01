@@ -45,6 +45,7 @@ const optionalFrameScope = async (ref: unknown): Promise<FrameScope | undefined>
 
 async function growFrame(scope: FrameScope, shapes: ServerElement[]): Promise<FrameGrowth | undefined> {
   const grew = await growFrameCore(scope, shapes);
+  if (grew?.note) note(grew.note);
   if (grew?.overlaps) note(overlapWarning(grew.frame, grew.overlaps));
   return grew;
 }

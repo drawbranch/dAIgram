@@ -55,6 +55,8 @@ const reset = async (elements = []) => {
   for (const c of (await call('/api/comments')).body.comments) await call(`/api/comments/${c.id}`, 'DELETE');
 };
 const live = async () => (await call('/api/elements')).body.elements.filter(e => !e.isDeleted);
+const boxOn = (id, x, extra = {}) => ({ id, type: 'rectangle', x, y: 100, width: 100, height: 60, ...extra });
+const byId = async () => new Map((await live()).map(e => [e.id, e]));
 
 await check('the API keeps a frame\'s name and the frame an element belongs to', async () => {
   await reset();
@@ -107,11 +109,11 @@ await check('frame add puts a new frame one gap after the last, and refuses a du
   await reset([frame('a', 'Alpha', 0, 0)]);
   const added = JSON.parse((await cli(['frame', 'add', 'Beta'])).stdout).frame;
   assert.equal(added.name, 'Beta');
-  assert.ok(added.canvasX >= 800 + 1600, `a new frame starts a gap past the last one, got ${added.canvasX}`);
+  assert.ok(added.canvasX === 800 + 180, `a new frame starts a gap past the last one, got ${added.canvasX}`);
   assert.deepEqual([added.canvasY, added.width, added.height], [0, 1600, 1000], 'default size, not the last frame\'s');
   const sized = JSON.parse((await cli(['frame', 'add', 'Wide', '--width', '1200'])).stdout).frame;
   assert.equal(sized.width, 1200);
-  assert.ok(sized.canvasX >= added.canvasX + added.width + 1600);
+  assert.ok(sized.canvasX === added.canvasX + added.width + 180);
   const again = await cli(['frame', 'add', 'beta']);
   assert.equal(again.code, 1);
   assert.match(again.stderr, /already exists/);
@@ -126,7 +128,7 @@ await check('a new frame lands on whole numbers even when the last frame has dec
 await check('the first frame goes after existing content, and skips anything in the way', async () => {
   await reset([{ id: 'loose', type: 'rectangle', x: 0, y: 0, width: 300, height: 200 }]);
   const first = JSON.parse((await cli(['frame', 'add', 'First'])).stdout).frame;
-  assert.ok(first.canvasX >= 300 + 1600);
+  assert.equal(first.canvasX, 300 + 180);
   await reset([frame('a', 'A', 0, 0), { id: 'blocker', type: 'rectangle', x: 2500, y: 100, width: 100, height: 100 }]);
   const next = JSON.parse((await cli(['frame', 'add', 'B'])).stdout).frame;
   assert.ok(next.canvasX >= 2600, `must clear the blocker, got ${next.canvasX}`);
@@ -254,15 +256,46 @@ await check('apply --frame creates and updates in frame space, and grows the fra
   assert.deepEqual([made.x, made.y, made.frameId], [2900, 950, 'b']);
 });
 
-await check('growth that reaches a neighbouring frame is reported, and frame list flags the overlap', async () => {
-  await reset([frame('a', 'Alpha', 0, 0), frame('b', 'Beta', 1000, 0)]);
+await check('frames fill a row of three, then the next row', async () => {
+  await reset();
+  for (const name of ['1', '2', '3', '4', '5']) await cli(['frame', 'add', name]);
+  const placed = JSON.parse((await cli(['frame', 'list'])).stdout).map(p => [p.canvasX, p.canvasY]);
+  assert.deepEqual(placed, [[0, 0], [1780, 0], [3560, 0], [0, 1180], [1780, 1180]]);
+});
+
+await check('a frame that grows moves the frames beside and below it, with everything on them', async () => {
+  const joined = { id: 'across', type: 'arrow', x: 100, y: 50, points: [[0, 0], [900, 0]], startBinding: { elementId: 'a1' }, endBinding: { elementId: 'b1' } };
+  await reset([frame('a', 'Alpha', 0, 0), frame('b', 'Beta', 980, 0), frame('c', 'Below', 0, 680),
+    boxOn('a1', 0, { frameId: 'a', y: 20 }), boxOn('b1', 1000, { frameId: 'b', y: 20 }), boxOn('c1', 40, { frameId: 'c', y: 700 }), joined]);
+  const pin = async (body) => (await call('/api/comments', 'POST', { text: 'hm', ...body })).body.comment.id;
+  const onShape = await pin({ anchorElementId: 'b1' });
+  const inside = await pin({ x: 1100, y: 300 });
+
+  const wide = JSON.parse((await cli(['add', '--frame', 'Alpha', '--one', '{"type":"rectangle","x":700,"y":50,"width":600,"height":100}'])).stdout).frameGrew;
+  assert.deepEqual(wide.shifted, [{ frame: 'Beta', dx: 548, dy: 0 }]);
+  assert.equal(wide.overlaps, undefined);
+  assert.match(wide.note, /"Beta" right by 548/);
+  let now = await byId();
+  assert.deepEqual([now.get('b').x, now.get('b1').x, now.get('c').x, now.get('c1').x, now.get('a1').x], [1528, 1548, 0, 40, 0]);
+  const [arrow] = [now.get('across')];
+  assert.ok(Math.abs(arrow.x + arrow.points.at(-1)[0] - 1548) < 20, `the arrow across still reaches its shape: ${arrow.x + arrow.points.at(-1)[0]}`);
+  assert.equal(arrow.x, 100);
+  const pins = new Map((await call('/api/comments')).body.comments.map(c => [c.id, c]));
+  assert.equal(pins.get(inside).x, 1648);
+  assert.equal(pins.get(onShape).x, 1648);
+
+  const tall = JSON.parse((await cli(['add', '--frame', 'Alpha', '--one', '{"type":"rectangle","x":0,"y":400,"width":100,"height":400}'])).stdout).frameGrew;
+  assert.deepEqual(tall.shifted, [{ frame: 'Below', dx: 0, dy: 348 }]);
+  now = await byId();
+  assert.deepEqual([now.get('c').y, now.get('c1').y, now.get('b').y], [1028, 1048, 0]);
   assert.equal(JSON.parse((await cli(['frame', 'list'])).stdout).some(p => p.overlaps), false);
-  const clear = await cli(['add', '--frame', 'Alpha', '--one', '{"type":"rectangle","x":0,"y":400,"width":100,"height":400}']);
-  assert.equal(JSON.parse(clear.stdout).frameGrew.overlaps, undefined, 'growing downwards touches nobody');
-  assert.equal(JSON.parse(clear.stdout).frameGrew.warning, undefined);
-  assert.equal(clear.stderr, '');
+});
+
+await check('a frame that already overlapped stays where it is, and the overlap is still reported', async () => {
+  await reset([frame('a', 'Alpha', 0, 0), frame('b', 'Beta', 700, 100)]);
   const hit = await cli(['add', '--frame', 'Alpha', '--one', '{"type":"rectangle","x":700,"y":50,"width":600,"height":100}']);
   const grew = JSON.parse(hit.stdout).frameGrew;
+  assert.equal(grew.shifted, undefined);
   assert.deepEqual(grew.overlaps, ['Beta']);
   assert.match(grew.warning, /grew over "Beta" and now covers part of it/);
   assert.match(hit.stderr, /warning: frame "Alpha" now overlaps "Beta"/);
@@ -462,8 +495,6 @@ await check('a blank frame name is refused and the given one is trimmed', async 
   assert.equal((await live())[0].name, 'Intro');
 });
 
-const boxOn = (id, x, extra = {}) => ({ id, type: 'rectangle', x, y: 100, width: 100, height: 60, ...extra });
-const byId = async () => new Map((await live()).map(e => [e.id, e]));
 const twoBoxes = () => reset([frame('f', 'Flow', 0, 0), boxOn('a', 40, { frameId: 'f' }), boxOn('b', 300, { frameId: 'f' }), frame('g', 'Other', 2000, 0), boxOn('c', 2040, { frameId: 'g' })]);
 const arrowBetween = (id, from, to, extra = {}) => ({ id, type: 'arrow', x: 0, y: 0, start: { id: from }, end: { id: to }, ...extra });
 

@@ -56,6 +56,7 @@ import { linkAt, linkedId } from './utils/links'
 import type { View } from './utils/links'
 import { glideTo, viewAfter } from './utils/glide'
 import { commentsGoing, goesWithFrames } from '../../src/core/frame-members'
+import { gridDeltas, moveFrames } from '../../src/core/frame-layout'
 import { activeFrameId, frameFromHash, hashForFrame, listFrames, nextFrameRect, ownsHash, uniqueFrameName } from './utils/frames'
 import type { CommentDraft } from './components/CommentLayer'
 import { elementAt, pinPoint, upsertComment } from './utils/comments'
@@ -218,9 +219,16 @@ const frameOffsets = (): { top: number; left: number } => {
 
 // An overview below this opens at the first frame instead.
 const MIN_OPENING_ZOOM = 0.25
-// Everything, as Shift+1 does, with room for the names above the frames; never closer than 100%.
-const fitAll = (api: ExcalidrawImperativeAPI, canvasOffsets: { top: number; left?: number }, animate: boolean): void =>
-  api.scrollToContent(api.getSceneElements(), { fitToContent: true, viewportZoomFactor: 0.92, animate, canvasOffsets })
+// Every shape and frame at once, never closer than 100%. Not scrollToContent, which rounds the zoom down to tenths: 19% showed at 10%.
+const overviewOf = (api: ExcalidrawImperativeAPI, { top, left = 0 }: { top: number; left?: number }): View | null => {
+  const content = api.getSceneElements()
+  if (!content.length) return null
+  const [x1, y1, x2, y2] = getCommonBounds(content)
+  const { width, height } = api.getAppState()
+  // 10% is as far out as the editor goes.
+  const zoom = Math.max(0.1, Math.min(1, (0.92 * (width - left)) / (x2 - x1), (0.92 * (height - top)) / (y2 - y1)))
+  return { zoom, scrollX: (left + (width - left) / 2) / zoom - (x1 + x2) / 2, scrollY: (top + (height - top) / 2) / zoom - (y1 + y2) / 2 }
+}
 
 // One instance per canvas (see Root.tsx): its timers and requests in flight belong to the canvas it was made for.
 function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLockedChange, takeElementLink, onSwitch }: AppProps): JSX.Element {
@@ -486,7 +494,8 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
         // An address that names a frame decides for itself.
         if (frames.length > 1 && (offScreen || covered) && !frameFromHash(listFrames(content), window.location.hash)) {
           const canvasOffsets = { top: barBottom + NAME_ROW }
-          if (viewAfter(api, () => fitAll(api, canvasOffsets, false)).zoom >= MIN_OPENING_ZOOM) fitAll(api, canvasOffsets, false)
+          const all = overviewOf(api, canvasOffsets)!
+          if (all.zoom >= MIN_OPENING_ZOOM) applySceneUpdateWithoutAutoSync(api, { appState: { scrollX: all.scrollX, scrollY: all.scrollY, zoom: { value: all.zoom } } as never, captureUpdate: CaptureUpdateAction.NEVER })
           else {
             const first = content.find((e) => e.id === listFrames(content)[0]!.id)!
             api.scrollToContent(first, { fitToViewport: true, viewportZoomFactor: 0.92, animate: false, canvasOffsets })
@@ -918,7 +927,11 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
     }
     // After the format panel of a selection has gone, as the view would make room for it.
     window.clearTimeout(goSoonRef.current)
-    goSoonRef.current = window.setTimeout(() => { if (excalidrawAPIRef.current) fitAll(excalidrawAPIRef.current, frameOffsets(), true) }, 100)
+    goSoonRef.current = window.setTimeout(() => {
+      const api = excalidrawAPIRef.current
+      const view = api && overviewOf(api, frameOffsets())
+      if (api && view) glideView(api, view)
+    }, 100)
   }
   const showAllRef = useRef(showAllFrames)
   showAllRef.current = showAllFrames
@@ -1057,8 +1070,9 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
     window.history.replaceState(null, '', hash)
   }
 
+  // The converter takes a coordinate of 0 for a missing one and puts its own padding there, so the box is set again.
   const newFrame = (name: string, box: { x: number; y: number; width: number; height: number }): ExcalidrawElement =>
-    convertToExcalidrawElements([{ type: 'frame', children: [], name, ...box }] as Parameters<typeof convertToExcalidrawElements>[0])[0]!
+    ({ ...convertToExcalidrawElements([{ type: 'frame', children: [], name, ...box }] as Parameters<typeof convertToExcalidrawElements>[0])[0]!, ...box })
 
   const addFrame = (): void => {
     const api = excalidrawAPIRef.current
@@ -1138,6 +1152,29 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
       setResolved(swept.comments, gone)
     }
   }, [frameIds, sceneLoadStatus])
+
+  // Only ever when asked: frames a person has placed stay where they are.
+  const arrangeFrames = async (): Promise<void> => {
+    const api = excalidrawAPIRef.current
+    if (!api) return
+    const onFrames = goesWithFrames(api.getSceneElements(), new Set(frames.map((f) => f.id)))
+    const deltas = gridDeltas(frames, api.getSceneElements().filter((e) => !onFrames.has(e.id) && e.type !== 'arrow' && e.type !== 'line'))
+    if (deltas.size) {
+      // A pin on no element is put on its frame first, so that it moves with it, and back with it on undo.
+      const anchors = new Set(api.getSceneElements().map((e) => e.id))
+      for (const c of comments) {
+        if (c.anchorElementId && anchors.has(c.anchorElementId)) continue
+        const frame = frames.find((f) => deltas.has(f.id) && c.x >= f.x && c.x <= f.x + f.width && c.y >= f.y && c.y <= f.y + f.height)
+        if (frame) await saveComment(`/${encodeURIComponent(c.id)}/anchor`, commentJson('POST', { anchorElementId: frame.id }))
+      }
+      const moved = moveFrames(api.getSceneElements() as never, deltas)
+      updateFrames((all) => all.map((e) => {
+        const next = moved.get(e.id)
+        return next ? touch(e, next as unknown as Partial<ExcalidrawElement>) : e
+      }))
+    }
+    showAllFrames()
+  }
 
   // A frame goes with what is on it, as from the frame list; `also` are other selected shapes that go with it. Asks first only if
   // that takes more than the frame.
@@ -2052,6 +2089,7 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
               canResize: (id) => !!contentsBox(id),
               onDelete: (id) => deleteFrames([id]),
               onShowAll: () => { showAllFrames(); if (compact) setCanvasPanelOpen(false) },
+              onArrange: locked ? undefined : () => { void arrangeFrames(); if (compact) setCanvasPanelOpen(false) },
               onAdd: addFrame,
               canMakeFrame: selectedForFrame.length > 0,
               onMakeFromSelection: makeFrameFromSelection
