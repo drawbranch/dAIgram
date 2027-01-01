@@ -60,6 +60,7 @@ Install daigram so you can draw diagrams for me:
 Or do it yourself:
 
 ```bash
+npm install -g daigram   # optional: lets you type `daigram` instead of `npx -y daigram`
 npx -y daigram install-skill                # the skill, for Claude Code and Codex
 claude mcp add daigram -- npx -y daigram    # or MCP instead
 ```
