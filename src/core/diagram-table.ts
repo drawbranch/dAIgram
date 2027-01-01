@@ -1,6 +1,6 @@
 import type { ServerElement } from '../types.js';
 import { rowId, sizeNode, type DiagramRow } from './diagram-layout.js';
-import type { ExtractedNode } from './diagram-extract.js';
+import { columnName, typedText, type ExtractedNode } from './diagram-extract.js';
 import type { Box } from './diagram-update.js';
 
 // The columns of a table already on the canvas: what to write so its rows are the ones given, the table staying where it is.
@@ -20,7 +20,7 @@ export interface TablePlan {
 }
 
 const textIn = (all: readonly ServerElement[], shape: ServerElement): string =>
-  String(all.find(e => e.type === 'text' && e.containerId === shape.id)?.text ?? (shape as { label?: { text?: string } }).label?.text ?? shape.text ?? '');
+  String(typedText(all.find(e => e.type === 'text' && e.containerId === shape.id)) ?? (shape as { label?: { text?: string } }).label?.text ?? shape.text ?? '');
 const words = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 /** The whole table, moved. */
@@ -36,7 +36,7 @@ export function planRows(all: readonly ServerElement[], node: ExtractedNode, row
   const header = all.find(e => e.id === node.parts?.header);
   const lane = card.groupIds?.[0];
   if (node.kind !== 'table' || !header || !lane) throw new Error(`"${node.label || node.id}" is not a table drawn with its columns, so its rows cannot be changed`);
-  const columnOf = (e: ServerElement): string => String((e.customData?.intent as { column?: string } | undefined)?.column ?? '');
+  const columnOf = (e: ServerElement): string => columnName((e.customData?.intent as { column?: string } | undefined)?.column, textIn(all, e));
   const old = all.filter(e => e.groupIds?.[0] === lane && (e.customData?.intent as { part?: string } | undefined)?.part === 'row').sort((a, b) => a.y - b.y);
   // A copy of a table keeps the original's intent id, which is what says a row is one of its own.
   const intentId = String((card.customData?.intent as { id?: string } | undefined)?.id ?? node.id);

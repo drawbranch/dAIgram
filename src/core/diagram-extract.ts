@@ -93,6 +93,27 @@ const slug = (id: string): string => id.replace(/[^A-Za-z0-9_.-]/g, '-').replace
 
 const inferKind = (shape: ServerElement): string => (shape.type === 'diamond' ? 'decision' : shape.type === 'ellipse' ? 'terminator' : 'box');
 
+// A bound text's `text` has the line breaks the editor wrapped it with; `originalText` is what was typed. One left behind
+// by an update of `text` alone differs in more than its spacing.
+export const typedText = (bound: ServerElement | undefined): string | undefined => {
+  const [shown, original] = [bound?.text, bound?.originalText];
+  return typeof original === 'string' && original.replace(/\s/g, '') === String(shown).replace(/\s/g, '') ? original : shown;
+};
+
+/**
+ * The column a table's row shows. A person edits the text and not the record, so the record is believed only while the text
+ * still starts with it (after a marker), which is also what keeps a name with spaces whole.
+ */
+export function columnName(recorded: string | undefined, text: string): string {
+  const line = text.trim();
+  if (!line) return recorded ?? '';
+  if (recorded && new RegExp(`^(?:[^a-z\\s]+\\s+)?${recorded.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s|$)`).test(line)) return recorded;
+  const unmarked = line.replace(/^(?:(?:PK|FK|UK)(?:[\s,/]+|$))+/, '') || line;
+  // The layout puts two spaces before the type; typed by hand there is often one. "column 5" is what the + button writes.
+  const [padded, ...rest] = unmarked.split(/\s{2,}/);
+  return rest.length ? padded! : /^(?:column \d+|\S+)/.exec(unmarked)![0];
+}
+
 const midY = (element: ServerElement): number => element.y + (element.height ?? 0) / 2;
 const area = (element: ServerElement): number => (element.width ?? 0) * (element.height ?? 0);
 
@@ -104,14 +125,8 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
   const warnings: string[] = [];
   const boundText = new Map<string, Loose>();
   for (const element of elements) if (element.type === 'text' && element.containerId) boundText.set(element.containerId, element);
-  // A bound text's `text` has the line breaks the editor wrapped it with; `originalText` is what was typed. One left behind
-  // by an update of `text` alone differs in more than its spacing.
-  const typed = (bound: ServerElement | undefined): string | undefined => {
-    const [shown, original] = [bound?.text, bound?.originalText];
-    return typeof original === 'string' && original.replace(/\s/g, '') === String(shown).replace(/\s/g, '') ? original : shown;
-  };
   const textOf = (element: Loose): string => {
-    const text = String(typed(boundText.get(element.id)) ?? element.label?.text ?? element.text ?? '').trim();
+    const text = String(typedText(boundText.get(element.id)) ?? element.label?.text ?? element.text ?? '').trim();
     const given = intentOf(element).label;
     return given && text === (element.type === 'ellipse' ? wrapTerminator : wrapDecision)(given).text ? given : text;
   };
@@ -271,10 +286,11 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
   for (const row of elements.filter(e => intentOf(e).part === 'row')) {
     const owner = nodes.find(node => intentOf(byElement.get(node.element)!).id === intentOf(row).id && holds(byElement.get(node.element)!, row));
     if (!owner) continue;
-    const column = intentOf(row).column ?? '';
+    const column = columnName(intentOf(row).column, textOf(row));
     nodeOfElement.set(row.id, owner.id);
     columnOfRow.set(row.id, column);
     // Two rows with one name: the column is the first, and both stay in the body.
+    if (owner.columns?.[column]) warnings.push(`The table "${owner.label || owner.id}" has more than one row named "${column}": they are read as one column`);
     (owner.columns ??= {})[column] ??= row.id;
     (owner.contents ??= []).push(row.id);
     (rowsOfNode.get(owner) ?? rowsOfNode.set(owner, []).get(owner)!).push(row);
