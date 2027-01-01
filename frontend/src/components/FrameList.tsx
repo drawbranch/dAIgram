@@ -109,7 +109,6 @@ export function FrameList(props: FrameListProps): JSX.Element {
         <li role="none" className="frame-actions">
           <button className="frame-add" onClick={props.onAdd} aria-label="Add frame">+ Frame</button>
           {props.canMakeFrame && <button className="frame-add" onClick={props.onMakeFromSelection}>Make frame from selection</button>}
-          {frames.length > 1 && props.onArrange && <button className="frame-add" onClick={props.onArrange}>Arrange frames</button>}
         </li>
       )}
     </ul>

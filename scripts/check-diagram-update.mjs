@@ -307,7 +307,7 @@ try {
     for (const node of all.filter(e => nodes.some(n => n.id === e.id))) assert.ok(node.x >= frame.x && node.y >= frame.y && node.x + node.width <= frame.x + frame.width && node.y + node.height <= frame.y + frame.height, `${node.id} at ${node.x},${node.y}`);
   });
 
-  await check('a full frame grows downwards rather than over its neighbour, and moves one when hemmed in', async () => {
+  await check('a full frame grows downwards rather than over its neighbour, and is refused when hemmed in', async () => {
     await clear();
     const put = (id, type, x, y, width, height, extra = {}) => tool('create_element', { id, type, x, y, width, height, ...extra });
     await put('full', 'frame', 0, 0, 300, 200);
@@ -323,13 +323,11 @@ try {
     await put('south', 'frame', -2000, 210, 2300, 9000);
     await put('a', 'rectangle', 20, 20, 260, 160, { text: 'a' });
     await tool('move_elements_to_frame', { ids: ['a'], frame: 'full' });
-    const out = await tool('update_diagram', { frame: 'full', add: { nodes: [{ id: 'b' }] } });
-    assert.ok(out.frameGrew.shifted.length && !out.frameGrew.overlaps, JSON.stringify(out.frameGrew));
-    const all = await scene();
-    const [full, ...rest] = ['full', 'east', 'south'].map(id => all.find(e => e.id === id));
-    for (const other of rest) assert.ok(!overlap(full, other), `the frame covers ${other.id}`);
-    const added = all.find(e => e.id === 'b');
-    assert.ok(added.x >= full.x && added.y >= full.y && added.x + added.width <= full.x + full.width && added.y + added.height <= full.y + full.height);
+    const before = JSON.stringify(await scene());
+    for (const edges of [undefined, [{ from: 'a', to: 'b' }], [{ from: 'b', to: 'a' }]]) {
+      await assert.rejects(tool('update_diagram', { frame: 'full', add: { nodes: [{ id: 'b' }], ...(edges ? { edges } : {}) } }), /Nothing was changed.*stretching it over .*layout_diagram/);
+      assert.equal(JSON.stringify(await scene()), before);
+    }
   });
 
   await check('a node put in a group with nothing to connect to goes inside the group, which keeps its size when there is room', async () => {

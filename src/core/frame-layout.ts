@@ -63,29 +63,6 @@ export function gridDeltas(frames: readonly (Rect & { id: string })[], loose: re
   return new Map(placed.map((p, i) => [p.id, { dx: p.x - frames[i]!.x, dy: p.y - frames[i]!.y }]).filter(([, d]) => (d as Delta).dx || (d as Delta).dy) as [string, Delta][]);
 }
 
-/**
- * The frames that have to move for one that grew, which keeps its top-left corner: those to its right by as much as it
- * came near the ones in its row, then those below likewise. Frames it already overlapped stay.
- */
-export function roomFor(frames: readonly (Rect & { id: string })[], id: string, was: Rect, now: Rect): Map<string, Delta> {
-  const moves = new Map<string, Delta>();
-  const others = frames.filter(f => f.id !== id);
-  const push = (axis: 'x' | 'y'): void => {
-    const [size, across, extent, key] = axis === 'x' ? ['width', 'y', 'height', 'dx'] as const : ['height', 'x', 'width', 'dy'] as const;
-    if (now[size] <= was[size]) return;
-    const edge = was[axis] + was[size];
-    const beyond = others.map(f => ({ ...f, x: f.x + (moves.get(f.id)?.dx ?? 0) })).filter(f => f[axis] >= edge);
-    const by = Math.ceil(Math.max(0, ...beyond
-      .filter(f => f[across] < now[across] + now[extent] && f[across] + f[extent] > now[across])
-      .map(f => now[axis] + now[size] + Math.min(FRAME_GAP, f[axis] - edge) - f[axis])));
-    if (by <= 0) return;
-    for (const f of beyond) moves.set(f.id, { dx: 0, dy: 0, ...moves.get(f.id), [key]: by });
-  };
-  push('x');
-  push('y');
-  return moves;
-}
-
 type Arrow = ServerElement & { startBinding?: { elementId: string } | null; endBinding?: { elementId: string } | null; elbowed?: boolean; fixedSegments?: unknown[] | null };
 
 const STILL: Delta = { dx: 0, dy: 0 };

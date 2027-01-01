@@ -357,10 +357,6 @@ export async function deleteComment(id: string): Promise<void> {
   await requestJson(`/api/comments/${segment(id)}`, { method: 'DELETE' });
 }
 
-export async function moveFramesOnCanvas(moves: Array<{ id: string; dx: number; dy: number }>): Promise<void> {
-  await requestJson('/api/frames/move', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ moves }) });
-}
-
 export async function sendMermaid(mermaidDiagram: string, config?: Record<string, unknown>): Promise<MermaidResponse> {
   return requestJson<MermaidResponse>('/api/elements/from-mermaid', {
     method: 'POST',

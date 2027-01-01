@@ -510,7 +510,7 @@ export async function updateDiagram(args: unknown) {
     const others = [...shapesOn.filter(e => (e.frameId ?? null) === frame).map(boxOf), ...[...placed.values()].map(p => p.box)];
     return others.every(shape => centreIn(shape, zones.get(id)!) || !centreIn(shape, next));
   });
-  // A node goes where no frame has to move for it, if there is such a place: not over those this one does not already overlap.
+  // The frames a node must not be put over, nor the frame stretched over: those it does not already overlap.
   const others = scope ? scope.frames.filter(f => f.id !== scope.frame.id && !overlappingFrames(scope.frame, [f], scope.frame.id).length) : [];
   const stretchedOver = (boxes: Box[]): string[] => {
     const grown = scope && frameToFit(scope.frame, boxes.map(box => ({ type: 'rectangle', ...box }) as ServerElement));
@@ -582,7 +582,8 @@ export async function updateDiagram(args: unknown) {
   }
 
   const boxes = [...placed.values()].map(p => p.box);
-  if (boxes.some(offCorner)) throw new Error(`Nothing was changed: there is no room for these nodes on frame "${scope!.frame.name}" below and right of its corner. update_diagram cannot make a frame: to draw them as a diagram of their own, make one with add_frame and use layout_diagram on it`);
+  const covered = stretchedOver(boxes);
+  if (covered.length || boxes.some(offCorner)) throw new Error(`Nothing was changed: there is no room for these nodes on frame "${scope!.frame.name}"${covered.length ? ` without stretching it over ${covered.map(n => `"${n}"`).join(', ')}` : ' below and right of its corner'}. update_diagram cannot make a frame: to draw them as a diagram of their own, make one with add_frame and use layout_diagram on it`);
 
   if (dryRun) return { success: true, dryRun: true, summary, ...(warnings.length ? { warnings } : {}) };
 

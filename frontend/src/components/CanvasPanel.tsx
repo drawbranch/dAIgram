@@ -345,6 +345,7 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
       {canvas.id !== currentId && expanded.has(canvas.id) && <OtherFrames canvasId={canvas.id} onGo={(frameId) => open(canvas.id, frameId)} />}
       {menuId === canvas.id && (
         <div className="canvas-menu">
+          {canvas.id === currentId && frames.frames.length > 1 && frames.onArrange && <button onClick={() => { openMenu(null); frames.onArrange!() }}>Arrange frames</button>}
           <button onClick={() => { setDraft(canvas.name); setRenamingId(canvas.id); openMenu(null) }}>Rename</button>
           <button onClick={() => void run(async () => open((await duplicateCanvas(canvas.id)).id))}>Duplicate</button>
           <button aria-expanded={movingId === canvas.id} onClick={() => { setMovingId(movingId === canvas.id ? null : canvas.id); setNewFolder(null) }}>Move to folder {movingId === canvas.id ? '▾' : '▸'}</button>

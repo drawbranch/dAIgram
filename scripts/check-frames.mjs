@@ -8,6 +8,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { freePort } from './lib/free-port.mjs';
+import { moveFrames } from '../dist/core/frame-layout.js';
 
 const failures = [];
 async function check(name, fn) {
@@ -263,58 +264,27 @@ await check('frames fill a row of three, then the next row', async () => {
   assert.deepEqual(placed, [[0, 0], [1780, 0], [3560, 0], [0, 1180], [1780, 1180]]);
 });
 
-await check('a frame that grows moves the frames beside and below it, with everything on them', async () => {
-  const joined = { id: 'across', type: 'arrow', x: 100, y: 50, points: [[0, 0], [900, 0]], startBinding: { elementId: 'a1' }, endBinding: { elementId: 'b1' } };
-  await reset([frame('a', 'Alpha', 0, 0), frame('b', 'Beta', 980, 0), frame('c', 'Below', 0, 680),
-    boxOn('a1', 0, { frameId: 'a', y: 20 }), boxOn('b1', 1000, { frameId: 'b', y: 20 }), boxOn('c1', 40, { frameId: 'c', y: 700 }), joined]);
-  const pin = async (body) => (await call('/api/comments', 'POST', { text: 'hm', ...body })).body.comment.id;
-  const onShape = await pin({ anchorElementId: 'b1' });
-  const inside = await pin({ x: 1100, y: 300 });
-
-  const wide = JSON.parse((await cli(['add', '--frame', 'Alpha', '--one', '{"type":"rectangle","x":700,"y":50,"width":600,"height":100}'])).stdout).frameGrew;
-  assert.deepEqual(wide.shifted, [{ frame: 'Beta', dx: 548, dy: 0 }]);
-  assert.equal(wide.overlaps, undefined);
-  assert.match(wide.note, /"Beta" right by 548/);
-  let now = await byId();
-  assert.deepEqual([now.get('b').x, now.get('b1').x, now.get('c').x, now.get('c1').x, now.get('a1').x], [1528, 1548, 0, 40, 0]);
-  const [arrow] = [now.get('across')];
-  assert.ok(Math.abs(arrow.x + arrow.points.at(-1)[0] - 1548) < 20, `the arrow across still reaches its shape: ${arrow.x + arrow.points.at(-1)[0]}`);
-  assert.equal(arrow.x, 100);
-  const pins = new Map((await call('/api/comments')).body.comments.map(c => [c.id, c]));
-  assert.equal(pins.get(inside).x, 1648);
-  assert.equal(pins.get(onShape).x, 1648);
-
-  const tall = JSON.parse((await cli(['add', '--frame', 'Alpha', '--one', '{"type":"rectangle","x":0,"y":400,"width":100,"height":400}'])).stdout).frameGrew;
-  assert.deepEqual(tall.shifted, [{ frame: 'Below', dx: 0, dy: 348 }]);
-  now = await byId();
-  assert.deepEqual([now.get('c').y, now.get('c1').y, now.get('b').y], [1028, 1048, 0]);
-  assert.equal(JSON.parse((await cli(['frame', 'list'])).stdout).some(p => p.overlaps), false);
-});
-
 await check('a free end of an arrow goes with the frame the arrow is on, and with no other', async () => {
-  const arrow = (id, frameId, x, y, extra) => ({ id, type: 'arrow', x, y, points: [[0, 0], [100, 0]], frameId, ...extra });
-  await reset([frame('a', 'Alpha', 0, 0), frame('b', 'Beta', 980, 0), boxOn('a1', 0, { frameId: 'a' }), boxOn('b1', 1000, { frameId: 'b' }),
+  const at = (id, type, x, extra = {}) => ({ id, type, x, y: 0, width: 100, height: 60, ...extra });
+  const arrow = (id, frameId, x, extra) => at(id, 'arrow', x, { points: [[0, 0], [100, 0]], frameId, ...extra });
+  const moved = moveFrames([at('a', 'frame', 0), at('b', 'frame', 980), at('a1', 'rectangle', 0, { frameId: 'a' }), at('b1', 'rectangle', 1000, { frameId: 'b' }),
     // On the frame that moves: one end on the shape of the one that stays, one free.
-    arrow('tail', 'b', 1200, 400, { startBinding: { elementId: 'a1' } }),
-    arrow('loose', null, 100, 300, { endBinding: { elementId: 'b1' } }),
-    arrow('plain', 'b', 1100, 450, {})]);
-  assert.equal((await call('/api/frames/move', 'POST', { moves: [{ id: 'b', dx: 500, dy: 0 }] })).status, 200);
-  const now = await byId();
-  const ends = id => { const e = now.get(id); return [e.x, e.x + e.points.at(-1)[0]]; };
-  assert.equal(ends('tail')[1], 1800, 'the free end went with its frame');
-  assert.equal(ends('tail')[0], 1200, 'the end on a shape that stayed did not');
-  assert.equal(ends('loose')[0], 100, 'a free end on no frame stays');
-  assert.equal(ends('loose')[1], 700, 'and its other end follows its shape');
+    arrow('tail', 'b', 1200, { startBinding: { elementId: 'a1' } }),
+    arrow('loose', null, 100, { endBinding: { elementId: 'b1' } }),
+    arrow('plain', 'b', 1100, {})], new Map([['b', { dx: 500, dy: 0 }]]));
+  const ends = id => { const e = moved.get(id); return [e.x, e.x + e.points.at(-1)[0]]; };
+  assert.deepEqual(ends('tail'), [1200, 1800], 'the free end went with its frame, the end on a shape that stayed did not');
+  assert.deepEqual(ends('loose'), [100, 700], 'a free end on no frame stays, and the other follows its shape');
   assert.deepEqual(ends('plain'), [1600, 1700]);
 });
 
-await check('a frame that already overlapped stays where it is, and the overlap is still reported', async () => {
-  await reset([frame('a', 'Alpha', 0, 0), frame('b', 'Beta', 700, 100)]);
+await check('growth that reaches a neighbouring frame is reported, moves nothing, and frame list flags the overlap', async () => {
+  await reset([frame('a', 'Alpha', 0, 0), frame('b', 'Beta', 1000, 0)]);
   const hit = await cli(['add', '--frame', 'Alpha', '--one', '{"type":"rectangle","x":700,"y":50,"width":600,"height":100}']);
   const grew = JSON.parse(hit.stdout).frameGrew;
-  assert.equal(grew.shifted, undefined);
+  assert.equal((await byId()).get('b').x, 1000);
   assert.deepEqual(grew.overlaps, ['Beta']);
-  assert.match(grew.warning, /grew over "Beta" and now covers part of it/);
+  assert.match(grew.warning, /grew over "Beta" and now covers part of it.*Arrange frames/);
   assert.match(hit.stderr, /warning: frame "Alpha" now overlaps "Beta"/);
   const flagged = JSON.parse((await cli(['frame', 'list'])).stdout).map(p => [p.name, p.overlaps]);
   assert.deepEqual(flagged, [['Alpha', ['Beta']], ['Beta', ['Alpha']]]);

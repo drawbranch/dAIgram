@@ -202,7 +202,8 @@ test('Arrange frames puts them in a grid with everything on them, and one undo t
   await allFrames(page).click();
   await shot('six-before');
 
-  await page.getByRole('button', { name: 'Arrange frames' }).click();
+  await canvasMenu(page);
+  await arrangeItem(page).click();
   await expect.poll(() => framesAt(request)).toEqual([['f0', 0, 0], ['f1', 1780, 0], ['f2', 3560, 0], ['f3', 0, 1180], ['f4', 1780, 1180], ['f5', 3560, 1180]]);
   await expect.poll(async () => [(await at('s3')).x, (await at('s3')).y, (await at('a3')).x, (await at('a3')).y]).toEqual([200, 1480, 701, 1630]);
   // Pinned where nothing is, in the fourth frame; and on a shape of the sixth.
@@ -226,13 +227,15 @@ test('Arrange frames puts them in a grid with everything on them, and one undo t
 const inRow = () => [frame('fa', 'Alpha', 0), box('a', 'fa', 200, 150, '#a5d8ff'), frame('fb', 'Beta', 3000), box('c', 'fb', 3200, 150, '#ffc9c9'),
   { ...arrow('tail', 'c', 'gone'), frameId: 'fb', x: 3400, y: 400, width: 100, points: [[0, 0], [100, 0]], endBinding: null }];
 const xs = async request => Object.fromEntries((await (await request.get('/api/elements')).json()).elements.filter(e => !e.isDeleted).map(e => [e.id, e.x]));
-const arrange = page => page.getByRole('button', { name: 'Arrange frames' });
+const arrangeItem = page => page.getByRole('button', { name: 'Arrange frames' });
+const canvasMenu = page => page.getByRole('button', { name: 'Actions for Main' }).click();
 
 test('a double click on Arrange frames moves them once, and a free arrow end goes with its frame', async ({ page, request }) => {
   await open(page, request, inRow());
   await comment(request, { x: 3700, y: 450 });
   await expect(row(page, 'Beta').locator('.frame-comments')).toHaveText('1');
-  await arrange(page).dblclick();
+  await canvasMenu(page);
+  await arrangeItem(page).dblclick();
   await expect.poll(async () => (await xs(request)).fb).toBe(980);
   await page.waitForTimeout(2000);
   expect(await xs(request)).toMatchObject({ fa: 0, fb: 980, c: 1180 });
@@ -245,10 +248,23 @@ test('Arrange frames moves nothing when a pin cannot go with its frame', async (
   await comment(request, { x: 3700, y: 450 });
   await expect(row(page, 'Beta').locator('.frame-comments')).toHaveText('1');
   await page.route('**/anchor', route => route.fulfill({ status: 403, json: { success: false, error: 'Read-only' } }));
-  await arrange(page).click();
+  await canvasMenu(page);
+  await arrangeItem(page).click();
   await expect(page.getByText('Comment failed: Read-only')).toBeVisible();
   await page.waitForTimeout(2000);
   expect(await xs(request)).toMatchObject({ fa: 0, fb: 3000, c: 3200 });
+});
+
+test('Arrange frames is in the menu only with two frames or more, and not while viewing', async ({ page, request }) => {
+  await open(page, request, [frame('fa', 'Alpha', 0), box('a', 'fa', 200, 150, '#a5d8ff')]);
+  await canvasMenu(page);
+  await expect(page.getByRole('button', { name: 'Rename' })).toBeVisible();
+  await expect(arrangeItem(page)).toHaveCount(0);
+  await open(page, request);
+  await page.keyboard.press('Alt+r');
+  await canvasMenu(page);
+  await expect(page.getByRole('button', { name: 'Rename' })).toBeVisible();
+  await expect(arrangeItem(page)).toHaveCount(0);
 });
 
 test('frames are added in rows of three', async ({ page, request }) => {
@@ -276,5 +292,14 @@ test.describe('on a phone', () => {
     await allFrames(page).tap();
     await expect(allFrames(page)).toHaveCount(0);
     await both(page);
+  });
+
+  test('Arrange frames is in the canvas menu', async ({ page, request }) => {
+    await open(page, request, inRow());
+    await page.getByRole('button', { name: 'Edit', exact: true }).tap();
+    await page.getByRole('button', { name: /^Canvases/ }).tap();
+    await page.getByRole('button', { name: 'Actions for Main' }).tap();
+    await arrangeItem(page).tap();
+    await expect.poll(async () => (await xs(request)).fb).toBe(980);
   });
 });
