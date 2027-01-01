@@ -305,16 +305,26 @@ export async function updateDiagram(args: unknown) {
     const at = ` ${text} `.indexOf(` ${column} `);
     return at > 0 ? text.slice(0, at) : '';
   };
+  const drawnColumns = (node: ExtractedNode): KeyTable['columns'] => Object.entries(node.columns ?? {}).map(([name, row]) => ({ name, marker: markerOf(row, name) }));
   for (const node of [...canvas.nodes, ...asked.flatMap(a => [a.from, a.to]).flatMap(end => (end.outside ? [end.node!] : []))]) {
     if (node.kind !== 'table' || removedNodes.has(node.id)) continue;
     const set = change?.nodes?.find(edit => edit.rows && findNode(canvas, edit.node).id === node.id);
     addTable(node.element, node.id, labelChanges.find(c => c.node === node)?.label ?? node.label,
-      set?.rows ?? Object.entries(node.columns ?? {}).map(([name, row]) => ({ name, marker: markerOf(row, name) })));
+      set?.rows ?? drawnColumns(node));
   }
   for (const node of newNodes) if (node.kind === 'table') addTable(node.id, node.id, node.label ?? '', node.rows ?? []);
   const keyed = ({ edge, from, to }: typeof asked[number]): KeyEdge => ({ ...edge, from: keyOf(from), to: keyOf(to) });
   const drawnAlready: KeyEdge[] = whole.edges.filter(e => !removedArrows.has(e.element)).map(e => ({ ...e, from: shapeById.get(e.from)!, to: shapeById.get(e.to)! }));
   const joins = joinByName(keyTables, asked.map(keyed), drawnAlready);
+  // An arrow to another frame is judged beside the tables there too, which may make its column doubtful.
+  const frameOf = (node: ExtractedNode): string | null => byElement.get(node.element)!.frameId ?? null;
+  const beyond = new Set(asked.flatMap(a => [a.from, a.to]).flatMap(end => (end.outside ? [frameOf(end.node!)] : [])));
+  if (beyond.size) {
+    for (const node of whole.nodes) {
+      if (node.kind === 'table' && !keyTables.has(node.element) && !inScope.has(node.element) && beyond.has(frameOf(node))) addTable(node.element, node.id, node.label, drawnColumns(node));
+    }
+    joinByName(keyTables, asked.map(keyed), drawnAlready).forEach((join, i) => { if (asked[i]!.from.outside || asked[i]!.to.outside) joins[i] = join; });
+  }
   const newEdges = asked.flatMap(({ edge: given, from, to }, i) => {
     const join = joins[i];
     const edge = { ...given, ...(join?.matched || join?.duplicate ? { fromColumn: join.fromColumn, toColumn: join.toColumn } : {}) };

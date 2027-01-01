@@ -45,11 +45,13 @@ export function joinByName(tables: ReadonlyMap<string, KeyTable>, edges: readonl
     const { cardinality } = edge;
     if (many(cardinality?.from) && many(cardinality?.to)) return undefined;
 
-    const fitting = [[from, to], [to, from]].flatMap(([holder, target]) => holder!.columns
-      .filter(column => marked(column, 'FK') && fits(column.name, target!)).map(column => ({ holder: holder!, target: target!, column: column.name })));
+    // Every key that could mean the other table: those that name it, and those named for a role, which name no table at all.
+    const keysOf = [[from, to], [to, from]].flatMap(([holder, target]) => holder!.columns.filter(column => marked(column, 'FK'))
+      .map(column => ({ holder: holder!, target: target!, column: column.name, meant: [...tables.values()].filter(table => fits(column.name, table)) })));
+    const fitting = keysOf.filter(key => key.meant.includes(key.target));
     const others = [...there, ...edges.filter(other => other !== edge)];
     const [only] = fitting;
-    if (fitting.length === 1 && only && [...tables.values()].filter(table => fits(only.column, table)).length === 1) {
+    if (fitting.length === 1 && only && only.meant.length === 1) {
       const { holder, target, column } = only;
       const keys = target.columns.filter(c => marked(c, 'PK'));
       const forward = holder === from;
@@ -59,7 +61,11 @@ export function joinByName(tables: ReadonlyMap<string, KeyTable>, edges: readonl
         const columns = forward ? { fromColumn: column, toColumn: keys[0]!.name } : { fromColumn: keys[0]!.name, toColumn: column };
         const taken = others.filter(other => uses(other, holder.key, column));
         if (taken.some(o => o.from === edge.from && o.to === edge.to && o.fromColumn === columns.fromColumn && o.toColumn === columns.toColumn && (o.label ?? '') === (edge.label ?? ''))) return { ...columns, duplicate: true };
-        if (!taken.length && !others.some(o => samePair(o, edge) && o.fromColumn === undefined && o.toColumn === undefined)) {
+        // A key no other edge uses, named for a role, may be the one meant ("approved by": approver_id, not user_id).
+        // Not one on the "one" side of a many-to-one: a reference is held by the many.
+        const at = (table: KeyTable): boolean => many(table === from ? cardinality?.from : cardinality?.to);
+        const role = keysOf.some(key => !key.meant.length && !(at(key.target) && !at(key.holder)) && !others.some(other => uses(other, key.holder.key, key.column)));
+        if (!taken.length && !role && !others.some(o => samePair(o, edge) && o.fromColumn === undefined && o.toColumn === undefined)) {
           return { ...columns, matched: `${holder.name}.${column} → ${target.name}.${keys[0]!.name}` };
         }
       }
