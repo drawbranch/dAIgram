@@ -79,7 +79,7 @@ test('deleting again does not let an undo reopen a comment resolved by hand in b
   await request.post(`/api/comments/${pin}/resolve`, { data: {} });
   await expect(page.locator('.comment-pin')).toHaveCount(0);
   await remove();
-  await page.keyboard.press('Control+z');
+  await page.getByRole('button', { name: 'Undo' }).click();
   await expect.poll(() => ids(request)).toEqual(['a', 'ab', 'b', 'c', 'fa', 'fb']);
   await page.waitForTimeout(500);
   expect(await statuses(request, [pin])).toEqual(['resolved']);
