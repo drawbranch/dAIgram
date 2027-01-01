@@ -124,11 +124,30 @@ daigram exists because of [mcp_excalidraw](https://github.com/yctimlin/mcp_excal
 
 ## Features
 
-- **Layout from a description:** flowcharts and architecture with groups, sequence, ER and UML class diagrams, state machines, mind maps, swimlanes, Gantt charts and tables. Mermaid imports too.
+- **Layout from a description:** say what is in it, and the shapes are placed and joined for you. Mermaid imports too.
 - **Change without redrawing:** add, rename or remove parts while the rest stays put, and compare with an earlier version in colour.
 - **Built-in AI chat** with your own model, which draws from what you attach (a picture of a diagram, a text file or a PDF) and, if the model sees images, looks at the canvas to check its work.
 - **Files:** `.excalidraw`, SVG, PNG and Obsidian notes. A PNG can carry its own scene, so `daigram edit picture.excalidraw.png` changes it in place.
 - **Bigger work:** several canvases, frames, links from a box to a detail view, and a layout that works on a phone.
+
+### Diagram types
+
+| Type | Good for |
+|---|---|
+| Flowchart and architecture | Steps, decisions and services, with groups |
+| Sequence | Who calls whom, in order |
+| Entity-relationship and tables | A database's tables and keys |
+| UML class | Classes and how they relate |
+| State machine | What a thing can be, and what changes it |
+| Mind map | Breaking an idea down |
+| Swimlane | A process across people or teams |
+| Gantt | A plan over time |
+
+### Entity-relationship diagrams
+
+Draw an editable database schema from SQL. Foreign-key arrows attach to the relevant columns and follow the tables as you move them. The agent can cite the schema behind a relationship.
+
+![A coding agent generates an ER diagram from SQL, opens a foreign-key citation, and a human repositions a table on the shared canvas](https://raw.githubusercontent.com/drawbranch/dAIgram/main/docs/demo-er.gif)
 
 ## Documentation
 

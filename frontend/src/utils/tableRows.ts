@@ -63,7 +63,7 @@ export function withRowAdded(elements: readonly ExcalidrawElement[], table: Tabl
     roughness: 0,
     roundness: null,
     groupIds: [...table.card.groupIds],
-    customData: { intent: { id: intentOf(table.card).id, part: 'row', column: `column ${n}` } },
+    customData: { intent: { id: intentOf(table.card).id, part: 'row', column: `column ${n}`, drawn: `column ${n}` } },
     label: { text: `column ${n}`, textAlign: 'left', strokeColor: '#1e1e1e', ...ROW_FONT }
   }] as Parameters<typeof convertToExcalidrawElements>[0])
   const grown = elements.map((e) => (e.id === table.card.id ? touch(e, { height: e.height + height }) : e))

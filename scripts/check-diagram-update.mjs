@@ -688,6 +688,34 @@ try {
     assert.deepEqual((await tool('check_layout', {})).issues, []);
   });
 
+  await check('a row a person retyped is matched by its new name, and keeps its arrow', async () => {
+    await clear();
+    await tool('layout_diagram', er);
+    const before = await scene();
+    const from = e => e.startBinding?.elementId ?? e.start?.id;
+    const arrow = before.find(e => e.type === 'arrow' && from(e) === 'orders:row-3');
+    await fetch(`${base}/api/elements/orders:row-3`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label: { text: 'memo text' } }) });
+    const read = await tool('extract_diagram', {});
+    assert.deepEqual(read.edges.map(e => e.fromColumn).sort(), ['memo', 'user_id']);
+    assert.equal((await tool('diff_diagram', { ...er, edges: [er.edges[0], { ...er.edges[1], fromColumn: 'memo' }] })).changedEdges.length, 0);
+    const out = await tool('update_diagram', { change: { nodes: [{ node: 'orders', rows: [...er.nodes[1].rows.slice(0, 2), { name: 'memo', value: 'text' }] }] } });
+    assert.doesNotMatch(out.summary[0], /added|removed/);
+    assert.ok((await scene()).some(e => e.id === arrow.id && from(e) === 'orders:row-3'));
+  });
+
+  await check('setting rows records them as drawn, and lower-case and two-word markers keep their arrows', async () => {
+    await clear();
+    const marked = { ...er, nodes: [er.nodes[0], { id: 'orders', kind: 'table', rows: [{ name: 'id', value: 'uuid', marker: 'pk' }, { name: 'user_id', value: 'uuid', marker: 'not null' }, { name: 'note', value: 'text', marker: 'PK IDX' }] }] };
+    await tool('layout_diagram', marked);
+    const set = [...marked.nodes[1].rows, { name: 'z' }];
+    for (const rows of [set, set.map(r => ({ ...r, value: 'int' }))]) {
+      await tool('update_diagram', { change: { nodes: [{ node: 'orders', rows }] } });
+      assert.deepEqual((await tool('extract_diagram', {})).edges.map(e => e.fromColumn).sort(), ['note', 'user_id']);
+    }
+    const row = (await scene()).find(e => e.id === 'orders:row-2');
+    assert.equal(row.customData.intent.drawn.replace(/\s+/g, ' '), 'not null user_id int');
+  });
+
   const byBindings = async () => {
     // As a browser saves them: bindings, and no start or end.
     const drawn = await scene();

@@ -127,7 +127,8 @@ export async function drawDiagram(args: unknown) {
   const issues = found.filter(i => i.kind !== 'crossing-arrows').slice(0, 10);
   const grew = frameGrew?.warning ? `${frameGrew.warning}. Do not redraw to undo it: a frame does not shrink.` : frameGrew ? `The frame grew to ${frameGrew.to.width}x${frameGrew.to.height} to hold the diagram, which is fine to leave.` : '';
   const notes = [grew, crossings ? `${crossings} arrow crossing(s) the layout could not avoid: leave them and say so, do not redraw arrows by hand.` : ''].filter(Boolean).join(' ');
-  return { success: true, count: created.length, ids: created.map(e => e.id), ...(laid.warnings.length ? { warnings: laid.warnings } : {}), ...(laid.idPrefix ? { idPrefix: laid.idPrefix } : {}), shapes: laid.shapes, size: { width: laid.width, height: laid.height }, ...(frameGrew ? { frameGrew } : {}), ...(issues.length ? { issues } : {}), ...(notes ? { note: notes } : {}) };
+  const matched = 'matched' in laid ? laid.matched : undefined;
+  return { success: true, count: created.length, ids: created.map(e => e.id), ...(matched ? { joinedByName: matched } : {}), ...(laid.warnings.length ? { warnings: laid.warnings } : {}), ...(laid.idPrefix ? { idPrefix: laid.idPrefix } : {}), shapes: laid.shapes, size: { width: laid.width, height: laid.height }, ...(frameGrew ? { frameGrew } : {}), ...(issues.length ? { issues } : {}), ...(notes ? { note: notes } : {}) };
 }
 
 // The whole canvas, or one frame and what is on it.
@@ -209,7 +210,7 @@ async function drawParsed(type: 'sequence' | 'flow', parsed: Parsed, config: Rec
   if (overRows) warnings.push(`${overRows} table${overRows === 1 ? ' has' : 's have'} more than ${MAX_ROWS} attributes; the rest are left out`);
   if (shortened) warnings.push(`${shortened} label${shortened === 1 ? ' was' : 's were'} shortened to fit`);
   warnings.push(...(drawn.warnings ?? []));
-  return { success: true, count: drawn.count, shapes: drawn.shapes, ...(warnings.length ? { warnings } : {}) };
+  return { success: true, count: drawn.count, shapes: drawn.shapes, ...(drawn.joinedByName ? { joinedByName: drawn.joinedByName } : {}), ...(warnings.length ? { warnings } : {}) };
 }
 
 /** Mermaid text onto the canvas: a sequence or ER diagram gets our own layout (messages stay attached, relationships get crow's feet), anything else is converted by the server. */
