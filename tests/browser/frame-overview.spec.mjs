@@ -80,7 +80,7 @@ test('deleting again does not let an undo reopen a comment resolved by hand in b
   await request.post(`/api/comments/${pin}/resolve`, { data: {} });
   await expect(page.locator('.comment-pin')).toHaveCount(0);
   await remove();
-  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.keyboard.press('Control+z');
   await expect.poll(() => ids(request)).toEqual(['a', 'ab', 'b', 'c', 'fa', 'fb']);
   await page.waitForTimeout(500);
   expect(await statuses(request, [pin])).toEqual(['resolved']);
@@ -217,10 +217,38 @@ test('Arrange frames puts them in a grid with everything on them, and one undo t
   expect(across.y + end[1]).toBeGreaterThan(1460);
   await shot('six-after');
 
-  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.keyboard.press('Control+z');
   await expect.poll(() => framesAt(request)).toEqual(before);
   await expect.poll(async () => [(await at('s3')).x, (await at('across')).points.at(-1)[0]]).toEqual([9800, 11598]);
   expect(await pinAt(pin)).toEqual([10300, 700]);
+});
+
+const inRow = () => [frame('fa', 'Alpha', 0), box('a', 'fa', 200, 150, '#a5d8ff'), frame('fb', 'Beta', 3000), box('c', 'fb', 3200, 150, '#ffc9c9'),
+  { ...arrow('tail', 'c', 'gone'), frameId: 'fb', x: 3400, y: 400, width: 100, points: [[0, 0], [100, 0]], endBinding: null }];
+const xs = async request => Object.fromEntries((await (await request.get('/api/elements')).json()).elements.filter(e => !e.isDeleted).map(e => [e.id, e.x]));
+const arrange = page => page.getByRole('button', { name: 'Arrange frames' });
+
+test('a double click on Arrange frames moves them once, and a free arrow end goes with its frame', async ({ page, request }) => {
+  await open(page, request, inRow());
+  await comment(request, { x: 3700, y: 450 });
+  await expect(row(page, 'Beta').locator('.frame-comments')).toHaveText('1');
+  await arrange(page).dblclick();
+  await expect.poll(async () => (await xs(request)).fb).toBe(980);
+  await page.waitForTimeout(2000);
+  expect(await xs(request)).toMatchObject({ fa: 0, fb: 980, c: 1180 });
+  const tail = (await (await request.get('/api/elements/tail')).json()).element;
+  expect(tail.x + tail.points.at(-1)[0]).toBe(1480);
+});
+
+test('Arrange frames moves nothing when a pin cannot go with its frame', async ({ page, request }) => {
+  await open(page, request, inRow());
+  await comment(request, { x: 3700, y: 450 });
+  await expect(row(page, 'Beta').locator('.frame-comments')).toHaveText('1');
+  await page.route('**/anchor', route => route.fulfill({ status: 403, json: { success: false, error: 'Read-only' } }));
+  await arrange(page).click();
+  await expect(page.getByText('Comment failed: Read-only')).toBeVisible();
+  await page.waitForTimeout(2000);
+  expect(await xs(request)).toMatchObject({ fa: 0, fb: 3000, c: 3200 });
 });
 
 test('frames are added in rows of three', async ({ page, request }) => {

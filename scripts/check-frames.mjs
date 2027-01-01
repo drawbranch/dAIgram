@@ -291,6 +291,23 @@ await check('a frame that grows moves the frames beside and below it, with every
   assert.equal(JSON.parse((await cli(['frame', 'list'])).stdout).some(p => p.overlaps), false);
 });
 
+await check('a free end of an arrow goes with the frame the arrow is on, and with no other', async () => {
+  const arrow = (id, frameId, x, y, extra) => ({ id, type: 'arrow', x, y, points: [[0, 0], [100, 0]], frameId, ...extra });
+  await reset([frame('a', 'Alpha', 0, 0), frame('b', 'Beta', 980, 0), boxOn('a1', 0, { frameId: 'a' }), boxOn('b1', 1000, { frameId: 'b' }),
+    // On the frame that moves: one end on the shape of the one that stays, one free.
+    arrow('tail', 'b', 1200, 400, { startBinding: { elementId: 'a1' } }),
+    arrow('loose', null, 100, 300, { endBinding: { elementId: 'b1' } }),
+    arrow('plain', 'b', 1100, 450, {})]);
+  assert.equal((await call('/api/frames/move', 'POST', { moves: [{ id: 'b', dx: 500, dy: 0 }] })).status, 200);
+  const now = await byId();
+  const ends = id => { const e = now.get(id); return [e.x, e.x + e.points.at(-1)[0]]; };
+  assert.equal(ends('tail')[1], 1800, 'the free end went with its frame');
+  assert.equal(ends('tail')[0], 1200, 'the end on a shape that stayed did not');
+  assert.equal(ends('loose')[0], 100, 'a free end on no frame stays');
+  assert.equal(ends('loose')[1], 700, 'and its other end follows its shape');
+  assert.deepEqual(ends('plain'), [1600, 1700]);
+});
+
 await check('a frame that already overlapped stays where it is, and the overlap is still reported', async () => {
   await reset([frame('a', 'Alpha', 0, 0), frame('b', 'Beta', 700, 100)]);
   const hit = await cli(['add', '--frame', 'Alpha', '--one', '{"type":"rectangle","x":700,"y":50,"width":600,"height":100}']);

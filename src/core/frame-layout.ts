@@ -117,10 +117,11 @@ export function moveFrames(elements: readonly ServerElement[], deltas: ReadonlyM
   for (const e of live.values()) {
     if (!joins(e)) continue;
     const ends = endsOf(e).filter((id): id is string => !!id && live.has(id));
-    const own = delta.get(e.id);
+    const own = delta.get(e.id) ?? STILL;
     const moved = ends.map(id => delta.get(id) ?? STILL);
-    const whole = moved[0] ?? own ?? STILL;
-    if (moved.every(d => same(d, whole)) && (!own || same(own, whole))) {
+    const whole = moved[0] ?? own;
+    // Both ends joined to what moved alike say where it goes; a free end goes only with the arrow's own frame.
+    if (moved.every(d => same(d, whole)) && ((ends.length === 2 && !delta.has(e.id)) || same(own, whole))) {
       if (!same(whole, STILL)) out.set(e.id, shifted(e, whole));
       continue;
     }
@@ -131,6 +132,18 @@ export function moveFrames(elements: readonly ServerElement[], deltas: ReadonlyM
       startBinding: (e as Arrow).startBinding ?? (startId ? { elementId: startId } : null),
       endBinding: (e as Arrow).endBinding ?? (endId ? { elementId: endId } : null)
     } as unknown as Arrow;
+    // A free end moves as if it were joined to a point there, which keeps an elbow at right angles.
+    if (!same(own, STILL) && (arrow as unknown as { points: [number, number][] }).points.length > 1) {
+      for (const [side, id, at] of [['startBinding', startId, 0], ['endBinding', endId, -1]] as const) {
+        if (id && live.has(id)) continue;
+        const [px, py] = (arrow as unknown as { points: [number, number][] }).points.at(at)!;
+        const spot = { id: 'free end', type: 'rectangle', x: arrow.x + px, y: arrow.y + py, width: 0, height: 0 } as ServerElement;
+        const was = arrow[side];
+        arrow[side] = { elementId: spot.id };
+        followShape(arrow, spot, shifted(spot, own));
+        arrow[side] = was;
+      }
+    }
     for (const id of new Set(ends)) if (delta.has(id)) followShape(arrow, live.get(id)!, after(id));
     // Only what the arrow had: the editor reads a binding made up here as a real one.
     for (const side of ['startBinding', 'endBinding'] as const) if ((e as Arrow)[side] === undefined) delete arrow[side];

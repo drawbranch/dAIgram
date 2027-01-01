@@ -1153,27 +1153,45 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
     }
   }, [frameIds, sceneLoadStatus])
 
+  // The editor hears keys only while it has the focus, which a menu or a button of the list leaves elsewhere: Ctrl+Z would do nothing.
+  const focusCanvas = (): void => document.querySelector<HTMLElement>('.excalidraw-container')?.focus()
+
   // Only ever when asked: frames a person has placed stay where they are.
+  const arrangingRef = useRef(false)
   const arrangeFrames = async (): Promise<void> => {
     const api = excalidrawAPIRef.current
-    if (!api) return
-    const onFrames = goesWithFrames(api.getSceneElements(), new Set(frames.map((f) => f.id)))
-    const deltas = gridDeltas(frames, api.getSceneElements().filter((e) => !onFrames.has(e.id) && e.type !== 'arrow' && e.type !== 'line'))
-    if (deltas.size) {
+    if (!api || arrangingRef.current) return
+    arrangingRef.current = true
+    // From the scene as it is now, not as it was when this was drawn: a wait may lie between.
+    const plan = () => {
+      const elements = api.getSceneElements()
+      const current = listFrames(elements)
+      const onFrames = goesWithFrames(elements, new Set(current.map((f) => f.id)))
+      return { elements, current, deltas: gridDeltas(current, elements.filter((e) => !onFrames.has(e.id) && e.type !== 'arrow' && e.type !== 'line')) }
+    }
+    try {
       // A pin on no element is put on its frame first, so that it moves with it, and back with it on undo.
-      const anchors = new Set(api.getSceneElements().map((e) => e.id))
+      const { elements, current, deltas } = plan()
+      const anchors = new Set(elements.map((e) => e.id))
       for (const c of comments) {
         if (c.anchorElementId && anchors.has(c.anchorElementId)) continue
-        const frame = frames.find((f) => deltas.has(f.id) && c.x >= f.x && c.x <= f.x + f.width && c.y >= f.y && c.y <= f.y + f.height)
-        if (frame) await saveComment(`/${encodeURIComponent(c.id)}/anchor`, commentJson('POST', { anchorElementId: frame.id }))
+        const frame = current.find((f) => deltas.has(f.id) && c.x >= f.x && c.x <= f.x + f.width && c.y >= f.y && c.y <= f.y + f.height)
+        // A pin that cannot be moved along would be left over another frame's drawing.
+        if (frame && !await saveComment(`/${encodeURIComponent(c.id)}/anchor`, commentJson('POST', { anchorElementId: frame.id }))) return
       }
-      const moved = moveFrames(api.getSceneElements() as never, deltas)
-      updateFrames((all) => all.map((e) => {
-        const next = moved.get(e.id)
-        return next ? touch(e, next as unknown as Partial<ExcalidrawElement>) : e
-      }))
+      const now = plan()
+      if (now.deltas.size) {
+        const moved = moveFrames(now.elements as never, now.deltas)
+        updateFrames((all) => all.map((e) => {
+          const next = moved.get(e.id)
+          return next ? touch(e, next as unknown as Partial<ExcalidrawElement>) : e
+        }))
+        focusCanvas()
+      }
+      showAllFrames()
+    } finally {
+      arrangingRef.current = false
     }
-    showAllFrames()
   }
 
   // A frame goes with what is on it, as from the frame list; `also` are other selected shapes that go with it. Asks first only if
@@ -1198,6 +1216,7 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
     // What is there now: the scene may have changed while the question was up.
     const { goes, comments: swept } = takes(excalidrawAPIRef.current?.getSceneElements() ?? [])
     updateFrames((all) => all.map((e) => (goes.has(e.id) ? touch(e, { isDeleted: true } as Partial<ExcalidrawElement>) : e)))
+    focusCanvas()
     // An earlier deletion of these frames must not open again what has since been resolved by hand.
     sweptRef.current = sweptRef.current.filter((s) => !doomed.has(s.frame))
     if (swept.length === 0 || named.length === 0) return
