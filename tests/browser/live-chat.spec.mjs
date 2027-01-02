@@ -117,6 +117,68 @@ test('a refused message comes back to the box', async ({ browser, request }) => 
   await ann.context.close();
 });
 
+test('switching to People leaves the AI chat as it was', async ({ browser, request }) => {
+  const id = await canvas(request, 'Kept');
+  const ann = await person(browser, `/c/${id}`, 'Ann');
+  const items = Array.from({ length: 60 }, (_, i) => ({ id: i + 1, kind: 'note', text: `note ${i + 1}` }));
+  await ann.page.evaluate(([key, value]) => window.localStorage.setItem(key, value), [`daigram-ai-chat:${id}`, JSON.stringify({ savedAt: Date.now(), items })]);
+  await ann.page.reload();
+  await chatButton(ann.page).click();
+  await ann.page.getByRole('textbox', { name: 'Model' }).fill('half typed');
+  const log = ann.page.locator('.ai-body .ai-log');
+  await log.evaluate((el) => { el.scrollTop = 100; });
+  await expect.poll(() => log.evaluate((el) => el.scrollTop)).toBe(100);
+  await people(ann.page).click();
+  await expect(log).toBeHidden();
+  await ann.page.getByRole('tab', { name: 'AI' }).click();
+  await expect(ann.page.getByRole('textbox', { name: 'Model' })).toHaveValue('half typed');
+  expect(await log.evaluate((el) => el.scrollTop)).toBe(100);
+  await ann.context.close();
+});
+
+test('a message lost with its connection comes back, and what was read stays read after a reload', async ({ browser, request }) => {
+  const id = await canvas(request, 'Dead');
+  const ben = await person(browser, `/c/${id}`);
+  const context = await browser.newContext({ extraHTTPHeaders: { 'x-daigram-display-name': 'Ann' } });
+  const page = await context.newPage();
+  // Takes the message and answers nothing, as a socket that only looks open does.
+  let drop;
+  await page.routeWebSocket(/\/c\/dead$/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((data) => {
+      if (JSON.parse(data).type === 'chat') drop = () => socket.close({ code: 4000 });
+      else server.send(data);
+    });
+  });
+  await page.goto(`/c/${id}`);
+  await chatButton(ben.page).click();
+  await people(ben.page).click();
+  await composer(ben.page).fill('from Ben');
+  await composer(ben.page).press('Enter');
+  await expect(chatButton(page).locator('.chat-unread')).toHaveText('1');
+  await chatButton(page).click();
+  await composer(page).fill('into the void');
+  await composer(page).press('Enter');
+  await expect(composer(page)).toHaveValue('');
+  await expect.poll(() => !!drop).toBe(true);
+  await drop();
+  await expect(composer(page)).toHaveValue('into the void');
+  await expect(page.getByText('May not have been sent: the connection was lost.')).toBeVisible();
+
+  await page.reload();
+  await chatButton(page).click();
+  await people(page).click();
+  await expect(said(page)).toHaveCount(1);
+  await page.getByRole('button', { name: 'Close chat' }).click();
+  await page.reload();
+  await expect(page.getByRole('img', { name: 'Connected' })).toBeVisible();
+  await chatButton(page).click();
+  await expect(page.getByRole('tab', { name: 'AI' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.chat-unread')).toHaveCount(0);
+  await context.close();
+  await ben.context.close();
+});
+
 test('on a phone, in the dark theme, the chat fits and sends', async ({ browser, request }) => {
   const id = await canvas(request, 'Phone');
   await request.post(`/c/${id}/api/elements/sync`, { data: { elements: [box] } });

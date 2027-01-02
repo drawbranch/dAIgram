@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { fetchAiStatus, startRun, steerRun, stopRun, streamRun } from '../utils/aiClient'
 import { dropHandedMessage, handedMessage } from '../utils/chatHandoff'
@@ -185,7 +185,19 @@ export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, frameSelected,
     return () => window.clearInterval(poll)
   }, [open])
 
-  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }) }, [items, waiting, rated])
+  // The other mode only hides this one. A hidden log cannot be scrolled and may lose its place, so that is kept here.
+  const withPeople = people?.shown === true
+  const place = useRef(0)
+  const behind = useRef(false)
+  useEffect(() => {
+    if (withPeople) behind.current = true
+    else log.current?.scrollTo({ top: log.current.scrollHeight })
+  }, [items, waiting, rated])
+  useLayoutEffect(() => {
+    if (withPeople || !log.current) return
+    log.current.scrollTop = behind.current ? log.current.scrollHeight : place.current
+    behind.current = false
+  }, [withPeople])
   // Saved when a run starts and when it ends, not per streamed token; the server replays a run's events to whoever returns.
   useEffect(() => { if (!running) saveChat(canvasId, items) }, [items, running])
 
@@ -369,7 +381,6 @@ export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, frameSelected,
   const changeSource = (next: Source): void => { saveSource(next); setSource(next) }
   // With nothing to answer the chat, the way to connect something is the whole panel.
   const showConnect = connecting || (status !== null && !ready)
-  const withPeople = people?.shown === true
 
   return (
     <aside className="ai-drawer" aria-label={withPeople ? 'People chat' : 'AI chat'} hidden={!open}
@@ -395,13 +406,14 @@ export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, frameSelected,
         <button className="btn-secondary" onClick={onClose} aria-label={withPeople ? 'Close chat' : 'Close AI chat'}>×</button>
       </div>
 
-      {withPeople ? people.panel : (<>
+      {withPeople && people.panel}
+      <div className="ai-body" hidden={withPeople}>
 
       {showConnect && (
         <AiConnect status={status} source={useOwn ? 'mine' : 'server'} own={own} mcpUrl={`${window.location.origin}${base}/mcp`} onSource={changeSource} onOwn={changeOwn} onDone={() => setConnecting(false)} />
       )}
 
-      <div className="ai-log" ref={log} role="log" aria-live="polite">
+      <div className="ai-log" ref={log} role="log" aria-live="polite" onScroll={(event) => { if (!withPeople) place.current = event.currentTarget.scrollTop }}>
         {items.length === 0 && ready && <p className="ai-empty">Ask for a change to the canvas. It reads the canvas each time, so earlier shapes need no explaining.</p>}
         {items.map((item) => <div key={item.id} className={`ai-item ai-${item.kind}`}>{item.kind === 'assistant' ? <Markdown text={item.text} /> : item.text}{(item.picture || item.file) && <small className="ai-pictured">with {item.file ?? 'a picture'}</small>}</div>)}
         {waiting.map((text, i) => <div key={i} className="ai-item ai-user ai-waiting">{text}<small>read at the next step</small></div>)}
@@ -443,7 +455,7 @@ export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, frameSelected,
             : <button className="btn-primary" onClick={() => void send()} disabled={!ready || busyElsewhere || preparing || (!input.trim() && !attachment)}>Send</button>}
         </div>
       </div>
-      </>)}
+      </div>
     </aside>
   )
 }

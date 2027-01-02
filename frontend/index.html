@@ -469,6 +469,8 @@
         .ai-drawer[hidden] { display: none; }
         .ai-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
         .ai-head strong { margin-right: auto; }
+        .ai-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+        .ai-body[hidden] { display: none; }
         .chat-tabs { display: flex; gap: 2px; margin-right: auto; }
         /* The tabs need the room the title did: without this the close button drops to a line of its own. */
         .app .ai-head:has(.chat-tabs) button { padding-inline: 8px; }

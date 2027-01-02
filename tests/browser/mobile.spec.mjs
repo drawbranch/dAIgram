@@ -138,6 +138,8 @@ test.describe('a phone turned sideways', () => {
 
 test('More stays on a 320 px screen with a two-digit comment count', async ({ page, request }) => {
   await page.setViewportSize({ width: 320, height: 700 });
+  // Earlier specs leave comments behind, which would be counted too.
+  for (const c of (await (await request.get('/api/comments')).json()).comments) await request.delete(`/api/comments/${c.id}`);
   const made = [];
   for (let i = 0; i < 12; i++) made.push((await (await request.post('/api/comments', { data: { text: `note ${i}`, x: 100, y: 100 } })).json()).comment.id);
   await page.goto('/');

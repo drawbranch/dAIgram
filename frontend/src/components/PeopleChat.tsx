@@ -5,15 +5,17 @@ import type { useLiveChat } from '../utils/liveChat'
 interface Props {
   chat: ReturnType<typeof useLiveChat>
   you?: string
+  /** Whether the drawer is shown: a log cannot be scrolled while it is not. */
+  open: boolean
   /** The names of the others on the canvas now. */
   here: string[]
   connected: boolean
 }
 
-export function PeopleChat({ chat, you, here, connected }: Props): JSX.Element {
+export function PeopleChat({ chat, open, you, here, connected }: Props): JSX.Element {
   const log = useRef<HTMLDivElement>(null)
   const last = chat.messages[chat.messages.length - 1]?.id
-  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }) }, [last])
+  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }) }, [last, open])
   return (
     <>
       <p className="ai-note chat-here">{here.length > 0 ? `Here now: ${here.join(', ')}` : 'Nobody else is here now.'}</p>

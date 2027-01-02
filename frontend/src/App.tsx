@@ -703,6 +703,7 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
       pauseSceneSync()
       flightRef.current?.done()
       presenceRef.current?.leave()
+      chatRef.current.lost()
 
       // The canvas is gone or cannot be loaded: reconnecting would only ask again.
       if (event.code === 4404 || event.code === 4410 || event.code === 1011) {
@@ -2579,7 +2580,7 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
             shown: chatWithPeople,
             unread,
             onShow: setChatWithPeople,
-            panel: <PeopleChat chat={chat} you={commentName} here={others} connected={isConnected} />,
+            panel: <PeopleChat chat={chat} open={aiOpen} you={commentName} here={others} connected={isConnected} />,
           } : undefined}
         />}
       </div>
