@@ -470,6 +470,8 @@
         .ai-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
         .ai-head strong { margin-right: auto; }
         .chat-tabs { display: flex; gap: 2px; margin-right: auto; }
+        /* The tabs need the room the title did: without this the close button drops to a line of its own. */
+        .app .ai-head:has(.chat-tabs) button { padding-inline: 8px; }
         .chat-unread { display: inline-block; min-width: 16px; box-sizing: border-box; margin-left: 5px; padding: 0 4px; border-radius: 8px; background: var(--ui-accent, #1971c2); color: var(--ui-accent-ink, #fff); font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
         /* Over the corner, so that it takes none of a narrow bar's width. */
         .compact-bar button:has(.chat-unread) { position: relative; }
