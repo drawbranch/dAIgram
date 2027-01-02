@@ -129,7 +129,7 @@ daigram exists because of [mcp_excalidraw](https://github.com/yctimlin/mcp_excal
 - **Change without redrawing:** add, rename or remove parts while the rest stays put, and compare with an earlier version in colour.
 - **Built-in AI chat** with your own model, which draws from what you attach (a picture of a diagram, a text file or a PDF) and, if the model sees images, looks at the canvas to check its work.
 - **Files:** `.excalidraw`, SVG, PNG and Obsidian notes. A PNG can carry its own scene, so `daigram edit picture.excalidraw.png` changes it in place.
-- **Together:** others on the same canvas show as named pointers and selections.
+- **Together:** others on the same canvas show as named pointers and selections, and you can chat with them.
 - **Bigger work:** several canvases, frames, links from a box to a detail view, and a layout that works on a phone.
 
 ### Diagram types

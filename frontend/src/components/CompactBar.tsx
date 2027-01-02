@@ -12,6 +12,7 @@ interface Props {
   openComments: number
   commentsOpen: boolean
   aiOpen: boolean
+  unread: number
   syncing: boolean
   canSync: boolean
   syncFailed: boolean
@@ -47,7 +48,7 @@ export function CompactBar(props: Props): JSX.Element {
       <button className={props.commentsOpen ? 'btn-primary' : 'btn-secondary'} onClick={props.onComments} aria-pressed={props.commentsOpen}>
         Comments{props.openComments > 0 ? ` (${props.openComments})` : ''}
       </button>
-      <button className={props.aiOpen ? 'btn-primary' : 'btn-secondary'} onClick={props.onAi} aria-pressed={props.aiOpen}>Chat</button>
+      <button className={props.aiOpen ? 'btn-primary' : 'btn-secondary'} onClick={props.onAi} aria-pressed={props.aiOpen}>Chat{props.unread > 0 && <span className="chat-unread" aria-label={`${props.unread} unread`}>{props.unread}</span>}</button>
       </>)}
       <button className="btn-secondary" onClick={() => setMoreOpen((open) => !open)} aria-expanded={moreOpen} aria-haspopup="menu" aria-label={props.syncFailed ? 'More (not saved)' : 'More'}>
         ⋯{(props.syncFailed || props.unsaved) && <span className={`unsaved-mark${props.syncFailed ? '' : ' pending'}`} />}

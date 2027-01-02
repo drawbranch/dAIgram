@@ -282,7 +282,7 @@ Updates from the CLI or an agent are held while you drag, draw or edit text, and
 
 ### Read-only requests
 
-A request with the header `X-Daigram-Read-Only` (any value) may only look. A reverse proxy adds it, on the WebSocket upgrade too, to let someone view a canvas without changing it. The page opens in view mode and follows edits live; pan, zoom, frames, links, saving and image export work. Every other request is refused, including comments, snapshots, the list of canvases, MCP and the AI chat, and neither comments nor other people's pointers are sent to the page.
+A request with the header `X-Daigram-Read-Only` (any value) may only look. A reverse proxy adds it, on the WebSocket upgrade too, to let someone view a canvas without changing it. The page opens in view mode and follows edits live; pan, zoom, frames, links, saving and image export work. Every other request is refused, including comments, snapshots, the list of canvases, MCP and the AI chat, and neither comments, chat nor other people's pointers are sent to the page.
 
 The header only restricts; a request without it has full access. So the proxy must add it to every such visitor's request, and must also restrict what core does not:
 
@@ -292,7 +292,7 @@ The header only restricts; a request without it has full access. So the proxy mu
 
 ### Names
 
-A proxy that knows who is connecting can set `X-Daigram-Display-Name` (percent-encoded, cut at 40 characters) on the WebSocket upgrade and on API and MCP requests. The others on that canvas see it beside the pointer, and it is kept on the comment messages sent with it; no name in a request body is read. The server believes the header, so the proxy must replace or remove whatever the client sent, on every request.
+A proxy that knows who is connecting can set `X-Daigram-Display-Name` (percent-encoded, cut at 40 characters) on the WebSocket upgrade and on API and MCP requests. The others on that canvas see it beside the pointer and on chat messages, and it is kept on the comment messages sent with it; no name in a request body is read. The server believes the header, so the proxy must replace or remove whatever the client sent, on every request.
 
 ## Remote canvas and HTTP-only MCP clients
 

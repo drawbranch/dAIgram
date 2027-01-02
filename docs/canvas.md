@@ -20,6 +20,8 @@ Several tabs, and agents, can work on one canvas at once. A tab saves only what 
 
 Tabs on the same canvas see each other's pointer, selection and name, and a click on someone's avatar goes to where their pointer is. None of it is saved. A hidden tab is not shown, and a read-only one neither sees the others nor is seen. Everyone is `Guest` unless a proxy names them with the `X-Daigram-Display-Name` header (see [setup](setup.md#names)).
 
+Where there is someone to talk to (another tab on the canvas, or names from a proxy), **Chat** has a **People** tab beside **AI**. Messages go to the tabs open on that canvas, and whoever joins is given the last 30. They are kept in memory only: not in the scene, exports or comments, no agent reads them, and they are gone when the server restarts or ten minutes after the last tab leaves. A read-only page has no chat.
+
 ## Snapping
 
 Shapes you move, draw or resize line up with the others (**Snap to objects** in Settings, or Alt/Option+S; hold Ctrl or Cmd to do the opposite for one drag). **Snap to grid** (Ctrl or Cmd+') is the alternative. The choice is remembered in the browser.

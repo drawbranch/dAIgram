@@ -29,6 +29,9 @@ import { withCopiesRelinked } from './utils/duplicates'
 import { askToConfirm } from './utils/confirm'
 import { toolbarBox, toolbarOffsets } from './utils/toolbarOffsets'
 import { AiDrawer } from './components/AiDrawer'
+import { PeopleChat } from './components/PeopleChat'
+import { useLiveChat } from './utils/liveChat'
+import type { ChatFrame } from './utils/liveChat'
 import { handedMessage } from './utils/chatHandoff'
 import { TableControls } from './components/TableControls'
 import { ElementActions } from './components/ElementActions'
@@ -134,7 +137,7 @@ interface ExportImageOptions {
   watermark?: string;
 }
 
-interface WebSocketMessage {
+interface WebSocketMessage extends ChatFrame {
   type: string;
   format?: 'png' | 'svg';
   background?: boolean;
@@ -347,9 +350,9 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
   const sceneGenerationRef = useRef(0)
 
   const [comments, setComments] = useState<CanvasComment[]>([])
-  // For what reads them after a wait, during which more may have come.
   // The name a host gave whoever is looking, which tells their comments from the others'.
   const [commentName, setCommentName] = useState<string | undefined>(undefined)
+  // For what reads them after a wait, during which more may have come.
   const commentsRef = useRef(comments)
   commentsRef.current = comments
   const [openCommentId, setOpenCommentId] = useState<string | null>(null)
@@ -357,6 +360,22 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
   const [commentsPanelOpen, setCommentsPanelOpen] = useState<boolean>(false)
   const [aiOpen, setAiOpen] = useState<boolean>(() => !readOnly && handedMessage(canvasId) !== null)
   const [aiRequest, setAiRequest] = useState<{ id: number; text: string } | null>(null)
+  const [chatWithPeople, setChatWithPeople] = useState(false)
+  // The names of the others here now, for the chat.
+  const [others, setOthers] = useState<string[]>([])
+  const chat = useLiveChat(canvasId, (message) => {
+    const socket = websocketRef.current
+    if (socket?.readyState !== WebSocket.OPEN) return false
+    socket.send(JSON.stringify(message))
+    return true
+  })
+  // The socket's handlers keep what they were made with.
+  const chatRef = useRef(chat)
+  chatRef.current = chat
+  // Once offered it stays: someone leaving must not take the tab from under whoever is writing there.
+  const peopleOffered = useRef(false)
+  peopleOffered.current ||= !readOnly && (others.length > 0 || chat.messages.length > 0 || commentName !== undefined)
+  const unread = chat.unread(commentName, aiOpen && chatWithPeople)
   // On a narrow screen the panel covers the canvas, so it starts closed whatever was left open on a wide one.
   const [canvasPanelOpen, setCanvasPanelOpen] = useState<boolean>(() => {
     if (window.matchMedia(COMPACT_QUERY).matches) return false
@@ -584,7 +603,11 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
   useEffect(() => {
     presenceRef.current = createPresence(
       (message) => { if (!readOnly && websocketRef.current?.readyState === WebSocket.OPEN) websocketRef.current.send(JSON.stringify(message)) },
-      (collaborators) => excalidrawAPIRef.current?.updateScene({ collaborators, captureUpdate: CaptureUpdateAction.NEVER })
+      (collaborators) => {
+        excalidrawAPIRef.current?.updateScene({ collaborators, captureUpdate: CaptureUpdateAction.NEVER })
+        const names = [...collaborators.values()].map((c) => c.username ?? 'Guest').sort()
+        setOthers((last) => (JSON.stringify(last) === JSON.stringify(names) ? last : names))
+      }
     )
     connectWebSocket()
     return () => {
@@ -667,6 +690,7 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
       try {
         const data: WebSocketMessage = JSON.parse(event.data)
         if (data.type === 'presence') return presenceRef.current?.receive(data.peers ?? [])
+        if (data.type === 'chat') return chatRef.current.receive(data)
         void routeWebSocketMessage(data)
       } catch (error) {
         failSceneLoad(error)
@@ -1287,13 +1311,19 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
 
   const openComments = comments.filter((c) => c.status === 'open').length
   const toggleComments = (): void => { setCommentsPanelOpen((open) => !open); setAiOpen(false) }
-  const toggleAi = (): void => { setAiOpen((open) => !open); setCommentsPanelOpen(false) }
+  // Opened on what is waiting to be read.
+  const toggleAi = (): void => {
+    if (!aiOpen && unread > 0) setChatWithPeople(true)
+    setAiOpen((open) => !open)
+    setCommentsPanelOpen(false)
+  }
   // The chat does the work, so the comment buttons only open it with the request; it uses the model chosen there.
   const askAi = (commentId: string | null): void => {
     const text = commentId
       ? `Deal with comment ${commentId}: read it with list_comments, then make the change it asks for or answer it with reply_to_comment, and resolve it with resolve_comments and a note of what you did.`
       : 'Deal with the open comments on this canvas: read them with list_comments, make each change a comment asks for or answer it with reply_to_comment, and resolve each one you have dealt with, with a note of what you did.'
     setAiRequest((last) => ({ id: (last?.id ?? 0) + 1, text }))
+    setChatWithPeople(false)
     setCommentsPanelOpen(false)
     setAiOpen(true)
   }
@@ -2011,6 +2041,7 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
           openComments={openComments}
           commentsOpen={commentsPanelOpen}
           aiOpen={aiOpen}
+          unread={unread}
           syncing={syncStatus === 'syncing'}
           canSync={syncStatus !== 'syncing' && sceneReady}
           syncFailed={syncStatus === 'error'}
@@ -2080,7 +2111,7 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
               onClick={toggleAi}
               aria-pressed={aiOpen}
             >
-              Chat
+              Chat{unread > 0 && <span className="chat-unread" aria-label={`${unread} unread`}>{unread}</span>}
             </button>
             </>)}
 
@@ -2544,6 +2575,12 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
             return complete ? copyScene(api.getSceneElements(), api.getFiles(), frame) : null
           }}
           onClose={() => setAiOpen(false)}
+          people={peopleOffered.current ? {
+            shown: chatWithPeople,
+            unread,
+            onShow: setChatWithPeople,
+            panel: <PeopleChat chat={chat} you={commentName} here={others} connected={isConnected} />,
+          } : undefined}
         />}
       </div>
     </div>

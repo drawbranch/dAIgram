@@ -2,8 +2,10 @@ import type { IncomingHttpHeaders } from 'http';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
+import { Allowance, ChatHistory, chatText } from './chat.js';
 
-// Who else has a canvas open, and where their pointer and selection are. Held in memory only: never part of the scene.
+// Who else has a canvas open, where their pointer and selection are, and what they say to each other. Held in memory only:
+// never part of the scene.
 
 // A host in front of the canvas may name each person on a request or WebSocket upgrade, percent-encoded. It is shown
 // to the others and kept on their comments, so a host that knows who someone is must replace whatever the client sent.
@@ -47,6 +49,7 @@ interface Peer {
   button: 'up' | 'down';
   selected: string[];
   changed: Set<Field>;
+  says: Allowance;
   timer?: NodeJS.Timeout;
 }
 
@@ -59,13 +62,38 @@ const pointerOf = (value: unknown): Pointer | null => {
 export class Presence {
   private peers = new Map<WebSocket, Peer>();
   private rooms = new Map<string, Set<Peer>>();
+  private chats = new ChatHistory();
 
   connect(ws: WebSocket, canvas: string, name: string, backlog: number): void {
-    const peer: Peer = { ws, canvas, id: randomUUID(), name, joined: false, announced: false, owed: false, backlog, pointer: null, button: 'up', selected: [], changed: new Set() };
+    const peer: Peer = { ws, canvas, id: randomUUID(), name, joined: false, announced: false, owed: false, backlog, pointer: null, button: 'up', selected: [], changed: new Set(), says: new Allowance(5, 1000) };
     this.peers.set(ws, peer);
     let room = this.rooms.get(canvas);
     if (!room) this.rooms.set(canvas, room = new Set());
     room.add(peer);
+    this.chats.occupied(canvas);
+    const said = this.chats.of(canvas);
+    if (said.length > 0) this.deliver(peer, { type: 'chat', history: said }, true);
+  }
+
+  // Reaches every tab of the canvas, one that is away too: it has something unread when it is back.
+  chat(ws: WebSocket, message: { text?: unknown; ref?: unknown }): void {
+    const peer = this.peers.get(ws);
+    // A closing tab's last messages would start the history of a removed canvas again.
+    if (!peer || ws.readyState !== WebSocket.OPEN) return;
+    const said = chatText(message.text);
+    if (!said) return;
+    const ref = typeof message.ref === 'number' ? message.ref : undefined;
+    const refuse = (reason: string): void => this.deliver(peer, { type: 'chat', refused: ref, reason }, true);
+    if ('refused' in said) return refuse(said.refused);
+    const kept = peer.says.take() ? this.chats.add(peer.canvas, peer.name, said.text) : undefined;
+    if (!kept) return refuse('rate');
+    this.deliver(peer, { type: 'chat', message: { ...kept, mine: true }, ref }, true);
+    for (const other of this.others(peer)) this.deliver(other, { type: 'chat', message: kept }, true);
+  }
+
+  /** For a canvas that is removed: a later one by the same name must not be given what was said on it. */
+  forget(canvas: string): void {
+    this.chats.forget(canvas);
   }
 
   // A tab takes part from its first `presence` message, and one that says it is away leaves until the next.
@@ -112,7 +140,10 @@ export class Presence {
     clearTimeout(peer.timer);
     const room = this.rooms.get(peer.canvas);
     room?.delete(peer);
-    if (room?.size === 0) this.rooms.delete(peer.canvas);
+    if (room?.size === 0) {
+      this.rooms.delete(peer.canvas);
+      this.chats.emptied(peer.canvas);
+    }
     if (peer.announced || peer.joined) this.tell(peer, { id: peer.id, left: true }, true);
   }
 
@@ -165,12 +196,16 @@ export class Presence {
   }
 
   private send(to: Peer, peers: object[], important: boolean): void {
+    this.deliver(to, { type: 'presence', peers }, important);
+  }
+
+  private deliver(to: Peer, message: object, important: boolean): void {
     if (to.ws.readyState !== WebSocket.OPEN) return;
     // What may not be missed would otherwise pile up in memory for a tab that has stopped reading; its page reconnects.
     if (important && to.ws.bufferedAmount > to.backlog) return to.ws.terminate();
     if (!important && to.ws.bufferedAmount > BACKLOG_BYTES) return;
     try {
-      to.ws.send(JSON.stringify({ type: 'presence', peers }));
+      to.ws.send(JSON.stringify(message));
     } catch {
       // Its own close or error handler takes it out.
     }

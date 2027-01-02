@@ -364,6 +364,8 @@ wss.on('connection', (ws: WebSocket, request: IncomingMessage) => {
         presence.select(ws, msg.selectedElementIds);
       } else if (msg && msg.type === 'presence') {
         presence.update(ws, msg);
+      } else if (msg && msg.type === 'chat') {
+        presence.chat(ws, msg);
       }
     } catch {
       // Ignore malformed client frames
@@ -1986,6 +1988,7 @@ app.use('/api/canvases', createCanvasRouter(registry, { tutorial: { name: 'Tutor
   retireCanvas(removed);
   aiRouter.abortCanvas(removed.id);
   clientsOf(removed).forEach(client => client.close(4410, 'Canvas deleted'));
+  presence.forget(removed.id);
   clientsByCanvas.delete(removed.id);
 }));
 app.use('/api/ai', aiRouter);
