@@ -7,8 +7,14 @@ import type { Canvas } from './canvas.js';
 const summary = (canvas: Canvas): { id: string; uid: string; name: string; createdAt: string; folder?: string } =>
   ({ id: canvas.id, uid: canvas.uid, name: canvas.name, createdAt: canvas.createdAt, folder: canvas.folder });
 
+/** A scene a new canvas can start with. */
+export interface CanvasTemplate {
+  name: string;
+  prepare(): Promise<(canvas: Canvas) => void>;
+}
+
 // Listing, creating, renaming, moving between folders, duplicating and removing canvases. A canvas's own scene is reached under /c/<id>.
-export function createCanvasRouter(registry: CanvasRegistry, onRemoved: (canvas: Canvas) => void): Router {
+export function createCanvasRouter(registry: CanvasRegistry, templates: Record<string, CanvasTemplate>, onRemoved: (canvas: Canvas) => void): Router {
   const router = Router();
 
   const respond = (res: Response, run: () => object): void => {
@@ -27,7 +33,26 @@ export function createCanvasRouter(registry: CanvasRegistry, onRemoved: (canvas:
   })));
   // On the list itself, not /order: that is an id a canvas can have.
   router.put('/', (req: Request, res: Response) => respond(res, () => registry.reorder({ canvases: req.body?.canvases, folders: req.body?.folders })));
-  router.post('/', (req: Request, res: Response) => respond(res, () => ({ canvas: summary(registry.create(req.body?.name)) })));
+  // The answer names the template: a server that has none of this would ignore the field and make an empty canvas.
+  router.post('/', async (req: Request, res: Response) => {
+    const key: unknown = req.body?.template;
+    if (key === undefined) {
+      respond(res, () => ({ canvas: summary(registry.create(req.body?.name)) }));
+      return;
+    }
+    const template = typeof key === 'string' && Object.hasOwn(templates, key) ? templates[key] : undefined;
+    if (!template) {
+      res.status(400).json({ success: false, error: `template is one of: ${Object.keys(templates).join(', ')}` });
+      return;
+    }
+    try {
+      const fill = await template.prepare();
+      respond(res, () => ({ canvas: summary(registry.createFilled(req.body.name ?? template.name, fill)), template: key }));
+    } catch (error) {
+      logger.error('Canvas template failed:', error);
+      res.status(500).json({ success: false, error: (error as Error).message });
+    }
+  });
   router.put('/:id', (req: Request, res: Response) => respond(res, () => ({ canvas: summary(registry.update(req.params.id!, { name: req.body?.name, folder: req.body?.folder })) })));
   router.post('/:id/duplicate', (req: Request, res: Response) => respond(res, () => ({ canvas: summary(registry.duplicate(req.params.id!, req.body?.name)) })));
   router.delete('/:id', (req: Request, res: Response) => respond(res, () => {
