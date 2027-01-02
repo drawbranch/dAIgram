@@ -397,11 +397,11 @@ export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, frameSelected,
               Lobby{people.unread > 0 && <span className="chat-unread" aria-label={`${people.unread} unread`}>{people.unread}</span>}
             </button>
           </span>
-        ) : <strong>AI chat</strong>}
+        ) : <strong>Agent</strong>}
         {!withPeople && (<>
         <span className="ai-model">{useOwn && own ? `${own.model} (your key)` : status?.enabled ? status.model : ''}</span>
-        <button className="btn-secondary" onClick={() => setConnecting((on) => !on)} aria-pressed={connecting} disabled={status !== null && !ready} title="Change who answers, or connect your own agent">Connect</button>
-        <button className="btn-secondary" onClick={() => { setItems([]); unattach(); turn.current += 1; setRated(null) }} disabled={running || items.length === 0}>New chat</button>
+        <button className="chat-action" onClick={() => setConnecting((on) => !on)} aria-pressed={connecting} disabled={status !== null && !ready} title="Change who answers, or connect your own agent">Connect</button>
+        <button className="chat-action" onClick={() => { setItems([]); unattach(); turn.current += 1; setRated(null) }} disabled={running || items.length === 0}>New chat</button>
         </>)}
         <button className="chat-close" onClick={onClose} aria-label={withPeople ? 'Close chat' : 'Close AI chat'}>×</button>
       </div>

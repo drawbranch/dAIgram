@@ -30,7 +30,7 @@ test('alone and without a name the chat is as it was', async ({ browser, request
   const id = await canvas(request, 'Solo');
   const solo = await person(browser, `/c/${id}`);
   await chatButton(solo.page).click();
-  await expect(solo.page.locator('.ai-head strong')).toHaveText('AI chat');
+  await expect(solo.page.locator('.ai-head strong')).toHaveText('Agent');
   await expect(solo.page.getByRole('tab')).toHaveCount(0);
   await solo.context.close();
 });
@@ -50,6 +50,12 @@ test('people on a canvas talk to each other, with unread counted and a late join
   for (const plain of [people(ann.page), ann.page.getByRole('button', { name: 'Close chat' })]) await expect(plain).toHaveCSS('box-shadow', 'none');
   await expect(ann.page.getByRole('tab', { name: 'Agent' })).toHaveCSS('border-top-width', '0px');
   await expect(people(ann.page)).toHaveCSS('border-bottom-width', '2px');
+  await ann.page.getByRole('tab', { name: 'Agent' }).click();
+  for (const name of ['Connect', 'New chat']) {
+    await expect(ann.page.getByRole('button', { name, exact: true })).toHaveCSS('box-shadow', 'none');
+    await expect(ann.page.getByRole('button', { name, exact: true })).toHaveCSS('border-top-width', '0px');
+  }
+  await people(ann.page).click();
   await composer(ann.page).fill('<img src=x onerror="window.pwned=1"> https://example.com');
   await composer(ann.page).press('Shift+Enter');
   await composer(ann.page).pressSequentially('second line');
