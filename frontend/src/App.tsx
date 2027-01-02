@@ -2255,9 +2255,7 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
             excalidrawAPIRef.current?.updateScene({ appState: { cursorButton: 'up' }, captureUpdate: CaptureUpdateAction.NEVER })
             startCommentDraft(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect())
           }}
-          onPointerUp={(event) => {
-            // A lifted finger is nowhere; Excalidraw would leave the cursor where it was.
-            if (event.pointerType === 'touch') setTimeout(() => presenceRef.current?.move({ pointer: null, button: 'up' }))
+          onPointerUp={() => {
             // After Excalidraw has applied a resize: a stretched participant keeps its title box and only its lifeline grows.
             setTimeout(() => {
               const api = excalidrawAPIRef.current
@@ -2275,8 +2273,9 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
               if (sceneReady) { setExportFrame(null); setExportOpen(true) }
             }
           }}
-          // A file can be dropped, or pasted, on a page that has had no click or key.
+          // Also when a finger lifts, which Excalidraw would leave the cursor under.
           onPointerLeave={() => presenceRef.current?.move({ pointer: null, button: 'up' })}
+          // A file can be dropped, or pasted, on a page that has had no click or key.
           onDropCapture={() => {
             userInteractedRef.current = true
           }}

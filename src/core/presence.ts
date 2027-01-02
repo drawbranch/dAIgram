@@ -31,6 +31,10 @@ interface Peer {
   name: string;
   joined: boolean;
   announced: boolean;
+  /** Who else is here has still to be sent to it. */
+  owed: boolean;
+  /** How much may wait for it unread before it is cut off. */
+  backlog: number;
   pointer: Pointer | null;
   button: 'up' | 'down';
   selected: string[];
@@ -48,8 +52,8 @@ export class Presence {
   private peers = new Map<WebSocket, Peer>();
   private rooms = new Map<string, Set<Peer>>();
 
-  connect(ws: WebSocket, canvas: string, name: string): void {
-    const peer: Peer = { ws, canvas, id: randomUUID(), name, joined: false, announced: false, pointer: null, button: 'up', selected: [], changed: new Set() };
+  connect(ws: WebSocket, canvas: string, name: string, backlog: number): void {
+    const peer: Peer = { ws, canvas, id: randomUUID(), name, joined: false, announced: false, owed: false, backlog, pointer: null, button: 'up', selected: [], changed: new Set() };
     this.peers.set(ws, peer);
     let room = this.rooms.get(canvas);
     if (!room) this.rooms.set(canvas, room = new Set());
@@ -63,8 +67,11 @@ export class Presence {
     if (message.away === true) {
       if (!peer.joined) return;
       peer.joined = false;
+      peer.owed = false;
       peer.pointer = null;
       peer.button = 'up';
+      // Back before the others were told it left, and they still have to lose its pointer.
+      peer.changed.add('pointer').add('button');
     } else {
       if ('pointer' in message) {
         peer.pointer = pointerOf(message.pointer);
@@ -76,8 +83,7 @@ export class Presence {
       }
       if (!peer.joined) {
         peer.joined = true;
-        const others = this.others(peer).filter(other => other.joined);
-        if (others.length > 0) this.send(peer, others.map(other => this.whole(other)), true);
+        peer.owed = true;
       }
     }
     this.schedule(peer);
@@ -116,7 +122,7 @@ export class Presence {
     this.flush(peer);
     peer.timer = setTimeout(() => {
       peer.timer = undefined;
-      if (peer.changed.size > 0 || peer.joined !== peer.announced) this.schedule(peer);
+      if (peer.changed.size > 0 || peer.owed || peer.joined !== peer.announced) this.schedule(peer);
     }, FLUSH_MS);
   }
 
@@ -124,7 +130,14 @@ export class Presence {
     if (!peer.joined) {
       if (peer.announced) this.tell(peer, { id: peer.id, left: true }, true);
       peer.announced = false;
+      peer.changed.clear();
       return;
+    }
+    // Here rather than on arrival, so that a tab saying it left and came back over and over is not sent everyone each time.
+    if (peer.owed) {
+      peer.owed = false;
+      const others = this.others(peer).filter(other => other.joined);
+      if (others.length > 0) this.send(peer, others.map(other => this.whole(other)), true);
     }
     const arriving = !peer.announced;
     // With nothing changed this still goes out: it says the tab is there.
@@ -144,7 +157,10 @@ export class Presence {
   }
 
   private send(to: Peer, peers: object[], important: boolean): void {
-    if (to.ws.readyState !== WebSocket.OPEN || (!important && to.ws.bufferedAmount > BACKLOG_BYTES)) return;
+    if (to.ws.readyState !== WebSocket.OPEN) return;
+    // What may not be missed would otherwise pile up in memory for a tab that has stopped reading; its page reconnects.
+    if (important && to.ws.bufferedAmount > to.backlog) return to.ws.terminate();
+    if (!important && to.ws.bufferedAmount > BACKLOG_BYTES) return;
     try {
       to.ws.send(JSON.stringify({ type: 'presence', peers }));
     } catch {

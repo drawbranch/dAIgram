@@ -112,6 +112,44 @@ await check('a flood is thinned to the latest, and only what it should carry is 
   await closeAll();
 });
 
+await check('a tab that stops reading is cut off rather than held in memory', async () => {
+  const ids = [...Array(200).keys()].map(i => String(i).padStart(100, 'x'));
+  const crowd = [];
+  for (let i = 0; i < 40; i++) {
+    const other = await tab('/', {}, false);
+    other.ws.send(JSON.stringify({ type: 'selection_updated', selectedElementIds: ids }));
+    other.ws.send(JSON.stringify({ type: 'presence' }));
+    crowd.push(other);
+  }
+  const stuck = await tab();
+  const here = async () => (await json('/health')).websocket_clients;
+  assert.equal(await here(), 41);
+  stuck.ws.pause();
+  // Each time back it is owed everyone again: some 800 KB.
+  for (let i = 0; i < 100 && await here() === 41; i++) {
+    stuck.ws.send(JSON.stringify({ type: 'presence', away: true }));
+    stuck.ws.send(JSON.stringify({ type: 'presence' }));
+    await sleep(60);
+  }
+  assert.equal(await here(), 40);
+  assert.ok(crowd.every(t => t.ws.readyState === WebSocket.OPEN));
+  await closeAll();
+});
+
+await check('a tab back before the others heard it left has lost its pointer and is told of them again', async () => {
+  const a = await tab();
+  const b = await tab();
+  await b.send({ type: 'presence', pointer: { x: 3, y: 3 } });
+  a.take();
+  b.take();
+  b.ws.send(JSON.stringify({ type: 'presence', away: true }));
+  b.ws.send(JSON.stringify({ type: 'presence' }));
+  await sleep(200);
+  assert.equal(a.got.filter(p => 'pointer' in p).at(-1).pointer, null);
+  assert.ok(b.got.length > 0);
+  await closeAll();
+});
+
 await check('a read-only tab is neither shown nor told, and nothing of presence is kept', async () => {
   const before = await json('/api/elements');
   const a = await tab();
