@@ -8,7 +8,8 @@ import {
   exportToSvg,
   elementsOverlappingBBox,
   useHandleLibrary,
-  getCommonBounds
+  getCommonBounds,
+  hashElementsVersion
 } from '@excalidraw/excalidraw'
 import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 import { containerAt } from './utils/containerAt'
@@ -65,6 +66,7 @@ import type { ServerElement } from './utils/scene'
 import { SceneLedger, withDeleted } from './utils/sceneMerge'
 import type { Remote, Sent } from './utils/sceneMerge'
 import { canvasBaseOf } from './utils/canvasPath'
+import { createPresence } from './utils/presence'
 import { listCanvases } from './utils/canvasesClient'
 import type { CanvasInfo } from './utils/canvasesClient'
 import { HeaderMenu } from './components/HeaderMenu'
@@ -143,6 +145,7 @@ interface WebSocketMessage {
   deletedIds?: string[];
   order?: string[];
   from?: string;
+  peers?: Parameters<ReturnType<typeof createPresence>['receive']>[0];
   epoch?: number;
   count?: number;
   timestamp?: string;
@@ -328,6 +331,9 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
   // Image files the server already holds, so each sync uploads only new ones
   const serverFileIdsRef = useRef<Set<string>>(new Set())
   const lastReportedSelectionRef = useRef<string>('')
+  const presenceRef = useRef<ReturnType<typeof createPresence> | null>(null)
+  // The scene the pending auto-sync was set for.
+  const armedSceneRef = useRef(0)
   const rememberServerFiles = (files: unknown): void => {
     const list = Array.isArray(files) ? files : Object.values((files as Record<string, unknown>) || {})
     for (const file of list as { id?: unknown }[]) {
@@ -574,8 +580,13 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
 
   // WebSocket connection
   useEffect(() => {
+    presenceRef.current = createPresence(
+      (message) => { if (!readOnly && websocketRef.current?.readyState === WebSocket.OPEN) websocketRef.current.send(JSON.stringify(message)) },
+      (collaborators) => excalidrawAPIRef.current?.updateScene({ collaborators, captureUpdate: CaptureUpdateAction.NEVER })
+    )
     connectWebSocket()
     return () => {
+      presenceRef.current?.close()
       sceneGenerationRef.current += 1
       sceneLoadStatusRef.current = 'loading'
       const socket = websocketRef.current
@@ -643,6 +654,8 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
       setIsConnected(true)
       setSignedOut(false)
       everConnected.current = true
+      lastReportedSelectionRef.current = ''
+      presenceRef.current?.join()
       void loadExistingElements()
       if (!readOnly) void loadComments()
     }
@@ -651,6 +664,7 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
       if (websocketRef.current !== socket) return
       try {
         const data: WebSocketMessage = JSON.parse(event.data)
+        if (data.type === 'presence') return presenceRef.current?.receive(data.peers ?? [])
         void routeWebSocketMessage(data)
       } catch (error) {
         failSceneLoad(error)
@@ -662,6 +676,7 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
       setIsConnected(false)
       pauseSceneSync()
       flightRef.current?.done()
+      presenceRef.current?.leave()
 
       // The canvas is gone or cannot be loaded: reconnecting would only ask again.
       if (event.code === 4404 || event.code === 4410 || event.code === 1011) {
@@ -1817,9 +1832,13 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
     if (!dirty) {
       return
     }
+    // With company, each move of their pointer is another onChange here, and must not put the save off.
+    const scene = presenceRef.current?.company() ? hashElementsVersion(excalidrawAPI.getSceneElementsIncludingDeleted()) : 0
     if (autoSyncTimerRef.current) {
+      if (scene && scene === armedSceneRef.current) return
       clearTimeout(autoSyncTimerRef.current)
     }
+    armedSceneRef.current = scene
 
     autoSyncTimerRef.current = setTimeout(() => {
       autoSyncTimerRef.current = null
@@ -2236,7 +2255,9 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
             excalidrawAPIRef.current?.updateScene({ appState: { cursorButton: 'up' }, captureUpdate: CaptureUpdateAction.NEVER })
             startCommentDraft(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect())
           }}
-          onPointerUp={() => {
+          onPointerUp={(event) => {
+            // A lifted finger is nowhere; Excalidraw would leave the cursor where it was.
+            if (event.pointerType === 'touch') setTimeout(() => presenceRef.current?.move({ pointer: null, button: 'up' }))
             // After Excalidraw has applied a resize: a stretched participant keeps its title box and only its lifeline grows.
             setTimeout(() => {
               const api = excalidrawAPIRef.current
@@ -2255,6 +2276,7 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
             }
           }}
           // A file can be dropped, or pasted, on a page that has had no click or key.
+          onPointerLeave={() => presenceRef.current?.move({ pointer: null, button: 'up' })}
           onDropCapture={() => {
             userInteractedRef.current = true
           }}
@@ -2267,6 +2289,10 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
             // Controlled: Excalidraw resets to light when an action result
             // omits the theme and no theme prop is set (e.g. copy element link).
             theme={theme}
+            onPointerUpdate={({ pointer, button, pointersMap }) => {
+              // Two fingers pan and zoom: neither is pointing at anything.
+              presenceRef.current?.move({ pointer: pointersMap.size > 1 ? null : pointer, button })
+            }}
             UIOptions={UI_OPTIONS}
             viewModeEnabled={sceneLoadStatus !== 'ready' || locked}
             excalidrawAPI={(api: ExcalidrawAPIRefValue) => setExcalidrawAPI(api)}
@@ -2325,6 +2351,16 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
               if (followed) excalidrawAPIRef.current?.updateScene({ elements: followed, captureUpdate: CaptureUpdateAction.NEVER })
               widenTypedDiamond(changedElements, appState.editingTextElement)
               if (deferredSceneMessagesRef.current.length > 0) void flushDeferredSceneMessages()
+              // A click on someone's name goes to their pointer once: their view is not sent, so there is nothing to keep following.
+              if (appState.userToFollow) {
+                const at = presenceRef.current?.pointerOf(appState.userToFollow.socketId)
+                const { scrollX, scrollY, width, height, zoom } = appState
+                excalidrawAPIRef.current?.updateScene({ appState: {
+                  userToFollow: null,
+                  scrollX: at ? width / 2 / zoom.value - at.x : scrollX,
+                  scrollY: at ? height / 2 / zoom.value - at.y : scrollY
+                } })
+              }
               // Excalidraw calls onChange after every re-render, so redraw only when something the overlays depend on
               // changed. Otherwise each redraw triggers the next one and the auto-sync debounce never settles.
               const anchored = anchoredIdsRef.current
