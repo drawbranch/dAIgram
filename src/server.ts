@@ -49,6 +49,7 @@ import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
 import { findExistingLoopbackListener } from './core/loopback.js';
 import { writePidFile, removePidFile } from './core/pidfile.js';
+import { Presence, displayName } from './core/presence.js';
 import { isReadOnly, readOnlyAllows, shownFiles, liveElements, viewerMessages } from './core/read-only.js';
 import { applySceneChanges } from './core/scene-merge.js';
 import { convertTextToLabel, normalizePoints } from './core/normalize.js';
@@ -101,7 +102,7 @@ const allowedOrigins = parseAllowedOrigins(process.env.ALLOWED_ORIGINS);
 const trashDays = parseTrashDays(process.env.DAIGRAM_TRASH_DAYS);
 const isTrusted = (headers: IncomingHttpHeaders): boolean => isTrustedRequest(headers, HOST, allowedOrigins);
 
-const wss = new WebSocketServer({ server, verifyClient: ({ req }: { req: IncomingMessage }) => isTrusted(req.headers) });
+const wss = new WebSocketServer({ server, verifyClient: ({ req }: { req: IncomingMessage }) => isTrusted(req.headers), maxPayload: 4 * 1024 * 1024 });
 
 // Case-insensitive like Express's own routing, or /API/... would skip the check.
 const API_PATH = /^\/(?:c\/[^/?#]+\/)?(?:api|mcp)(?:[/?#]|$)/i;
@@ -184,8 +185,8 @@ const clientsOf = (canvas: Canvas): Set<WebSocket> => {
 };
 // Each with how much may wait for it unread: the scene it was first sent, which is still on its way, and the backlog limit.
 const viewers = new WeakMap<WebSocket, number>();
-// What a viewer has not read is held in memory, and anyone may be a viewer: past this it is cut off, and its page reconnects.
-const VIEWER_BACKLOG_BYTES = 16 * 1024 * 1024;
+// What a tab has not read is held in memory: past this a viewer, or a tab owed news of who is here, is cut off and reconnects.
+const UNREAD_BACKLOG_BYTES = 16 * 1024 * 1024;
 // The tabs that can be asked for something: a read-only one can answer neither an export nor a viewport request.
 const editorsOf = (canvas: Canvas): WebSocket[] => [...clientsOf(canvas)].filter(client => !viewers.has(client));
 
@@ -196,6 +197,7 @@ interface TabSelection {
   updatedAt: number;
 }
 const clientSelections = new Map<WebSocket, TabSelection>();
+const presence = new Presence();
 
 function getActiveSelection(canvas: Canvas): string[] {
   let latestTab: TabSelection | null = null;
@@ -336,8 +338,11 @@ wss.on('connection', (ws: WebSocket, request: IncomingMessage) => {
     ...(Object.keys(filesObj).length > 0 ? { files: filesObj } : {})
   };
   const initial = JSON.stringify(initialMessage);
-  if (viewer) viewers.set(ws, VIEWER_BACKLOG_BYTES + Buffer.byteLength(initial));
+  const backlog = UNREAD_BACKLOG_BYTES + Buffer.byteLength(initial);
+  if (viewer) viewers.set(ws, backlog);
   ws.send(initial);
+  // A viewer is neither shown to others nor told of them.
+  if (!viewer) presence.connect(ws, canvas.id, displayName(request.headers), backlog);
 
   // Send sync status to new client
   const syncMessage: SyncStatusMessage = {
@@ -356,6 +361,9 @@ wss.on('connection', (ws: WebSocket, request: IncomingMessage) => {
           selectedElementIds: msg.selectedElementIds.filter((id: unknown) => typeof id === 'string'),
           updatedAt: Date.now()
         });
+        presence.select(ws, msg.selectedElementIds);
+      } else if (msg && msg.type === 'presence') {
+        presence.update(ws, msg);
       }
     } catch {
       // Ignore malformed client frames
@@ -365,6 +373,7 @@ wss.on('connection', (ws: WebSocket, request: IncomingMessage) => {
   ws.on('close', () => {
     clients.delete(ws);
     clientSelections.delete(ws);
+    presence.disconnect(ws);
     logger.info('WebSocket connection closed');
   });
 
@@ -372,6 +381,7 @@ wss.on('connection', (ws: WebSocket, request: IncomingMessage) => {
     logger.error('WebSocket error:', error);
     clients.delete(ws);
     clientSelections.delete(ws);
+    presence.disconnect(ws);
   });
 });
 

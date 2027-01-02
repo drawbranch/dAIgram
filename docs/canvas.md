@@ -18,6 +18,8 @@ Agents work one frame at a time: `frame list`, `describe`, `add`, `apply`, `upda
 
 Several tabs, and agents, can work on one canvas at once. A tab saves only what it changed and takes in everyone else's changes around its unsaved ones. Two changes to one element are settled by the element's version (the other properties are not merged), and an edit beats a deletion. Clearing the canvas, restoring a snapshot and replacing it by import (or `batch` with `replace`) discard what tabs had not saved yet; replacing it through `/api/elements/sync` with `{elements}` keeps their unsaved edits.
 
+Tabs on the same canvas see each other's pointer, selection and name, and a click on someone's avatar goes to where their pointer is. None of it is saved. A hidden tab is not shown, and a read-only one neither sees the others nor is seen. Everyone is `Guest` unless a proxy names them with the `X-Daigram-Display-Name` header (see [setup](setup.md#names)).
+
 ## Snapping
 
 Shapes you move, draw or resize line up with the others (**Snap to objects** in Settings, or Alt/Option+S; hold Ctrl or Cmd to do the opposite for one drag). **Snap to grid** (Ctrl or Cmd+') is the alternative. The choice is remembered in the browser.
