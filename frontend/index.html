@@ -413,7 +413,7 @@
         }
 
         .comment-message.agent { background: var(--ui-card, #f1f3f5); align-self: flex-start; }
-        .comment-author { font-size: 11px; font-weight: 600; opacity: 0.65; }
+        .comment-author { font-size: 11px; font-weight: 600; opacity: 0.65; overflow-wrap: anywhere; }
 
         .comment-composer { display: flex; gap: 6px; align-items: flex-end; }
 
@@ -552,7 +552,8 @@
         .comment-item:active { filter: brightness(0.94); }
         .comment-item.resolved { opacity: 0.6; }
         .comment-item-number { flex: none; font-weight: 700; }
-        .comment-item-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .comment-item-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .comment-item-author { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 600; opacity: 0.65; }
 
         .comment-notice {
             position: absolute;

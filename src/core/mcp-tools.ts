@@ -768,7 +768,7 @@ const allTools: Tool[] = [
   },
   {
     name: 'list_comments',
-    description: 'List the comments the user left on the canvas, each with its thread and the element it is on. Use status "open" to find what still needs doing.',
+    description: 'List the comments the user left on the canvas, each with its thread and the element it is on. Each message says from (user or agent) and, where the canvas knows, its author: who wrote it, or whose agent. Use status "open" to find what still needs doing.',
     inputSchema: {
       type: 'object',
       properties: {

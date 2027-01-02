@@ -326,6 +326,8 @@ export interface CommentMessage {
   from: 'user' | 'agent';
   text: string;
   at: string;
+  /** Who wrote it, or whose agent, where a host named them. */
+  author?: string;
 }
 
 export interface CanvasComment {

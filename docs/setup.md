@@ -292,7 +292,7 @@ The header only restricts; a request without it has full access. So the proxy mu
 
 ### Names
 
-A proxy that knows who is connecting can set `X-Daigram-Display-Name` (percent-encoded, cut at 40 characters) on the WebSocket upgrade; the others on that canvas see it beside the pointer. The server believes it, so the proxy must replace or remove whatever the client sent.
+A proxy that knows who is connecting can set `X-Daigram-Display-Name` (percent-encoded, cut at 40 characters) on the WebSocket upgrade and on API and MCP requests. The others on that canvas see it beside the pointer, and it is kept on the comment messages sent with it; no name in a request body is read. The server believes the header, so the proxy must replace or remove whatever the client sent, on every request.
 
 ## Remote canvas and HTTP-only MCP clients
 

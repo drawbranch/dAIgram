@@ -1,11 +1,12 @@
 import type { IncomingHttpHeaders } from 'http';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
 
 // Who else has a canvas open, and where their pointer and selection are. Held in memory only: never part of the scene.
 
-// A host in front of the canvas may name each person on the WebSocket upgrade, percent-encoded. It is shown to the
-// others and trusted no further, so a host that knows who someone is must replace whatever the client sent.
+// A host in front of the canvas may name each person on a request or WebSocket upgrade, percent-encoded. It is shown
+// to the others and kept on their comments, so a host that knows who someone is must replace whatever the client sent.
 export const DISPLAY_NAME_HEADER = 'x-daigram-display-name';
 const MAX_NAME = 40;
 // One tab's changes reach the others this often at most, whatever it sends; the latest of each is what goes.
@@ -15,12 +16,19 @@ const MAX_ID = 100;
 // A tab this far behind misses pointer moves, which the next one replaces.
 const BACKLOG_BYTES = 1024 * 1024;
 
-export function displayName(headers: IncomingHttpHeaders): string {
+export function givenName(headers: IncomingHttpHeaders): string | undefined {
   const raw = headers[DISPLAY_NAME_HEADER];
   let name = typeof raw === 'string' ? raw : '';
   try { name = decodeURIComponent(name); } catch { /* not encoded: taken as it is */ }
-  return [...name.replace(/[\p{Cc}\p{Cf}]/gu, '').trim()].slice(0, MAX_NAME).join('') || 'Guest';
+  return [...name.replace(/[\p{Cc}\p{Cf}]/gu, '').trim()].slice(0, MAX_NAME).join('') || undefined;
 }
+
+export const displayName = (headers: IncomingHttpHeaders): string => givenName(headers) ?? 'Guest';
+
+// The MCP and AI routes reach the canvas through its own HTTP address, and what they write there is still that person's.
+const acting = new AsyncLocalStorage<string | undefined>();
+export const actingAs = <T>(name: string | undefined, run: () => T): T => acting.run(name, run);
+export const actingName = (): string | undefined => acting.getStore();
 
 interface Pointer { x: number; y: number; tool: 'pointer' | 'laser' }
 type Field = 'pointer' | 'button' | 'selected';

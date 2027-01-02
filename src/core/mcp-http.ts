@@ -4,6 +4,7 @@ import type { Request, Response } from 'express';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import logger from '../utils/logger.js';
 import { withCanvas } from './canvas-client.js';
+import { actingAs, givenName } from './presence.js';
 import { excalidrawMcpServerFactory } from './mcp-server.js';
 
 // The canvas lookup in server.ts has already chosen req.canvas, so /mcp and /c/<id>/mcp differ only by that.
@@ -23,7 +24,7 @@ export function createMcpRouter(): Router {
     headers.delete('content-length');
     const request = new Request(`http://${req.headers.host}${req.originalUrl}`, { method: req.method, headers });
     try {
-      const response = await withCanvas(req.canvas.id, () => handler.fetch(request, hasBody ? { parsedBody: req.body } : undefined));
+      const response = await actingAs(givenName(req.headers), () => withCanvas(req.canvas.id, () => handler.fetch(request, hasBody ? { parsedBody: req.body } : undefined)));
       res.status(response.status);
       response.headers.forEach((value, name) => res.setHeader(name, value));
       if (!response.body) return void res.end();

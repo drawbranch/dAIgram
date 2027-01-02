@@ -30,6 +30,8 @@ Ctrl+right-click (Cmd+right-click on a Mac) the canvas to leave a comment on tha
 
 The agent works through `daigram comment list --open`, which gives each thread with the element it is on, then `comment resolve <id>... --note "<what changed>"`. It can also `add` a question and `reply`. Resolving several at once is one call.
 
+Where a proxy [names people](setup.md#names), each message keeps its writer's name: you see **You** on your own and the name on others', an agent's reads as that person's agent, and the CLI and MCP tools give it as `author`. A message from before then reads **Someone**.
+
 Comments sit beside the scene: not in exports, snapshots or undo, and Clear Canvas leaves them. They persist with `DAIGRAM_DATA_DIR`. REST is `/api/comments`, and the [MCP tools](cli.md#mcp-tools) do the same as the CLI (except `delete`, which stays in the UI and CLI); touch devices cannot add one from the canvas.
 
 In the header a dot shows the connection and the save icon is **Save now**, its tooltip telling when it last saved; an orange mark means changes not yet saved, and a failed save or a lost connection is also written out.

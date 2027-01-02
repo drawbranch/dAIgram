@@ -2,6 +2,14 @@ export interface CommentMessage {
   from: 'user' | 'agent'
   text: string
   at: string
+  author?: string
+}
+
+// `you` is the name a host gave this viewer. With one, a message without a name is not known to be theirs.
+export function authorLabel({ from, author }: CommentMessage, you?: string): string {
+  const own = author !== undefined && author === you
+  if (from === 'agent') return author === undefined ? 'Agent' : own ? 'Your agent' : `${author}’s agent`
+  return own ? 'You' : author ?? (you === undefined ? 'You' : 'Someone')
 }
 
 export interface CanvasComment {

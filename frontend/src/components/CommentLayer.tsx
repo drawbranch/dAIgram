@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { placeBubble, pinPoint } from '../utils/comments'
+import { placeBubble, pinPoint, authorLabel } from '../utils/comments'
 import type { CanvasComment, Point, Rect } from '../utils/comments'
 
 export interface CommentDraft {
@@ -9,6 +9,7 @@ export interface CommentDraft {
 
 interface Props {
   comments: CanvasComment[]
+  you?: string
   anchors: Map<string, Point & { width: number; height: number }>
   toScreen: (point: Point) => Point
   openId: string | null
@@ -96,6 +97,12 @@ function numberComments(comments: CanvasComment[]): { numbered: CanvasComment[];
   return { numbered, number: (id) => numbers.get(id)! }
 }
 
+// Only where there are names to tell apart: one person on their own canvas needs none.
+function startedBy(comment: CanvasComment, you?: string): string | undefined {
+  const first = comment.messages[0]
+  return first && (first.author !== undefined || you !== undefined) ? authorLabel(first, you) : undefined
+}
+
 export function CommentLayer(props: Props): JSX.Element {
   const { comments, anchors, toScreen, openId, draft, showResolved } = props
   const layer = useRef<HTMLDivElement>(null)
@@ -135,6 +142,7 @@ export function CommentLayer(props: Props): JSX.Element {
             className={`comment-pin ${c.status} ${c.id === openId ? 'selected' : ''}`}
             style={{ left: at.x, top: at.y }}
             aria-label={`Comment ${number(c.id)}${c.status === 'resolved' ? ' (resolved)' : ''}`}
+            title={startedBy(c, props.you)}
             onClick={() => props.onOpen(c.id === openId ? null : c.id)}
           >
             {c.status === 'resolved' ? '✓' : number(c.id)}
@@ -165,7 +173,7 @@ export function CommentLayer(props: Props): JSX.Element {
           <div className="comment-thread" ref={thread}>
             {open.messages.map((m, i) => (
               <div key={i} className={`comment-message ${m.from}`}>
-                <span className="comment-author">{m.from === 'agent' ? 'Agent' : 'You'}</span>
+                <span className="comment-author">{authorLabel(m, props.you)}</span>
                 <span className="comment-text">{m.text}</span>
               </div>
             ))}
@@ -184,7 +192,7 @@ export function CommentLayer(props: Props): JSX.Element {
   )
 }
 
-type PanelProps = Pick<Props, 'comments' | 'showResolved' | 'onOpen' | 'onAskAi'> & {
+type PanelProps = Pick<Props, 'comments' | 'you' | 'showResolved' | 'onOpen' | 'onAskAi'> & {
   onShowResolved: (show: boolean) => void
   onCopyPrompt: () => void
   rightClickComments: boolean
@@ -213,7 +221,10 @@ export function CommentPanel(props: PanelProps): JSX.Element {
           <li key={c.id}>
             <button className={`comment-item ${c.status}`} onClick={() => props.onOpen(c.id)}>
               <span className="comment-item-number">{c.status === 'resolved' ? '✓' : number(c.id)}</span>
-              <span className="comment-item-text">{c.messages[0]?.text}</span>
+              <span className="comment-item-text">
+                {startedBy(c, props.you) && <span className="comment-item-author">{startedBy(c, props.you)}</span>}
+                {c.messages[0]?.text}
+              </span>
             </button>
           </li>
         ))}

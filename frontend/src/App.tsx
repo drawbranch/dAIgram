@@ -348,6 +348,8 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
 
   const [comments, setComments] = useState<CanvasComment[]>([])
   // For what reads them after a wait, during which more may have come.
+  // The name a host gave whoever is looking, which tells their comments from the others'.
+  const [commentName, setCommentName] = useState<string | undefined>(undefined)
   const commentsRef = useRef(comments)
   commentsRef.current = comments
   const [openCommentId, setOpenCommentId] = useState<string | null>(null)
@@ -766,6 +768,7 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
       const data = await response.json()
       if (response.ok && Array.isArray(data.comments)) {
         setComments(data.comments as CanvasComment[])
+        setCommentName(typeof data.you === 'string' ? data.you : undefined)
       }
     } catch (error) {
       console.warn('Failed to load comments:', error)
@@ -2497,6 +2500,7 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
         )}
         {!readOnly && <CommentLayer
           comments={comments}
+          you={commentName}
           anchors={comments.length > 0 ? new Map(excalidrawAPI?.getSceneElements().map((e) => [e.id, { x: e.x, y: e.y, width: e.width, height: e.height }]) ?? []) : NO_ANCHORS}
           toScreen={sceneToLayer}
           openId={openCommentId}
@@ -2517,6 +2521,7 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
         {!readOnly && commentsPanelOpen && (
           <CommentPanel
             comments={comments}
+            you={commentName}
             showResolved={showResolvedComments}
             onShowResolved={setShowResolvedComments}
             onOpen={focusComment}

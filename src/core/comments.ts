@@ -1,8 +1,9 @@
 import { Router, Request, Response } from 'express';
 import logger from '../utils/logger.js';
 import { generateId } from '../types.js';
+import { givenName } from './presence.js';
 import type { Canvas } from './canvas.js';
-import type { CanvasComment, WebSocketMessage } from '../types.js';
+import type { CanvasComment, CommentMessage, WebSocketMessage } from '../types.js';
 import { commitCanvasMutation } from './canvas-persistence.js';
 
 // The whole checkpoint is rewritten on every canvas change, so the worst case stays near 20 MB.
@@ -23,7 +24,7 @@ const text = (value: unknown): string => {
   return value;
 };
 
-const author = (value: unknown, fallback: 'user' | 'agent'): 'user' | 'agent' => {
+const sender = (value: unknown, fallback: 'user' | 'agent'): 'user' | 'agent' => {
   if (value === undefined) return fallback;
   if (value !== 'user' && value !== 'agent') throw new HttpError(400, 'from must be "user" or "agent"');
   return value;
@@ -34,6 +35,12 @@ const coordinate = (value: unknown, name: string): number => {
     throw new HttpError(400, `${name} must be a number within ±${MAX_COORDINATE}`);
   }
   return value;
+};
+
+// The name comes from the request's header alone: one in the body would let any caller sign as anyone.
+const newMessage = (req: Request, fallback: 'user' | 'agent', value: unknown): CommentMessage => {
+  const author = givenName(req.headers);
+  return { from: sender(req.body.from, fallback), text: text(value), at: new Date().toISOString(), ...(author ? { author } : {}) };
 };
 
 const find = (canvas: Canvas, id: string): CanvasComment => {
@@ -70,14 +77,15 @@ export function createCommentRouter(broadcast: (canvas: Canvas, message: WebSock
         throw new HttpError(400, 'status must be "open" or "resolved"');
       }
       const list = Array.from(canvas.comments.values()).filter(c => status === undefined || c.status === status);
-      return { comments: list, count: list.length };
+      const you = givenName(req.headers);
+      return { comments: list, count: list.length, ...(you ? { you } : {}) };
     });
   });
 
   router.post('/', (req: Request, res: Response) => {
     respond(req, res, (canvas) => {
       const body = req.body;
-      const message = { from: author(body.from, 'user'), text: text(body.text), at: new Date().toISOString() };
+      const message = newMessage(req, 'user', body.text);
       if (canvas.comments.size >= MAX_COMMENTS) throw new HttpError(409, `Comments are limited to ${MAX_COMMENTS}; delete some first`);
 
       if (body.anchorElementId !== undefined && typeof body.anchorElementId !== 'string') throw new HttpError(400, 'anchorElementId must be a string');
@@ -117,7 +125,7 @@ export function createCommentRouter(broadcast: (canvas: Canvas, message: WebSock
     respond(req, res, (canvas) => {
       const comment = find(canvas, req.params.id!);
       if (comment.messages.length >= MAX_MESSAGES) throw new HttpError(409, `A comment is limited to ${MAX_MESSAGES} messages`);
-      const message = { from: author(req.body.from, 'user'), text: text(req.body.text), at: new Date().toISOString() };
+      const message = newMessage(req, 'user', req.body.text);
       return { comment: change(canvas, comment, draft => draft.messages.push(message)) };
     });
   });
@@ -126,7 +134,7 @@ export function createCommentRouter(broadcast: (canvas: Canvas, message: WebSock
     respond(req, res, (canvas) => {
       const comment = find(canvas, req.params.id!);
       const note = req.body.note;
-      const message = note === undefined ? null : { from: author(req.body.from, 'agent'), text: text(note), at: new Date().toISOString() };
+      const message = note === undefined ? null : newMessage(req, 'agent', note);
       return {
         comment: change(canvas, comment, draft => {
           draft.status = 'resolved';
