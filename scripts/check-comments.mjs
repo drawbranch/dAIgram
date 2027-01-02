@@ -206,10 +206,45 @@ await check('a comment holds at most 50 messages and the canvas 200 comments', a
 });
 await server.stop();
 
+// The MCP route reaches the canvas over its own address, which has to be told where that is.
+const signedPort = await freePort();
+const signed = await startServer({ EXPRESS_SERVER_URL: `http://127.0.0.1:${signedPort}`, EXPRESS_NO_AUTOSTART: '1' }, signedPort);
+const as = (name) => ({ 'x-daigram-display-name': encodeURIComponent(name) });
+
+await check('a message keeps the name of the header it came with, never one from the body', async () => {
+  const { body } = await signed.call('/api/comments', 'POST', { text: 'mine', x: 1, y: 1, author: 'mallory' }, as('Zoë'));
+  const id = body.comment.id;
+  assert.equal(body.comment.messages[0].author, 'Zoë');
+  await signed.call(`/api/comments/${id}/messages`, 'POST', { text: 'anonymous', author: 'mallory' });
+  await signed.call(`/api/comments/${id}/resolve`, 'POST', { note: 'done', author: 'mallory' }, as('bob'));
+  const listed = await signed.call('/api/comments', 'GET', undefined, as('bob'));
+  assert.equal(listed.body.you, 'bob');
+  assert.deepEqual(listed.body.comments.find(c => c.id === id).messages.map(m => [m.from, m.author]), [['user', 'Zoë'], ['user', undefined], ['agent', 'bob']]);
+  assert.equal('you' in (await signed.call('/api/comments')).body, false);
+});
+
+await check('what an MCP tool writes is signed with the name of its request', async () => {
+  const rpc = async (name, args, headers) => {
+    const res = await fetch(`${signed.base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+    const raw = await res.text();
+    return JSON.parse(JSON.parse(/^data: (.*)$/m.exec(raw)?.[1] ?? raw).result.content[0].text);
+  };
+  const asked = (await signed.call('/api/comments', 'POST', { text: 'please', x: 2, y: 2 }, as('alice'))).body.comment;
+  const added = await rpc('add_comment', { text: 'a question', x: 3, y: 3 }, as('bob'));
+  assert.deepEqual([added.messages[0].from, added.messages[0].author], ['agent', 'bob']);
+  await rpc('reply_to_comment', { id: asked.id, text: 'on it' }, as('bob'));
+  await rpc('resolve_comments', { ids: [asked.id], note: 'done' }, as('bob'));
+  const seen = (await rpc('list_comments', {}, as('bob'))).find(c => c.id === asked.id);
+  assert.deepEqual(seen.messages.map(m => [m.text, m.author]), [['please', 'alice'], ['on it', 'bob'], ['done', 'bob']]);
+  assert.equal((await rpc('add_comment', { text: 'nobody', x: 4, y: 4 }, {})).messages[0].author, undefined);
+});
+
+await signed.stop();
+
 const dataDir = mkdtempSync(join(tmpdir(), 'comments-'));
 const first = await startServer({ DAIGRAM_DATA_DIR: dataDir });
 const anchored = (await first.call('/api/elements', 'POST', { type: 'ellipse', x: 10, y: 20, width: 50, height: 50 })).body.element;
-const saved = (await first.call('/api/comments', 'POST', { text: 'keep me', x: 30, y: 40, anchorElementId: anchored.id })).body.comment;
+const saved = (await first.call('/api/comments', 'POST', { text: 'keep me', x: 30, y: 40, anchorElementId: anchored.id }, { 'x-daigram-display-name': 'alice' })).body.comment;
 await first.call(`/api/comments/${saved.id}/resolve`, 'POST', { note: 'noted' });
 await first.call('/api/comments', 'POST', { text: 'the last write is a create', x: 1, y: 1 });
 const written = (await first.call('/api/comments')).body.comments;
@@ -243,7 +278,7 @@ await check('a checkpoint written before comments existed still loads', async ()
   }
 });
 
-for (const [name, bad] of [['a malformed comment', [{ id: 'broken' }]], ['a null comments field', null]]) await check(`${name} in a checkpoint stops startup instead of loading half a canvas`, async () => {
+for (const [name, bad] of [['a malformed comment', [{ id: 'broken' }]], ['an author that is not a name', [{ id: 'c', x: 0, y: 0, status: 'open', createdAt: 'a', updatedAt: 'a', messages: [{ from: 'user', text: 't', at: 'a', author: 5 }] }]], ['a null comments field', null]]) await check(`${name} in a checkpoint stops startup instead of loading half a canvas`, async () => {
   const directory = checkpoint(bad);
   const child = spawn(process.execPath, ['dist/server.js'], {
     env: { PATH: process.env.PATH, HOST: '127.0.0.1', PORT: String(await freePort()), LOG_LEVEL: 'error', DAIGRAM_DATA_DIR: directory }, stdio: 'ignore',

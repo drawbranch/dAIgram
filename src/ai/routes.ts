@@ -13,6 +13,7 @@ import type { CanvasReach } from './canvas-reach.js';
 import type { CanvasSummary } from '../core/canvas-registry.js';
 import { frameScope } from '../core/frame-ops.js';
 import { withCanvas } from '../core/canvas-client.js';
+import { actingAs, givenName } from '../core/presence.js';
 import logger from '../utils/logger.js';
 import { systemPrompt } from './system.js';
 import { parseFile } from './attachment.js';
@@ -189,7 +190,7 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
     const running = active.get(req.canvas.id);
     if (running) { res.status(409).json({ error: 'A run is already in progress', runId: running.id }); return; }
     try {
-      const run = start(req.canvas.id, message, frame, turns, attached, document, chosen.own, host, reach);
+      const run = actingAs(givenName(req.headers), () => start(req.canvas.id, message, frame, turns, attached, document, chosen.own, host, reach));
       // With an address for ratings, the page offers thumbs on the run and posts them there itself.
       res.status(202).json({ runId: run.id, key: run.key, ratingUrl: process.env.DAIGRAM_AI_RATING_URL || undefined });
     } catch (error) {

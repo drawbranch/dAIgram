@@ -840,9 +840,10 @@ function validateCommentArray(value: unknown, label: string): CanvasComment[] {
     seen.add(comment.id);
     for (const message of comment.messages) {
       if (!isRecord(message)) throw new Error(`Canvas comment ${comment.id} has an invalid message`);
-      assertExactKeys(message, ['from', 'text', 'at'], 'Canvas comment message');
+      assertExactKeys(message, ['from', 'text', 'at', ...('author' in message ? ['author'] : [])], 'Canvas comment message');
       if ((message.from !== 'user' && message.from !== 'agent') ||
-          typeof message.text !== 'string' || typeof message.at !== 'string') {
+          typeof message.text !== 'string' || typeof message.at !== 'string' ||
+          ('author' in message && typeof message.author !== 'string')) {
         throw new Error(`Canvas comment ${comment.id} has an invalid message`);
       }
     }

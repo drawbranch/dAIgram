@@ -1,4 +1,5 @@
 import net from 'node:net';
+import { DISPLAY_NAME_HEADER, actingName } from './presence.js';
 
 // Optional extra headers for canvas API requests (DAIGRAM_HEADERS). Generic: the engine does not know what they are for.
 
@@ -63,6 +64,12 @@ export function assertExtraHeadersUsable(serverUrl: string, env: NodeJS.ProcessE
 // Not for the /health probe: that runs before the service is verified.
 export async function canvasFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const extra = assertExtraHeadersUsable(url);
+  const name = actingName();
+  if (name !== undefined) {
+    const named = new Headers(init.headers);
+    named.set(DISPLAY_NAME_HEADER, encodeURIComponent(name));
+    init = { ...init, headers: named };
+  }
   if (Object.keys(extra).length === 0) return fetch(url, init);
 
   const headers = new Headers(init.headers);

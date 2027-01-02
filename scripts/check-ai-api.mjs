@@ -607,6 +607,17 @@ await check('an added message needs the run\'s key, text, a known run and its ow
   await post(on.base, `/api/ai/runs/${runId}/stop`, {});
   assert.ok(!JSON.stringify(await events(on.base, runId)).includes(key), 'the key is in no event');
 });
+await check('what a run writes is signed with the name of whoever started it', async () => {
+  const notes = await mockModel('openai', (n) => n === 1 ? { tool: { name: 'add_comment', input: { text: 'which one?', x: 1, y: 1 } } } : { text: 'asked' });
+  const server = await startServer({ AI_PROVIDER: 'openai-compatible', AI_BASE_URL: notes.url, AI_MODEL: 'test-model', AI_API_KEY: KEY });
+  try {
+    const started = await (await post(server.base, '/api/ai/runs', { message: 'ask me' }, { 'x-daigram-display-name': 'alice' })).json();
+    await events(server.base, started.runId);
+    const { comments } = await (await fetch(`${server.base}/api/comments`)).json();
+    assert.deepEqual(comments.map(c => [c.messages[0].from, c.messages[0].author]), [['agent', 'alice']]);
+  } finally { server.stop(); notes.close(); }
+});
+
 mock.close(); own.close();
 on.stop();
 if (failures.length) { process.stdout.write(`\n${failures.length} failed\n`); process.exit(1); }
