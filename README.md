@@ -24,7 +24,7 @@ Ask your agent to draw a diagram. Move a box, pin a question, or draw something 
 
 **[Get started with your coding agent](#quickstart-your-coding-agent)** or **[with the built-in chat](#quickstart-the-built-in-chat)**.
 
-It runs on your machine, draws on a live [Excalidraw](https://excalidraw.com) canvas and needs no account.
+**Local-first and open source.** It runs on your machine, draws on a live [Excalidraw](https://excalidraw.com) canvas and needs no account or hosted service. You choose the coding agent or model, and what it reads from the canvas goes to that model's provider.
 
 ## Why daigram
 
