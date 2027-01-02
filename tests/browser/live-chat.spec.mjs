@@ -22,7 +22,7 @@ async function person(browser, path, name, options = {}) {
 }
 
 const chatButton = (page) => page.getByRole('button', { name: /^Chat/ });
-const people = (page) => page.getByRole('tab', { name: /^People/ });
+const people = (page) => page.getByRole('tab', { name: /^Lobby/ });
 const composer = (page) => page.getByLabel('Message to the others');
 const said = (page) => page.locator('.chat-message');
 
@@ -44,6 +44,12 @@ test('people on a canvas talk to each other, with unread counted and a late join
   await chatButton(ann.page).click();
   await people(ann.page).click();
   await expect(ann.page.locator('.chat-here')).toHaveText('Here now: Ben');
+  // Plain words under a host's drawn buttons too: no box and no shadow, the open one underlined.
+  await expect(ann.page.getByRole('tab')).toHaveText(['Agent', 'Lobby']);
+  await ann.page.addStyleTag({ content: '.app { --ui-line-width: 2px; --ui-line: red; --ui-button-shadow: 2px 3px 0 red }' });
+  for (const plain of [people(ann.page), ann.page.getByRole('button', { name: 'Close chat' })]) await expect(plain).toHaveCSS('box-shadow', 'none');
+  await expect(ann.page.getByRole('tab', { name: 'Agent' })).toHaveCSS('border-top-width', '0px');
+  await expect(people(ann.page)).toHaveCSS('border-bottom-width', '2px');
   await composer(ann.page).fill('<img src=x onerror="window.pwned=1"> https://example.com');
   await composer(ann.page).press('Shift+Enter');
   await composer(ann.page).pressSequentially('second line');
@@ -60,7 +66,7 @@ test('people on a canvas talk to each other, with unread counted and a late join
   await expect(chatButton(ben.page).locator('.chat-unread')).toHaveCount(0);
   expect(await ben.page.evaluate(() => window.pwned)).toBeUndefined();
 
-  await ben.page.getByRole('tab', { name: 'AI' }).click();
+  await ben.page.getByRole('tab', { name: 'Agent' }).click();
   await composer(ann.page).fill('still there?');
   await ann.page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(people(ben.page).locator('.chat-unread')).toHaveText('1');
@@ -117,7 +123,7 @@ test('a refused message comes back to the box', async ({ browser, request }) => 
   await ann.context.close();
 });
 
-test('switching to People leaves the AI chat as it was', async ({ browser, request }) => {
+test('switching to Lobby leaves the AI chat as it was', async ({ browser, request }) => {
   const id = await canvas(request, 'Kept');
   const ann = await person(browser, `/c/${id}`, 'Ann');
   const items = Array.from({ length: 60 }, (_, i) => ({ id: i + 1, kind: 'note', text: `note ${i + 1}` }));
@@ -130,7 +136,7 @@ test('switching to People leaves the AI chat as it was', async ({ browser, reque
   await expect.poll(() => log.evaluate((el) => el.scrollTop)).toBe(100);
   await people(ann.page).click();
   await expect(log).toBeHidden();
-  await ann.page.getByRole('tab', { name: 'AI' }).click();
+  await ann.page.getByRole('tab', { name: 'Agent' }).click();
   await expect(ann.page.getByRole('textbox', { name: 'Model' })).toHaveValue('half typed');
   expect(await log.evaluate((el) => el.scrollTop)).toBe(100);
   await ann.context.close();
@@ -173,7 +179,7 @@ test('a message lost with its connection comes back, and what was read stays rea
   await page.reload();
   await expect(page.getByRole('img', { name: 'Connected' })).toBeVisible();
   await chatButton(page).click();
-  await expect(page.getByRole('tab', { name: 'AI' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Agent' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.chat-unread')).toHaveCount(0);
   await context.close();
   await ben.context.close();

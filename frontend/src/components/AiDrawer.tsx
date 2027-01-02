@@ -383,7 +383,7 @@ export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, frameSelected,
   const showConnect = connecting || (status !== null && !ready)
 
   return (
-    <aside className="ai-drawer" aria-label={withPeople ? 'People chat' : 'AI chat'} hidden={!open}
+    <aside className="ai-drawer" aria-label={withPeople ? 'Lobby chat' : 'AI chat'} hidden={!open}
       // Text that carries a picture of itself, such as spreadsheet cells, is pasted as text.
       // A file copied in a file manager may bring its own name as the text.
       onPaste={(event) => { const text = event.clipboardData.getData('text/plain'); if (!withPeople && (!text || text === event.clipboardData.files[0]?.name)) take(event, event.clipboardData.files) }}
@@ -392,9 +392,9 @@ export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, frameSelected,
       <div className="ai-head">
         {people ? (
           <span className="chat-tabs" role="tablist" aria-label="Chat with">
-            <button className="btn-secondary" role="tab" aria-selected={!withPeople} onClick={() => people.onShow(false)}>AI</button>
-            <button className="btn-secondary" role="tab" aria-selected={withPeople} onClick={() => people.onShow(true)}>
-              People{people.unread > 0 && <span className="chat-unread" aria-label={`${people.unread} unread`}>{people.unread}</span>}
+            <button className="chat-tab" role="tab" aria-selected={!withPeople} onClick={() => people.onShow(false)}>Agent</button>
+            <button className="chat-tab" role="tab" aria-selected={withPeople} onClick={() => people.onShow(true)}>
+              Lobby{people.unread > 0 && <span className="chat-unread" aria-label={`${people.unread} unread`}>{people.unread}</span>}
             </button>
           </span>
         ) : <strong>AI chat</strong>}
@@ -403,7 +403,7 @@ export function AiDrawer({ onRunEnd, canvasId, open, activeFrame, frameSelected,
         <button className="btn-secondary" onClick={() => setConnecting((on) => !on)} aria-pressed={connecting} disabled={status !== null && !ready} title="Change who answers, or connect your own agent">Connect</button>
         <button className="btn-secondary" onClick={() => { setItems([]); unattach(); turn.current += 1; setRated(null) }} disabled={running || items.length === 0}>New chat</button>
         </>)}
-        <button className="btn-secondary" onClick={onClose} aria-label={withPeople ? 'Close chat' : 'Close AI chat'}>×</button>
+        <button className="chat-close" onClick={onClose} aria-label={withPeople ? 'Close chat' : 'Close AI chat'}>×</button>
       </div>
 
       {withPeople && people.panel}
