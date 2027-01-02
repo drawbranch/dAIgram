@@ -353,8 +353,6 @@ function App({ canvasId, readOnly, host, themeChoice, locked: userLocked, onLock
   // The name a host gave whoever is looking, which tells their comments from the others'.
   const [commentName, setCommentName] = useState<string | undefined>(undefined)
   // For what reads them after a wait, during which more may have come.
-  // The name a host gave whoever is looking, which tells their comments from the others'.
-  const [commentName, setCommentName] = useState<string | undefined>(undefined)
   const commentsRef = useRef(comments)
   commentsRef.current = comments
   const [openCommentId, setOpenCommentId] = useState<string | null>(null)
