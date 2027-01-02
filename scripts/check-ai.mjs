@@ -812,7 +812,7 @@ await check('a run held to a frame is shown that frame\'s own elements only', as
     return sentPictures('openai', mock.seen[1].body)[0];
   };
   const alone = await look(own, {});
-  const others = [...own, { id: 'loose', type: 'rectangle', x: 200, y: 100, width: 150, height: 150, backgroundColor: '#ff0000', fillStyle: 'solid' }, { id: 'theirs', type: 'rectangle', x: 1210, y: 10, width: 50, height: 50, frameId: 'fb' }];
+  const others = [...own, { id: 'loose', type: 'rectangle', x: 300, y: 100, width: 150, height: 150, backgroundColor: '#ff0000', fillStyle: 'solid' }, { id: 'theirs', type: 'rectangle', x: 1210, y: 10, width: 50, height: 50, frameId: 'fb' }];
   assert.equal(await look(others, { frame: 'Beta' }), alone);
   assert.equal(await look([...own, { id: 'gone', type: 'rectangle', x: 40, y: 150, width: 50, height: 50, frameId: 'fa', isDeleted: true }], {}), alone);
   assert.ok(pngSize(alone)[0] < 500);

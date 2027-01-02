@@ -43,6 +43,7 @@ import { routeArrowAround, spreadParallel } from './core/arrow-routing.js';
 import { bindingsOf, followEnds, followShape, reconcileBindings, relist, unlist } from './core/binding-integrity.js';
 import { joinTitles, rejoin, titleOf } from './core/table-ends.js';
 import { arrowEnds, estimatedTextSize } from './core/layout-check.js';
+import { adoptIntoFrames, framesToAdopt } from './core/frame-adopt.js';
 import { frameArrows } from './core/frame-members.js';
 import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
@@ -578,7 +579,7 @@ app.post('/api/elements', (req: Request, res: Response) => {
 
     const relisted = commitCanvasMutation(canvas, () => {
       canvas.elements.set(id, element);
-      return [...relistStored(canvas, [element]), ...frameStored(canvas, justMade([element]), [element])];
+      return [...relistStored(canvas, [element]), ...adoptStored(canvas, [element]), ...frameStored(canvas, justMade([element]), [element])];
     });
 
     // Broadcast to all connected clients
@@ -1029,6 +1030,14 @@ function frameStored(canvas: Canvas, changed: ReadonlyMap<string, string | null 
   return others;
 }
 
+// Call inside commitCanvasMutation, after the write and before frameStored. As frameStored, for what was just created.
+function adoptStored(canvas: Canvas, stored: readonly ServerElement[]): ServerElement[] {
+  const adopt = framesToAdopt(canvas.elements, new Set(stored.map(e => e.id)));
+  // What was just made is sent and answered as its first version.
+  for (const e of stored) { const frameId = adopt.get(e.id); if (frameId) { e.frameId = frameId; adopt.delete(e.id); } }
+  return adoptIntoFrames(canvas.elements, adopt);
+}
+
 const joinedTo = (arrow: ServerElement): string => JSON.stringify(arrowEnds(arrow));
 
 const justMade = (elements: readonly ServerElement[]): Map<string, undefined> => new Map(elements.map(e => [e.id, undefined]));
@@ -1196,7 +1205,7 @@ app.post('/api/elements/batch', (req: Request, res: Response) => {
     const relisted = commitCanvasMutation(canvas, () => {
       if (replace) { keepSafetyCopy(canvas); canvas.elements.clear(); }
       createdElements.forEach(el => canvas.elements.set(el.id, el));
-      return [...relistStored(canvas, createdElements), ...frameStored(canvas, justMade(createdElements), createdElements)];
+      return [...relistStored(canvas, createdElements), ...adoptStored(canvas, createdElements), ...frameStored(canvas, justMade(createdElements), createdElements)];
     });
 
     // Publish only after clear + replacement have reached one checkpoint.
@@ -1384,9 +1393,10 @@ app.post('/api/elements/from-mermaid', async (req: Request, res: Response) => {
     const fileList = Object.values(converted.files);
     const preparedFiles = prepareFileWrites(canvas, fileList);
 
-    commitCanvasMutation(canvas, () => {
+    const adopted = commitCanvasMutation(canvas, () => {
       preparedFiles.forEach(file => canvas.files.set(file.id, file));
       createdElements.forEach(el => canvas.elements.set(el.id, el));
+      return adoptStored(canvas, createdElements);
     });
 
     // Files first so image elements find their data when they arrive.
@@ -1396,6 +1406,7 @@ app.post('/api/elements/from-mermaid', async (req: Request, res: Response) => {
       elements: createdElements
     };
     broadcast(canvas, message);
+    for (const element of adopted) broadcast(canvas, { type: 'element_updated', element } as ElementUpdatedMessage);
 
     res.json({
       success: true,
@@ -1491,8 +1502,10 @@ app.post('/api/elements/sync', (req: Request, res: Response) => {
       const joinsBefore = new Map([...canvas.elements.values()].filter(e => e.type === 'arrow' || e.type === 'line').map(e => [e.id, joinedTo(e)]));
       canvas.elements.clear();
       next.forEach(element => canvas.elements.set(element.id, element));
-      // A replaced scene is stored as it is; only what a page added, put on another frame or joined elsewhere is looked at.
-      if (changes) {
+      // A script's replaced scene is like any newly drawn one. A page's changes are the editor's business: of those only an
+      // arrow put on another frame or joined elsewhere is looked at.
+      if (!changes) adoptStored(canvas, next);
+      else {
         const moved = new Map(touched
           .filter(id => canvas.elements.has(id) && framesBefore.get(id) !== (canvas.elements.get(id)!.frameId ?? null))
           .map(id => [id, framesBefore.get(id)]));

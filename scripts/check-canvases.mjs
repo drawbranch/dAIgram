@@ -172,7 +172,7 @@ await check('a canvas from before ids gets one and keeps its name, and a canvas.
   const listed = (await server.call('/api/canvases')).body.canvases.find(c => c.id === 'flink-notes');
   assert.match(listed.uid, /^[0-9a-f-]{36}$/);
   assert.equal(listed.name, name);
-  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(folder, 'canvas.json'), 'utf8'))).sort(), ['createdAt', 'name', 'uid'], 'kept for next time');
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(folder, 'canvas.json'), 'utf8'))).sort(), ['createdAt', 'framesHealed', 'name', 'uid'], 'kept for next time');
   assert.equal(JSON.parse(readFileSync(join(folder, 'canvas.json'), 'utf8')).uid, listed.uid);
 
   await server.stop();

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import logger from '../utils/logger.js';
 import { createCanvas } from './canvas.js';
+import { adoptIntoFrames, framesToAdopt } from './frame-adopt.js';
 import { MAIN_CANVAS_ID, isCanvasId } from './canvas-id.js';
 import type { Canvas } from './canvas.js';
 import { STATE_FILE_NAME, commitCanvasMutation, forgetDurableBlobs, loadDurableState } from './canvas-persistence.js';
@@ -52,6 +53,7 @@ interface CanvasMeta {
   createdAt: string;
   uid?: string;
   folder?: string;
+  framesHealed?: boolean;
 }
 
 const slugify = (name: string): string =>
@@ -282,10 +284,30 @@ export class CanvasRegistry {
     const canvas = createCanvas(id, name ?? meta?.name ?? (id === MAIN_CANVAS_ID ? 'Main' : id), dir, meta?.createdAt, meta?.uid);
     if (typeof meta?.folder === 'string') canvas.folder = meta.folder;
     // A canvas from before ids existed gets one now. A canvas.json that cannot be read is left alone: it is not ours to overwrite.
-    if (dir && !meta?.uid && (meta || !existsSync(join(dir, META_FILE)))) this.keepMeta(canvas);
+    const ours = !!dir && (!!meta || !existsSync(join(dir, META_FILE)));
+    if (ours && !meta?.uid) this.keepMeta(canvas);
     const status = loadDurableState(canvas);
+    if (meta?.framesHealed) canvas.framesHealed = true;
+    else if (ours) this.heal(canvas);
     this.canvases.set(id, canvas);
     return { canvas, status };
+  }
+
+  // For a canvas saved before shapes drawn over a frame joined it: arranging the frames would leave them behind.
+  private heal(canvas: Canvas): void {
+    // Whatever is wrong with what was saved, the canvas must still load.
+    try {
+      const adopt = framesToAdopt(canvas.elements);
+      if (adopt.size) {
+        commitCanvasMutation(canvas, () => adoptIntoFrames(canvas.elements, adopt));
+        logger.info(`Canvas "${canvas.id}": put ${adopt.size} element(s) on the frame they lie inside`);
+      }
+    } catch (error) {
+      logger.warn(`Could not put loose elements of canvas "${canvas.id}" on their frames: ${(error as Error).message}`);
+      return;
+    }
+    canvas.framesHealed = true;
+    this.keepMeta(canvas);
   }
 
   private summary(id: string): CanvasSummary {
@@ -311,18 +333,18 @@ export class CanvasRegistry {
     }
   }
 
-  // Saving an id for a canvas that already exists must not stop it from loading or being listed.
+  // Failing to save this for a canvas that already exists must not stop it from loading or being listed.
   private keepMeta(canvas: Canvas): void {
     try {
       this.writeMeta(canvas);
     } catch (error) {
-      logger.warn(`Could not save the id of canvas "${canvas.id}": ${(error as Error).message}`);
+      logger.warn(`Could not save ${META_FILE} of canvas "${canvas.id}": ${(error as Error).message}`);
     }
   }
 
   private writeMeta(canvas: Canvas): void {
     if (!canvas.dir) return;
-    const meta: CanvasMeta = { name: canvas.name, createdAt: canvas.createdAt, uid: canvas.uid, folder: canvas.folder };
+    const meta: CanvasMeta = { name: canvas.name, createdAt: canvas.createdAt, uid: canvas.uid, folder: canvas.folder, framesHealed: canvas.framesHealed };
     const temporary = join(canvas.dir, `.tmp-${randomUUID()}.json`);
     writeFileSync(temporary, JSON.stringify(meta), { mode: 0o600 });
     renameSync(temporary, join(canvas.dir, META_FILE));

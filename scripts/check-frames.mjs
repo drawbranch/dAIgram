@@ -4,11 +4,13 @@
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { freePort } from './lib/free-port.mjs';
 import { gridDeltas, moveFrames } from '../dist/core/frame-layout.js';
+import { goesWithFrames } from '../dist/core/frame-members.js';
+import { framesToAdopt } from '../dist/core/frame-adopt.js';
 
 const failures = [];
 async function check(name, fn) {
@@ -547,7 +549,6 @@ await check('an arrow joined elsewhere leaves a frame it no longer belongs to; o
 });
 
 await check('frame delete takes the arrows that only joined its shapes and resolves their comments', async () => {
-  // A replaced scene is stored as it is, as an older canvas was: the arrows say no frame.
   const joined = (id, from, to) => ({ id, type: 'arrow', x: 0, y: 0, points: [[0, 0], [10, 0]], startBinding: { elementId: from }, endBinding: { elementId: to } });
   await reset([frame('f', 'Flow', 0, 0), boxOn('a', 40, { frameId: 'f' }), boxOn('b', 300, { frameId: 'f' }), boxOn('out', 1200),
     joined('ab', 'a', 'b'), joined('aout', 'a', 'out')]);
@@ -556,13 +557,124 @@ await check('frame delete takes the arrows that only joined its shapes and resol
   const onArrow = await pin({ anchorElementId: 'ab' });
   const inside = await pin({ x: 200, y: 400 });
   const outside = await pin({ anchorElementId: 'out' });
-  assert.ok(!(await byId()).get('ab').frameId);
+  // An arrow that says no frame goes with its shapes all the same.
+  assert.ok(goesWithFrames([frame('f', 'Flow', 0, 0), boxOn('a', 40, { frameId: 'f' }), boxOn('b', 300, { frameId: 'f' }), joined('ab', 'a', 'b')], new Set(['f'])).has('ab'));
 
   const deleted = JSON.parse((await cli(['frame', 'delete', 'Flow'])).stdout);
   assert.deepEqual([deleted.elements, deleted.resolvedComments], [3, 3]);
   assert.deepEqual([...(await byId()).keys()].sort(), ['aout', 'out']);
   const status = new Map((await call('/api/comments')).body.comments.map(c => [c.id, c.status]));
   assert.deepEqual([onShape, onArrow, inside, outside].map(id => status.get(id)), ['resolved', 'resolved', 'resolved', 'open']);
+});
+
+const at = async (ids) => { const m = await byId(); return ids.map(id => m.get(id)?.frameId ?? null); };
+const flow = [frame('f', 'Flow', 0, 0), frame('g', 'Other', 1000, 0)];
+const box = (id, x, y = 100, extra = {}) => ({ id, type: 'rectangle', x, y, width: 100, height: 60, ...extra });
+
+await check('a shape made fully inside a frame joins it, and one that sticks out does not', async () => {
+  await reset(flow);
+  const one = (await call('/api/elements', 'POST', box('one', 40, 100, { label: { text: 'One' } }))).body.element;
+  assert.equal(one.frameId, 'f');
+  assert.equal(one.version, 1);
+  await call('/api/elements/batch', 'POST', { elements: [
+    box('edge', 700, 440), box('over', 750), box('loose', 40, 700), box('two', 300), box('away', 1100),
+    box('turned', 690, 300, { height: 10, angle: Math.PI / 2 }), box('turned-out', 40, 2, { height: 10, angle: Math.PI / 2 }),
+    { id: 'note', type: 'text', x: 40, y: 300, text: 'a note', fontSize: 20 }, { id: 'long', type: 'text', x: 700, y: 300, text: 'a note far too long to fit', fontSize: 20 },
+    { id: 'one-two', type: 'arrow', x: 0, y: 0, start: { id: 'one' }, end: { id: 'two' }, label: { text: 'to' } },
+    { id: 'across', type: 'arrow', x: 0, y: 0, start: { id: 'two' }, end: { id: 'away' } },
+    { id: 'rule', type: 'line', x: 40, y: 200, points: [[0, 0], [200, 0]] }, { id: 'back', type: 'line', x: 40, y: 220, points: [[0, 0], [-60, 0]] }
+  ] });
+  assert.deepEqual(await at(['edge', 'over', 'loose', 'two', 'away', 'turned', 'turned-out', 'note', 'long', 'one-two', 'across', 'rule', 'back']),
+    ['f', null, null, 'f', 'g', 'f', null, 'f', null, 'f', null, 'f', null]);
+});
+
+await check('membership is never taken, and a shape inside two frames joins neither', async () => {
+  await reset([...flow, frame('h', 'Overlap', 400, 0)]);
+  await call('/api/elements/batch', 'POST', { elements: [box('kept', 40, 100, { frameId: 'g' }), box('both', 500), box('only', 850)] });
+  assert.deepEqual(await at(['kept', 'both', 'only']), ['g', null, 'h']);
+});
+
+await check('a group joins a frame whole or not at all', async () => {
+  await reset(flow);
+  await call('/api/elements/batch', 'POST', { elements: [
+    box('in-1', 40, 100, { groupIds: ['in'] }), box('in-2', 200, 100, { groupIds: ['in'] }),
+    box('part-1', 40, 300, { groupIds: ['part'] }), box('part-2', 900, 300, { groupIds: ['part'] }),
+    box('split-1', 400, 100, { groupIds: ['split'] }), box('split-2', 1100, 100, { groupIds: ['split'] })
+  ] });
+  assert.deepEqual(await at(['in-1', 'in-2', 'part-1', 'part-2', 'split-1', 'split-2']), ['f', 'f', null, null, null, null]);
+});
+
+await check('an arrow counts as a shape unless it joins two shapes that are there', async () => {
+  const arrow = (id, y, extra) => ({ id, type: 'arrow', x: 40, y, points: [[0, 0], [200, 0]], ...extra });
+  await reset([...flow, box('a', 40), arrow('half', 200, { startBinding: { elementId: 'a' } }),
+    arrow('gone', 250, { startBinding: { elementId: 'a' }, endBinding: { elementId: 'nothing' } }),
+    arrow('half-out', 300, { points: [[0, 0], [900, 0]], startBinding: { elementId: 'a' } })]);
+  assert.deepEqual(await at(['half', 'gone', 'half-out']), ['f', 'f', null]);
+});
+
+await check('a saved scene that is huge or malformed does not break adopting', () => {
+  const scene = (elements) => new Map([frame('f', 'Flow', 0, 0), ...elements].map(e => [e.id, e]));
+  const many = Array.from({ length: 30000 }, (_, i) => box(`m${i}`, 40, 100, { groupIds: ['big'] }));
+  assert.equal(framesToAdopt(scene(many)).size, 30000);
+  const line = (id, points) => ({ id, type: 'line', x: 40, y: 200, points });
+  const odd = framesToAdopt(scene([box('text-groups', 40, 100, { groupIds: 'x' }), line('holes', [null, [10, 0]]), line('words', [['a', 0], [10, 0]]),
+    { ...line('no-list', {}), width: 10, height: 10 }, line('long', Array.from({ length: 300000 }, () => [1, 1]))]));
+  assert.deepEqual([...odd.keys()].sort(), ['long', 'no-list', 'text-groups']);
+});
+
+await check('what a page sends is left as the editor put it, and a replaced scene is not', async () => {
+  await reset(flow);
+  await call('/api/elements/sync', 'POST', { changes: { upserts: [{ element: { ...box('drawn', 40), version: 1 } }], deletes: [] } });
+  assert.deepEqual(await at(['drawn']), [null]);
+  await call('/api/elements/batch', 'POST', { replace: true, elements: [...flow, box('restored', 40)] });
+  assert.deepEqual(await at(['restored']), ['f']);
+  await reset([...flow, box('scripted', 40)]);
+  assert.deepEqual(await at(['scripted']), ['f']);
+});
+
+await check('a canvas saved before is healed at its first load only', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'frame-heal-'));
+  const own = await freePort();
+  const url = `http://127.0.0.1:${own}`;
+  const start = async () => {
+    const child = spawn(process.execPath, ['dist/server.js'], { env: { PATH: process.env.PATH, HOST: '127.0.0.1', PORT: String(own), LOG_LEVEL: 'error', DAIGRAM_DATA_DIR: dir, DAIGRAM_TUTORIAL: 'off' }, stdio: 'ignore' });
+    for (let i = 0; i < 60; i++) { try { if ((await fetch(`${url}/health`)).ok) break; } catch { /* starting */ } await sleep(200); }
+    return child;
+  };
+  const stop = async (child) => { const gone = new Promise(resolve => child.once('close', resolve)); child.kill('SIGTERM'); await gone; };
+  const saved = async () => new Map((await (await fetch(`${url}/api/elements`)).json()).elements.map(e => [e.id, e]));
+  const meta = join(dir, 'canvas.json');
+  // As saved by a version that did not mark its canvases.
+  const unmark = () => { const { framesHealed, ...rest } = JSON.parse(readFileSync(meta, 'utf8')); writeFileSync(meta, JSON.stringify(rest)); };
+  const sync = (changes) => fetch(`${url}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ changes: { deletes: [], ...changes } }) });
+  let child = await start();
+  try {
+    assert.equal(JSON.parse(readFileSync(meta, 'utf8')).framesHealed, true, 'a canvas with nothing to heal is marked all the same');
+    // As a page sends it, which is kept as it is.
+    const upserts = [frame('f', 'Flow', 0, 0), box('a', 40), box('b', 300), box('out', 750),
+      { id: 'a-b', type: 'arrow', x: 0, y: 0, points: [[0, 0], [10, 0]], startBinding: { elementId: 'a' }, endBinding: { elementId: 'b' } },
+      { id: 'a-label', type: 'text', x: 50, y: 110, width: 40, height: 20, text: 'A', containerId: 'a' },
+      // Joined to two shapes on the frame, but routed below it: on the frame it would be clipped.
+      { id: 'round', type: 'arrow', x: 90, y: 160, points: [[0, 0], [0, 500], [260, 500], [260, 0]], startBinding: { elementId: 'a' }, endBinding: { elementId: 'b' } }
+    ].map(element => ({ element: { ...element, version: 1 } }));
+    await sync({ upserts });
+    assert.ok(!(await saved()).get('a').frameId);
+    await stop(child);
+    unmark();
+    child = await start();
+    const healed = await saved();
+    assert.deepEqual(['a', 'b', 'a-b', 'a-label', 'out', 'round'].map(id => healed.get(id).frameId ?? null), ['f', 'f', 'f', 'f', null, null]);
+    // Taken off its frame by hand, it stays off.
+    await sync({ upserts: [{ element: { ...healed.get('a'), frameId: null, version: healed.get('a').version + 1 } }] });
+    const removed = await saved();
+    assert.ok(!removed.get('a').frameId);
+    await stop(child);
+    child = await start();
+    assert.deepEqual(await saved(), removed, 'a later load changes nothing');
+  } finally {
+    await stop(child);
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 server.kill('SIGTERM');

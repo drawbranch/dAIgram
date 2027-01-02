@@ -242,8 +242,8 @@ export async function getElements(): Promise<ServerElement[]> {
   return data.elements || [];
 }
 
-// Puts native Excalidraw elements on the canvas exactly as they are, as the editor's own save does: `apply` and `import`
-// would normalise them on the way.
+// Replaces the scene with native Excalidraw elements, without the normalising `apply` and `import` do. Only a missing
+// frame membership is filled in, as for anything drawn from outside.
 export async function syncElements(elements: readonly object[]): Promise<void> {
   await requestJson('/api/elements/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ elements }) });
 }
